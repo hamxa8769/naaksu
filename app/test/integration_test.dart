@@ -1,0 +1,185 @@
+// End-to-end test against the real Go server.
+//
+//   go build -o naaksu-server.exe ./server && naaksu-server.exe -addr 127.0.0.1:18080 -db t.db -blobs t-blobs
+//   flutter test test/integration_test.dart --dart-define=SERVER=http://127.0.0.1:18080
+//
+// Skipped when no server is reachable at SERVER.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:naaksu/config.dart';
+import 'package:naaksu/data/api.dart';
+import 'package:naaksu/data/db.dart';
+import 'package:naaksu/data/db_social.dart';
+import 'package:naaksu/data/e2e.dart';
+import 'package:naaksu/data/media.dart';
+import 'package:naaksu/data/sync.dart';
+
+class Phone {
+  final String name;
+  final AppDb db;
+  final SyncEngine sync;
+  Phone(this.name, this.db, this.sync);
+  String get id => sync.myId;
+}
+
+Future<Phone> signUp(String name, String phone) async {
+  final api = Api();
+  final otp = await api.requestOtp(phone);
+  final (token, user, _) = await api.verify(phone, otp.devCode!, name: name);
+  api.token = token;
+  final db = AppDb.forTesting(NativeDatabase.memory());
+  final sync = SyncEngine(db: db, api: api, e2e: E2E(db, api), myId: user.id, token: token)..start();
+  return Phone(name, db, sync);
+}
+
+Future<T> waitFor<T>(Future<T?> Function() probe, {String what = 'condition', int seconds = 20}) async {
+  final end = DateTime.now().add(Duration(seconds: seconds));
+  while (DateTime.now().isBefore(end)) {
+    final v = await probe();
+    if (v != null && v != false) return v;
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+  }
+  throw TimeoutException('timed out waiting for $what');
+}
+
+Future<List<Message>> msgs(Phone p, String chat) => p.db.watchMessages(chat, 100).first;
+
+void main() {
+  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  var reachable = false;
+
+  setUpAll(() async {
+    try {
+      reachable = (await http.get(Uri.parse('${Config.server}/healthz'))).statusCode == 200;
+    } catch (_) {}
+  });
+
+  test('three phones: chats, groups, media, reactions, deletes, status, calls', () async {
+    if (!reachable) {
+      markTestSkipped('no server at ${Config.server}');
+      return;
+    }
+    final n = Random().nextInt(9000000) + 1000000;
+    final alice = await signUp('Alice', '+92300$n');
+    final bob = await signUp('Bob', '+92301$n');
+    final carol = await signUp('Carol', '+92302$n');
+    final all = [alice, bob, carol];
+    addTearDown(() async {
+      for (final p in all) {
+        await p.sync.stop();
+        await p.db.close();
+      }
+    });
+    for (final p in all) {
+      await waitFor(() async => p.sync.isOnline, what: '${p.name} online');
+    }
+    // Everyone knows everyone (as after "new chat" by phone number).
+    for (final a in all) {
+      for (final b in all) {
+        if (a != b) await a.db.upsertContact(b.id, '', b.name);
+      }
+    }
+
+    // ---- one-to-one ----
+    await alice.sync.sendText(bob.id, 'Salam Bob');
+    final got = await waitFor(() async => (await msgs(bob, alice.id)).where((m) => m.body == 'Salam Bob').firstOrNull,
+        what: 'bob gets 1:1');
+    expect(got.kind, 'text');
+    await waitFor(() async => (await msgs(alice, bob.id)).first.status >= MsgStatus.delivered, what: 'delivered tick');
+
+    // ---- reply ----
+    await bob.sync.sendText(alice.id, 'Walaikum salam', replyTo: got.id);
+    final reply = await waitFor(
+        () async => (await msgs(alice, bob.id)).where((m) => m.body == 'Walaikum salam').firstOrNull,
+        what: 'reply');
+    expect(reply.replyTo, got.id);
+
+    // ---- group ----
+    final gid = await alice.sync.createGroup('Dost', [bob.id, carol.id]);
+    for (final p in [bob, carol]) {
+      final g = await waitFor(() => p.db.group(gid), what: '${p.name} joins group');
+      expect(g.name, 'Dost');
+      expect((await p.db.groupMemberIds(gid)).toSet(), {alice.id, bob.id, carol.id});
+    }
+    await alice.sync.sendText(gid, 'Sab ko salam');
+    for (final p in [bob, carol]) {
+      final m = await waitFor(() async => (await msgs(p, gid)).where((m) => m.body == 'Sab ko salam').firstOrNull,
+          what: '${p.name} gets group msg');
+      expect(m.senderId, alice.id);
+    }
+    final groupMsg = (await msgs(alice, gid)).firstWhere((m) => m.body == 'Sab ko salam');
+    await waitFor(() async => (await alice.db.messageById(groupMsg.id))!.status >= MsgStatus.delivered,
+        what: 'group delivered to all');
+    // Carol opens the group: Alice sees read only once everyone has read.
+    await carol.sync.openChat(gid);
+    await waitFor(() async {
+      final r = await alice.db.groupReceiptsFor(groupMsg.id);
+      return r.any((x) => x.userId == carol.id && x.status == MsgStatus.read);
+    }, what: 'carol read receipt');
+    expect((await alice.db.messageById(groupMsg.id))!.status, MsgStatus.delivered);
+    await bob.sync.openChat(gid);
+    await waitFor(() async => (await alice.db.messageById(groupMsg.id))!.status == MsgStatus.read,
+        what: 'group read by all');
+
+    await bob.sync.sendText(gid, 'Walaikum salam sab');
+    for (final p in [alice, carol]) {
+      await waitFor(() async => (await msgs(p, gid)).any((m) => m.body == 'Walaikum salam sab' && m.senderId == bob.id),
+          what: '${p.name} gets bob group msg');
+    }
+
+    // ---- reaction ----
+    await carol.sync.react(gid, groupMsg.id, '❤️');
+    await waitFor(() async => (await alice.db.watchReactions(gid).first)[groupMsg.id]?.first.emoji == '❤️',
+        what: 'reaction');
+
+    // ---- delete for everyone (only the sender can) ----
+    await bob.sync.deleteForEveryone(gid, groupMsg.id); // not Bob's message: ignored
+    await alice.sync.deleteForEveryone(gid, groupMsg.id);
+    for (final p in [bob, carol]) {
+      await waitFor(() async => (await p.db.messageById(groupMsg.id))?.kind == 'deleted', what: '${p.name} sees delete');
+    }
+
+    // ---- voice note (encrypted blob) ----
+    final audio = Uint8List.fromList(List.generate(5000, (i) => i % 251));
+    await alice.sync.sendMedia(bob.id, 'voice', audio, 'audio/webm', durationMs: 3200);
+    final voice = await waitFor(
+        () async => (await msgs(bob, alice.id)).where((m) => m.kind == 'voice').firstOrNull,
+        what: 'voice note');
+    final ref = MediaRef.tryParse(voice.body)!;
+    expect(ref.uploaded, isTrue);
+    expect(ref.local, isNull);
+    expect(ref.durationMs, 3200);
+    expect(await bob.sync.media.bytes(ref), audio);
+
+    // ---- status ----
+    await bob.sync.postStatus(text: 'Aaj mausam acha hai', color: 0xFF19C39C);
+    for (final p in [alice, carol]) {
+      final s = await waitFor(
+          () async => (await p.db.watchStatuses().first).where((s) => s.userId == bob.id).firstOrNull,
+          what: '${p.name} gets status');
+      expect(s.body, 'Aaj mausam acha hai');
+      expect(s.viewed, isFalse);
+    }
+
+    // ---- call signalling ----
+    final signal = bob.sync.callSignals.first;
+    expect(await alice.sync.sendCallSignal(bob.id, {'t': 'offer', 'call': 'c1', 'sdp': 'v=0'}), isTrue);
+    final s = await signal.timeout(const Duration(seconds: 10));
+    expect(s.from, alice.id);
+    expect(s.data['t'], 'offer');
+
+    // ---- nothing left in any outbox ----
+    for (final p in all) {
+      await waitFor(() async => (await p.db.pendingControls()).isEmpty && (await p.db.outbox()).isEmpty,
+          what: '${p.name} outbox empty');
+    }
+    expect(jsonEncode(true), 'true');
+  }, timeout: const Timeout(Duration(minutes: 3)));
+}

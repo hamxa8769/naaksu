@@ -1,0 +1,702 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+import 'package:uuid/uuid.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
+
+import '../config.dart';
+import 'api.dart';
+import 'db.dart';
+import 'db_social.dart';
+import 'e2e.dart';
+import 'media.dart';
+
+enum ConnState { offline, connecting, online }
+
+class Presence {
+  final bool online;
+  final int lastSeen;
+  const Presence(this.online, this.lastSeen);
+}
+
+/// A WebRTC signalling message from another user (offer, answer, ICE...).
+class CallSignal {
+  final String from;
+  final Map<String, dynamic> data;
+  final int serverTs;
+  CallSignal(this.from, this.data, this.serverTs);
+}
+
+/// Kinds that are shown as chat messages. Everything else is control traffic.
+const _chatKinds = {'text', 'voice', 'image'};
+
+/// Opens the WebSocket, keeps it alive with backoff, and keeps the local
+/// database and the server in step. The app always writes to the local
+/// database first; this class drains the outbox whenever a connection exists,
+/// so sending works the same offline and online.
+///
+/// Everything that leaves the phone is end-to-end encrypted with [e2e]:
+/// messages, group changes, status posts, reactions and call set-up. Groups
+/// exist only on members' phones; a group message is encrypted once per
+/// member ("client-side fan-out"), so the server never learns about groups.
+class SyncEngine {
+  final AppDb db;
+  final Api api;
+  final E2E e2e;
+  final MediaStore media;
+  final String myId;
+  final String token;
+  final WebSocketChannel Function(Uri) _connect;
+
+  SyncEngine({
+    required this.db,
+    required this.api,
+    required this.e2e,
+    required this.myId,
+    required this.token,
+    MediaStore? media,
+    WebSocketChannel Function(Uri)? connect,
+  })  : media = media ?? MediaStore(db, api),
+        _connect = connect ?? WebSocketChannel.connect {
+    e2e.onIdentityChanged = (userId) => db.addSystem(
+          userId,
+          'Security code badal gaya. Shayad naya phone ya app dobara install hui. '
+          'Tasdeeq ke liye naam par tap karein.',
+        );
+  }
+
+  final state = ValueNotifier(ConnState.offline);
+  final presence = ValueNotifier<Map<String, Presence>>({});
+  final typing = ValueNotifier<Map<String, String>>({}); // userId -> typing | recording
+  final _calls = StreamController<CallSignal>.broadcast();
+  Stream<CallSignal> get callSignals => _calls.stream;
+
+  /// The chat currently on screen: incoming messages there are read at once.
+  String? activeChat;
+
+  WebSocketChannel? _ch;
+  StreamSubscription? _sub;
+  Timer? _retry;
+  int _attempt = 0;
+  bool _stopped = false;
+  final _typingTimers = <String, Timer>{};
+  final _uuid = const Uuid();
+  final _rand = Random();
+
+  bool get isOnline => state.value == ConnState.online;
+
+  void start() {
+    _stopped = false;
+    _open();
+    db.purgeOldStatuses();
+  }
+
+  /// Reconnect right away (app resumed, user pulled to refresh).
+  void kick() {
+    if (_stopped || state.value != ConnState.offline) return;
+    _retry?.cancel();
+    _attempt = 0;
+    _open();
+  }
+
+  Future<void> stop() async {
+    _stopped = true;
+    _retry?.cancel();
+    _outboxRetry?.cancel();
+    await _sub?.cancel();
+    await _ch?.sink.close();
+    _ch = null;
+    state.value = ConnState.offline;
+  }
+
+  Future<void> _open() async {
+    if (_stopped) return;
+    state.value = ConnState.connecting;
+    // Keys first: the moment we show as online, others may start an
+    // encrypted chat with us, and they need our key bundle for that.
+    try {
+      await e2e.ensureKeys();
+    } catch (e) {
+      debugPrint('sync: key upload failed: $e');
+    }
+    if (_stopped) return;
+    try {
+      final ch = _connect(Config.ws(token));
+      await ch.ready.timeout(const Duration(seconds: 10));
+      _ch = ch;
+      _sub = ch.stream.listen(_onData, onDone: _onClosed, onError: (_) => _onClosed(), cancelOnError: true);
+    } catch (_) {
+      _onClosed();
+    }
+  }
+
+  void _onClosed() {
+    _sub?.cancel();
+    _sub = null;
+    _ch = null;
+    if (presence.value.isNotEmpty) presence.value = {};
+    if (typing.value.isNotEmpty) typing.value = {};
+    state.value = ConnState.offline;
+    if (_stopped) return;
+    // Exponential backoff with jitter: 1s, 2s, 4s ... capped at 30s.
+    final base = min(30, 1 << min(_attempt, 5));
+    _attempt++;
+    _retry?.cancel();
+    _retry = Timer(Duration(milliseconds: base * 1000 + _rand.nextInt(800)), _open);
+  }
+
+  void _write(Map<String, dynamic> frame) {
+    final ch = _ch;
+    if (ch == null) return;
+    try {
+      ch.sink.add(jsonEncode(frame));
+    } catch (_) {}
+  }
+
+  // =====================================================================
+  // outgoing
+  // =====================================================================
+
+  bool isGroup(String chatId) => SocialDb.isGroupId(chatId);
+
+  Future<List<String>> _othersIn(String groupId) async =>
+      [for (final u in await db.groupMemberIds(groupId)) if (u != myId) u];
+
+  /// Text message to a person or a group.
+  Future<void> sendText(String chatId, String text, {String? replyTo}) async {
+    final body = text.trim();
+    if (body.isEmpty) return;
+    await _addAndSend(chatId, 'text', body, replyTo: replyTo);
+  }
+
+  /// Voice note or photo. The bytes stay on this phone until the upload.
+  Future<void> sendMedia(String chatId, String kind, Uint8List bytes, String mime,
+      {int durationMs = 0, String caption = '', String? replyTo}) async {
+    final local = await media.keepLocal(bytes, mime);
+    final ref = MediaRef(local: local, mime: mime, size: bytes.length, durationMs: durationMs, caption: caption);
+    await _addAndSend(chatId, kind, ref.encode(), replyTo: replyTo);
+  }
+
+  Future<void> _addAndSend(String chatId, String kind, String body, {String? replyTo}) async {
+    final m = await db.addOutgoing(
+      id: _uuid.v4(),
+      chatId: chatId,
+      kind: kind,
+      body: body,
+      replyTo: replyTo,
+      groupMembers: isGroup(chatId) ? await _othersIn(chatId) : const [],
+    );
+    _queue(() => _sendMessage(m.id));
+  }
+
+  // Sends go one at a time and in order, because encrypting advances the
+  // ratchet: two messages must not be encrypted at once.
+  Future<void> _sendChain = Future.value();
+  void _queue(Future<void> Function() job) {
+    _sendChain = _sendChain.then((_) => job()).catchError((Object e) {
+      // Stays in the outbox (clock icon) and is retried later.
+      debugPrint('sync: send failed: $e');
+      _scheduleOutboxRetry();
+    });
+  }
+
+  Timer? _outboxRetry;
+  void _scheduleOutboxRetry() {
+    if (_outboxRetry?.isActive ?? false) return;
+    _outboxRetry = Timer(const Duration(seconds: 20), () {
+      if (isOnline) _drainOutbox(); // reconnecting drains the outbox anyway
+    });
+  }
+
+  Future<void> _drainOutbox() async {
+    // Control messages first: a new group must exist before its messages.
+    for (final c in await db.pendingControls()) {
+      _queue(() => _sendControl(c.id));
+    }
+    for (final m in await db.outbox()) {
+      _queue(() => _sendMessage(m.id));
+    }
+  }
+
+  /// Media must be uploaded before the message can be encrypted.
+  Future<Message> _ensureUploaded(Message m) async {
+    if (m.kind != 'voice' && m.kind != 'image') return m;
+    final ref = MediaRef.tryParse(m.body);
+    if (ref == null || ref.uploaded) return m;
+    final up = await media.upload(ref);
+    await db.updateBody(m.id, up.encode());
+    return m.copyWith(body: up.encode());
+  }
+
+  Future<void> _sendMessage(String id) async {
+    if (!isOnline) return;
+    var m = await db.messageById(id);
+    if (m == null || m.status != MsgStatus.pending) return;
+    m = await _ensureUploaded(m);
+    final body = m.kind == 'text' ? m.body : (MediaRef.tryParse(m.body)?.encode(forWire: true) ?? m.body);
+
+    if (isGroup(m.chatId)) {
+      // One encrypted copy per member still waiting. Copy ids are
+      // "<message id>~<member id>" so acks and receipts find their way back.
+      final extra = {'g': m.chatId, 'id': m.id, if (m.replyTo != null) 'r': m.replyTo};
+      for (final member in await db.pendingCopies(m.id)) {
+        final (kind, wire) = await e2e.encrypt(member, Plain(m.kind, body, extra));
+        _write({'type': 'send', 'id': '${m.id}~$member', 'to': member, 'body': wire, 'kind': kind, 'ts': m.ts});
+      }
+      return;
+    }
+
+    var wire = m.wire, kind = m.wireKind;
+    if (wire == null || kind == null) {
+      // Encrypt once and keep the result, so a resend after a dropped
+      // connection sends the same ciphertext.
+      final extra = {if (m.replyTo != null) 'r': m.replyTo};
+      (kind, wire) = await e2e.encrypt(m.chatId, Plain(m.kind, body, extra));
+      await db.setWire(m.id, wire, kind);
+    }
+    _write({'type': 'send', 'id': m.id, 'to': m.chatId, 'body': wire, 'kind': kind, 'ts': m.ts});
+  }
+
+  /// Queues an encrypted control message to [to] (kept until acked).
+  Future<void> _control(String to, String kind, Object body, [Map<String, dynamic> extra = const {}]) async {
+    if (to == myId) return;
+    final id = _uuid.v4();
+    await db.queueControl(id, to, kind, body is String ? body : jsonEncode(body), jsonEncode(extra));
+    _queue(() => _sendControl(id));
+  }
+
+  Future<void> _sendControl(String id) async {
+    if (!isOnline) return;
+    final c = await db.control(id);
+    if (c == null) return;
+    var wire = c.wire, kind = c.wireKind;
+    if (wire == null || kind == null) {
+      final extra = (jsonDecode(c.extra) as Map).cast<String, dynamic>();
+      (kind, wire) = await e2e.encrypt(c.toUser, Plain(c.kind, c.body, extra));
+      await db.setControlWire(id, wire, kind);
+    }
+    _write({'type': 'send', 'id': id, 'to': c.toUser, 'body': wire, 'kind': kind, 'ts': c.ts});
+  }
+
+  /// Sends to everyone in a chat (one person, or each group member).
+  Future<void> _controlToChat(String chatId, String kind, Object body, [Map<String, dynamic> extra = const {}]) async {
+    if (!isGroup(chatId)) return _control(chatId, kind, body, extra);
+    for (final u in await _othersIn(chatId)) {
+      await _control(u, kind, body, {...extra, 'g': chatId});
+    }
+  }
+
+  // ---------------- groups ----------------
+
+  /// Creates a group and tells every member (encrypted, one by one).
+  Future<String> createGroup(String name, List<String> memberIds) async {
+    final id = 'g_${_uuid.v4().replaceAll('-', '').substring(0, 20)}';
+    final members = {myId, ...memberIds}.toList();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await db.saveGroup(id, name.trim(), myId, now, members);
+    await _announceGroup(id);
+    await db.addSystem(id, 'Aap ne group "${name.trim()}" banaya', id: 'sys-$id-created');
+    return id;
+  }
+
+  Future<void> renameGroup(String groupId, String name) async {
+    final g = await db.group(groupId);
+    if (g == null) return;
+    await db.saveGroup(groupId, name.trim(), g.createdBy, g.createdAt, await db.groupMemberIds(groupId));
+    await _announceGroup(groupId);
+  }
+
+  Future<void> addGroupMembers(String groupId, List<String> userIds) async {
+    final g = await db.group(groupId);
+    if (g == null) return;
+    final members = {...await db.groupMemberIds(groupId), ...userIds}.toList();
+    await db.saveGroup(groupId, g.name, g.createdBy, g.createdAt, members);
+    await _announceGroup(groupId);
+  }
+
+  Future<void> leaveGroup(String groupId) async {
+    final g = await db.group(groupId);
+    if (g == null) return;
+    final rest = [for (final u in await db.groupMemberIds(groupId)) if (u != myId) u];
+    for (final u in rest) {
+      await _control(u, 'group_leave', {'id': groupId});
+    }
+    await db.saveGroup(groupId, g.name, g.createdBy, g.createdAt, rest);
+    await db.addSystem(groupId, 'Aap ne group chhor diya');
+  }
+
+  Future<void> _announceGroup(String groupId) async {
+    final g = (await db.group(groupId))!;
+    final members = await db.groupMemberIds(groupId);
+    final info = {'id': g.id, 'name': g.name, 'by': g.createdBy, 'at': g.createdAt, 'members': members};
+    for (final u in members) {
+      await _control(u, 'group', info);
+    }
+  }
+
+  // ---------------- status ----------------
+
+  /// Posts a 24-hour status to every contact.
+  Future<void> postStatus({String text = '', int color = 0xFFE63946, Uint8List? image, String mime = ''}) async {
+    var kind = 'text';
+    var body = text.trim();
+    if (image != null) {
+      kind = 'image';
+      final local = await media.keepLocal(image, mime);
+      final up = await media.upload(MediaRef(local: local, mime: mime, size: image.length, caption: body));
+      body = up.encode(forWire: true);
+    }
+    final s = StatusUpdate(
+      id: _uuid.v4(),
+      userId: myId,
+      kind: kind,
+      body: body,
+      color: color,
+      ts: DateTime.now().millisecondsSinceEpoch,
+      viewed: true,
+    );
+    await db.saveStatus(s);
+    final payload = {'id': s.id, 'kind': s.kind, 'body': s.body, 'color': s.color, 'ts': s.ts};
+    for (final c in await db.allContacts()) {
+      await _control(c.id, 'status', payload);
+    }
+  }
+
+  Future<void> deleteStatus(String id) async {
+    await db.deleteStatus(id);
+    for (final c in await db.allContacts()) {
+      await _control(c.id, 'status_delete', {'id': id});
+    }
+  }
+
+  // ---------------- reactions, delete ----------------
+
+  Future<void> react(String chatId, String messageId, String emoji) async {
+    await db.setReaction(messageId, myId, emoji);
+    await _controlToChat(chatId, 'reaction', {'m': messageId, 'e': emoji});
+  }
+
+  Future<void> deleteForEveryone(String chatId, String messageId) async {
+    if (await db.deleteForEveryone(messageId, by: myId, myId: myId)) {
+      await _controlToChat(chatId, 'delete', {'m': messageId});
+    }
+  }
+
+  // ---------------- calls ----------------
+
+  /// Call set-up messages are encrypted like everything else but never
+  /// stored: a call is only worth setting up while both sides are online.
+  Future<bool> sendCallSignal(String to, Map<String, dynamic> data) async {
+    if (!isOnline) return false;
+    final done = Completer<bool>();
+    _queue(() async {
+      try {
+        final (kind, wire) = await e2e.encrypt(to, Plain('call', jsonEncode(data)));
+        _write({'type': 'send', 'id': _uuid.v4(), 'to': to, 'body': wire, 'kind': kind, 'ts': _now()});
+        done.complete(true);
+      } catch (e) {
+        done.complete(false);
+      }
+    });
+    return done.future;
+  }
+
+  static int _now() => DateTime.now().millisecondsSinceEpoch;
+
+  // ---------------- typing, open/close ----------------
+
+  DateTime _lastTypingSent = DateTime.fromMillisecondsSinceEpoch(0);
+
+  void notifyTyping(String chatId, {String status = 'typing'}) {
+    if (isGroup(chatId)) return; // typing is only shown in one-to-one chats
+    final now = DateTime.now();
+    if (now.difference(_lastTypingSent) < const Duration(seconds: 3)) return;
+    _lastTypingSent = now;
+    _write({'type': 'typing', 'to': chatId, 'status': status});
+  }
+
+  Future<void> openChat(String chatId) async {
+    activeChat = chatId;
+    await db.ensureChat(chatId);
+    await _sendReadReceipts(chatId);
+    if (!isGroup(chatId)) _write({'type': 'presence_sub', 'users': [chatId]});
+    if (!isGroup(chatId)) unawaited(refreshContact(chatId));
+  }
+
+  /// Picks up a contact's new name, about line or photo.
+  Future<void> refreshContact(String id) async {
+    try {
+      final u = await api.user(id);
+      await db.upsertContact(u.id, u.handle, u.name, about: u.about, photo: u.photo);
+    } catch (_) {}
+  }
+
+  void closeChat(String chatId) {
+    if (activeChat == chatId) activeChat = null;
+  }
+
+  Future<void> _sendReadReceipts(String chatId) async {
+    final rows = await db.markChatRead(chatId);
+    if (rows.isEmpty || !isOnline) return;
+    _receiptsFor(rows, 'read');
+    await db.markReadReceiptsSent([for (final m in rows) m.id]);
+  }
+
+  /// Read receipts go to each message's sender, using the id the sender
+  /// knows (a group copy id for group messages).
+  void _receiptsFor(List<Message> rows, String status) {
+    final bySender = <String, List<String>>{};
+    for (final m in rows) {
+      final group = isGroup(m.chatId);
+      final sender = group ? m.senderId : m.chatId;
+      if (sender == null) continue;
+      bySender.putIfAbsent(sender, () => []).add(group ? '${m.id}~$myId' : m.id);
+    }
+    for (final e in bySender.entries) {
+      _write({'type': 'receipt', 'status': status, 'ids': e.value, 'to': e.key});
+    }
+  }
+
+  // =====================================================================
+  // incoming
+  // =====================================================================
+
+  // Frames are handled strictly one after another, in arrival order.
+  Future<void> _chain = Future.value();
+  void _onData(dynamic raw) {
+    _chain = _chain.then((_) => _handle(raw)).catchError((Object e, StackTrace st) {
+      debugPrint('sync: frame failed: $e\n$st');
+    });
+  }
+
+  Future<void> _handle(dynamic raw) async {
+    final Map<String, dynamic> f;
+    try {
+      f = jsonDecode(raw as String) as Map<String, dynamic>;
+    } catch (_) {
+      return;
+    }
+    switch (f['type']) {
+      case 'hello':
+        _attempt = 0;
+        state.value = ConnState.online;
+        await _afterConnect();
+      case 'message':
+      case 'messages':
+        await _receive((f['messages'] as List).cast<Map<String, dynamic>>());
+      case 'ack':
+        await _onAck(f['id'] as String, f['serverTs'] as int);
+      case 'receipts':
+        for (final r in (f['receipts'] as List).cast<Map<String, dynamic>>()) {
+          final s = r['status'] == 'read' ? MsgStatus.read : MsgStatus.delivered;
+          await _onStatus(r['id'] as String, s);
+        }
+      case 'presence':
+        final uid = f['user'] as String;
+        final p = Presence(f['online'] == true, (f['lastSeen'] ?? 0) as int);
+        final wasOnline = presence.value[uid]?.online ?? false;
+        presence.value = {...presence.value, uid: p};
+        if (!p.online && p.lastSeen > 0) await db.setLastSeen(uid, p.lastSeen);
+        // Messages to them may be waiting because they had no keys yet (they
+        // upload keys when they connect): try those again now.
+        if (p.online && !wasOnline) _drainOutbox();
+      case 'typing':
+        _onTyping(f['from'] as String, (f['status'] ?? 'typing') as String);
+    }
+  }
+
+  Future<void> _onAck(String id, int serverTs) async {
+    final tilde = id.indexOf('~');
+    if (tilde > 0) {
+      await db.setGroupReceipt(id.substring(0, tilde), id.substring(tilde + 1), MsgStatus.sent);
+    } else if (!await db.ackControl(id)) {
+      await db.markSent(id, serverTs);
+    }
+  }
+
+  Future<void> _onStatus(String id, int status) async {
+    final tilde = id.indexOf('~');
+    if (tilde > 0) {
+      await db.setGroupReceipt(id.substring(0, tilde), id.substring(tilde + 1), status);
+    } else {
+      await db.advanceStatus(id, status);
+    }
+  }
+
+  Future<void> _afterConnect() async {
+    await _drainOutbox();
+    // Read receipts made while offline.
+    final unsent = await db.unsentReadReceipts();
+    if (unsent.isNotEmpty) {
+      _receiptsFor(unsent, 'read');
+      await db.markReadReceiptsSent([for (final m in unsent) m.id]);
+    }
+    // Presence for everyone we know.
+    final contacts = await db.allContacts();
+    if (contacts.isNotEmpty) {
+      _write({'type': 'presence_sub', 'users': [for (final c in contacts) c.id]});
+    }
+  }
+
+  Future<void> _receive(List<Map<String, dynamic>> list) async {
+    final delivered = <String>[];
+    final readNow = <Message>[];
+    var usedPreKey = false;
+    for (final e in list) {
+      final envId = e['id'] as String;
+      final from = e['from'] as String;
+      final serverTs = e['serverTs'] as int;
+      final wireKind = (e['kind'] ?? '') as String;
+      usedPreKey |= wireKind == 'prekey';
+
+      // Group copies arrive as "<id>~<me>"; the message itself is <id>.
+      final localId = envId.contains('~') ? envId.substring(0, envId.indexOf('~')) : envId;
+      // Already stored (our delivered receipt got lost): never decrypt twice,
+      // the ratchet has moved on. Just confirm again.
+      if (await db.hasMessage(localId)) {
+        delivered.add(envId);
+        continue;
+      }
+      await _ensureContact(from);
+
+      Plain p;
+      try {
+        p = await e2e.decrypt(from, wireKind, e['body'] as String);
+      } catch (err) {
+        debugPrint('sync: decrypt $envId failed: $err');
+        p = Plain('undecryptable', 'Ye message decrypt nahi ho saka.');
+      }
+      delivered.add(envId);
+
+      if (!_chatKinds.contains(p.kind) && p.kind != 'undecryptable') {
+        await _onControl(from, p, serverTs);
+        continue;
+      }
+
+      final groupId = p.extra['g'] as String?;
+      if (groupId != null && await db.group(groupId) == null) {
+        // Message for a group we have not heard of yet: make a placeholder.
+        await db.saveGroup(groupId, 'Group', from, serverTs, [myId, from]);
+      }
+      final chatId = groupId ?? from;
+      final open = activeChat == chatId;
+      final m = Message(
+        id: localId,
+        chatId: chatId,
+        fromMe: false,
+        body: p.body,
+        kind: p.kind,
+        ts: serverTs,
+        serverTs: serverTs,
+        status: MsgStatus.delivered,
+        readByMe: open,
+        readReceiptSent: false,
+        senderId: groupId != null ? from : null,
+        replyTo: p.extra['r'] as String?,
+      );
+      await db.addIncoming(m, chatOpen: open);
+      if (open) readNow.add(m);
+      _clearTyping(from);
+    }
+    // Someone used one of our one-time prekeys: top up if we are running low.
+    if (usedPreKey) unawaited(e2e.ensureKeys().catchError((Object e) => debugPrint('sync: key top-up failed: $e')));
+    if (delivered.isNotEmpty) _write({'type': 'receipt', 'status': 'delivered', 'ids': delivered});
+    if (readNow.isNotEmpty) {
+      _receiptsFor(readNow, 'read');
+      await db.markReadReceiptsSent([for (final m in readNow) m.id]);
+    }
+  }
+
+  Future<void> _onControl(String from, Plain p, int serverTs) async {
+    Map<String, dynamic> j() => (jsonDecode(p.body) as Map).cast<String, dynamic>();
+    switch (p.kind) {
+      case 'group':
+        final g = j();
+        final id = g['id'] as String;
+        final members = (g['members'] as List).cast<String>();
+        if (!members.contains(myId)) return;
+        final known = await db.group(id);
+        // Only an existing member (or the creator of a new group) may change it.
+        if (known != null && !(await db.groupMemberIds(id)).contains(from)) return;
+        if (known == null && g['by'] != from) return;
+        for (final u in members) {
+          if (u != myId) await _ensureContact(u);
+        }
+        await db.saveGroup(id, g['name'] as String, g['by'] as String, (g['at'] ?? serverTs) as int, members);
+        if (known == null) {
+          final who = (await db.contact(from))?.name ?? 'Kisi';
+          await db.addSystem(id, '$who ne aap ko group "${g['name']}" mein shamil kiya', id: 'sys-$id-joined');
+        } else if (known.name != g['name']) {
+          await db.addSystem(id, 'Group ka naam "${g['name']}" ho gaya');
+        }
+      case 'group_leave':
+        final id = j()['id'] as String;
+        final g = await db.group(id);
+        if (g == null) return;
+        final rest = [for (final u in await db.groupMemberIds(id)) if (u != from) u];
+        await db.saveGroup(id, g.name, g.createdBy, g.createdAt, rest);
+        final who = (await db.contact(from))?.name ?? 'Koi';
+        await db.addSystem(id, '$who ne group chhor diya');
+      case 'status':
+        final s = j();
+        await db.saveStatus(StatusUpdate(
+          id: s['id'] as String,
+          userId: from,
+          kind: s['kind'] as String,
+          body: s['body'] as String,
+          color: (s['color'] ?? 0xFFE63946) as int,
+          ts: (s['ts'] ?? serverTs) as int,
+          viewed: false,
+        ));
+      case 'status_delete':
+        final id = j()['id'] as String;
+        await db.deleteStatus(id, onlyBy: from);
+      case 'reaction':
+        final r = j();
+        await db.setReaction(r['m'] as String, from, (r['e'] ?? '') as String);
+      case 'delete':
+        await db.deleteForEveryone(j()['m'] as String, by: from, myId: myId);
+      case 'call':
+        _calls.add(CallSignal(from, j(), serverTs));
+    }
+  }
+
+  Future<void> _ensureContact(String id) async {
+    if (id == myId || await db.contact(id) != null) return;
+    try {
+      final u = await api.user(id);
+      await db.upsertContact(u.id, u.handle, u.name, lastSeen: u.lastSeen, about: u.about, photo: u.photo);
+    } catch (_) {
+      await db.upsertContact(id, '', 'Unknown');
+    }
+    _write({'type': 'presence_sub', 'users': [id]});
+  }
+
+  void _onTyping(String from, String status) {
+    _typingTimers[from]?.cancel();
+    if (status == 'stop') {
+      _clearTyping(from);
+      return;
+    }
+    typing.value = {...typing.value, from: status};
+    _typingTimers[from] = Timer(const Duration(seconds: 4), () => _clearTyping(from));
+  }
+
+  void _clearTyping(String from) {
+    _typingTimers.remove(from)?.cancel();
+    if (!typing.value.containsKey(from)) return;
+    typing.value = Map.of(typing.value)..remove(from);
+  }
+
+  /// Finds a user by phone number or email and adds them as a contact.
+  Future<String> startChatWithPhone(String handle) async {
+    final u = await api.lookup(handle);
+    if (u.id == myId) throw ApiException(400, 'Ye aap ka apna account hai');
+    await db.upsertContact(u.id, u.handle, u.name, lastSeen: u.lastSeen, about: u.about, photo: u.photo);
+    await db.ensureChat(u.id);
+    _write({'type': 'presence_sub', 'users': [u.id]});
+    return u.id;
+  }
+}

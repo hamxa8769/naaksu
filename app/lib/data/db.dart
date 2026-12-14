@@ -1,0 +1,474 @@
+import 'package:drift/drift.dart';
+import 'connect_native.dart' if (dart.library.js_interop) 'connect_web.dart';
+
+part 'db.g.dart';
+
+/// Message status, only ever moves forward.
+class MsgStatus {
+  static const pending = 0; // clock icon: saved locally, waiting for network (the outbox)
+  static const sent = 1; // one tick: server has it
+  static const delivered = 2; // two ticks: recipient's phone has it
+  static const read = 3; // two mint ticks: recipient opened the chat
+}
+
+class Contacts extends Table {
+  TextColumn get id => text()();
+  TextColumn get phone => text()();
+  TextColumn get name => text().withDefault(const Constant(''))();
+  IntColumn get lastSeen => integer().withDefault(const Constant(0))();
+  TextColumn get about => text().withDefault(const Constant(''))();
+  TextColumn get photo => text().withDefault(const Constant(''))(); // public profile photo blob id
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+class Chats extends Table {
+  TextColumn get peerId => text()();
+  TextColumn get lastText => text().withDefault(const Constant(''))();
+  BoolColumn get lastFromMe => boolean().withDefault(const Constant(false))();
+  TextColumn get lastMessageId => text().nullable()();
+  IntColumn get lastTs => integer().withDefault(const Constant(0))();
+  IntColumn get unread => integer().withDefault(const Constant(0))();
+  BoolColumn get pinned => boolean().withDefault(const Constant(false))();
+  BoolColumn get isGroup => boolean().withDefault(const Constant(false))();
+
+  @override
+  Set<Column> get primaryKey => {peerId};
+}
+
+class Messages extends Table {
+  TextColumn get id => text()(); // client-generated UUID, same on both phones
+  TextColumn get chatId => text()(); // the other user's id
+  BoolColumn get fromMe => boolean()();
+  TextColumn get body => text()();
+  TextColumn get kind => text().withDefault(const Constant('text'))();
+  IntColumn get ts => integer()(); // sort key (ms since epoch)
+  IntColumn get serverTs => integer().nullable()();
+  IntColumn get status => integer().withDefault(const Constant(0))();
+  // Incoming only: read locally, and whether the read receipt reached the server.
+  BoolColumn get readByMe => boolean().withDefault(const Constant(false))();
+  BoolColumn get readReceiptSent => boolean().withDefault(const Constant(false))();
+  // Outgoing only, until the server acks: the Signal ciphertext, made once so a
+  // resend after a dropped connection sends the same bytes (re-encrypting
+  // would advance the ratchet for nothing).
+  TextColumn get wire => text().nullable()();
+  TextColumn get wireKind => text().nullable()(); // 'prekey' | 'whisper'
+  // Group chats: who sent it (chatId is then the group id).
+  TextColumn get senderId => text().nullable()();
+  // Id of the message this one replies to.
+  TextColumn get replyTo => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+// ---- Signal protocol state (private keys never leave this database) ----
+
+/// Groups live only on members' phones: the server never learns a group
+/// exists. Every group message is encrypted separately to each member.
+class Groups extends Table {
+  TextColumn get id => text()(); // random, starts with "g_"
+  TextColumn get name => text()();
+  TextColumn get createdBy => text()();
+  IntColumn get createdAt => integer()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+class GroupMembers extends Table {
+  TextColumn get groupId => text()();
+  TextColumn get userId => text()();
+
+  @override
+  Set<Column> get primaryKey => {groupId, userId};
+}
+
+/// Per-member delivery state of my group messages; the bubble shows the
+/// lowest (two ticks only when everyone has it).
+class GroupReceipts extends Table {
+  TextColumn get messageId => text()();
+  TextColumn get userId => text()();
+  IntColumn get status => integer()();
+
+  @override
+  Set<Column> get primaryKey => {messageId, userId};
+}
+
+/// 24-hour status updates (mine and contacts').
+@DataClassName('StatusUpdate')
+class Statuses extends Table {
+  TextColumn get id => text()();
+  TextColumn get userId => text()();
+  TextColumn get kind => text()(); // text | image
+  TextColumn get body => text()(); // text, or media ref JSON
+  IntColumn get color => integer().withDefault(const Constant(0xFFE63946))();
+  IntColumn get ts => integer()();
+  BoolColumn get viewed => boolean().withDefault(const Constant(false))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+class CallLog extends Table {
+  TextColumn get id => text()();
+  TextColumn get peerId => text()();
+  BoolColumn get video => boolean()();
+  BoolColumn get outgoing => boolean()();
+  IntColumn get ts => integer()();
+  IntColumn get seconds => integer().withDefault(const Constant(0))();
+  TextColumn get result => text()(); // answered | missed | declined | failed
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Encrypted control messages waiting to go out (group changes, status posts,
+/// reactions, deletes). Kept until the server acks, so nothing is lost offline.
+class ControlOutbox extends Table {
+  TextColumn get id => text()();
+  TextColumn get toUser => text()();
+  TextColumn get kind => text()();
+  TextColumn get body => text()();
+  TextColumn get extra => text().withDefault(const Constant('{}'))(); // JSON
+  IntColumn get ts => integer()();
+  TextColumn get wire => text().nullable()();
+  TextColumn get wireKind => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+class Reactions extends Table {
+  TextColumn get messageId => text()();
+  TextColumn get userId => text()();
+  TextColumn get emoji => text()();
+
+  @override
+  Set<Column> get primaryKey => {messageId, userId};
+}
+
+/// Decrypted attachments kept on this device (voice notes, photos), keyed by
+/// blob id once uploaded, or by a local id while still in the outbox.
+class MediaCache extends Table {
+  TextColumn get key => text()();
+  TextColumn get mime => text()();
+  BlobColumn get bytes => blob()();
+
+  @override
+  Set<Column> get primaryKey => {key};
+}
+
+/// Small values: identity key pair, registration id, prekey counters.
+class SignalKv extends Table {
+  TextColumn get key => text()();
+  BlobColumn get value => blob()();
+
+  @override
+  Set<Column> get primaryKey => {key};
+}
+
+class SignalPreKeys extends Table {
+  IntColumn get id => integer()();
+  BlobColumn get record => blob()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+class SignalSignedPreKeys extends Table {
+  IntColumn get id => integer()();
+  BlobColumn get record => blob()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// One Double Ratchet session per remote address ("userId.deviceId").
+class SignalSessions extends Table {
+  TextColumn get address => text()();
+  BlobColumn get record => blob()();
+
+  @override
+  Set<Column> get primaryKey => {address};
+}
+
+/// Identity keys of other people, remembered on first contact.
+class SignalIdentities extends Table {
+  TextColumn get address => text()();
+  BlobColumn get identityKey => blob()();
+
+  @override
+  Set<Column> get primaryKey => {address};
+}
+
+class ChatRow {
+  final Chat chat;
+  final Contact? contact;
+  final Group? group;
+  final int? lastStatus;
+  ChatRow(this.chat, this.contact, this.lastStatus, [this.group]);
+
+  String get title {
+    if (group != null) return group!.name;
+    final n = contact?.name ?? '';
+    return n.isNotEmpty ? n : (contact?.phone ?? 'Unknown');
+  }
+}
+
+@DriftDatabase(tables: [Contacts, Chats, Messages, SignalKv, SignalPreKeys, SignalSignedPreKeys, SignalSessions, SignalIdentities, MediaCache, Groups, GroupMembers, GroupReceipts, Statuses, CallLog, Reactions, ControlOutbox])
+class AppDb extends _$AppDb {
+  AppDb(String name) : super(openConnection(name));
+  AppDb.forTesting(super.e);
+
+  @override
+  int get schemaVersion => 3;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+        onCreate: (m) async {
+          await m.createAll();
+          await customStatement('CREATE INDEX IF NOT EXISTS idx_msg_chat_ts ON messages(chat_id, ts)');
+          await customStatement('CREATE INDEX IF NOT EXISTS idx_msg_outbox ON messages(from_me, status)');
+        },
+        onUpgrade: (m, from, to) async {
+          if (from < 2) {
+            // Phase 2: end-to-end encryption.
+            await m.addColumn(messages, messages.wire);
+            await m.addColumn(messages, messages.wireKind);
+            for (final TableInfo t in [signalKv, signalPreKeys, signalSignedPreKeys, signalSessions, signalIdentities]) {
+              await m.createTable(t);
+            }
+          }
+          if (from < 3) {
+            // Phases 3-5: media, groups, status, calls, replies, reactions.
+            await m.addColumn(messages, messages.senderId);
+            await m.addColumn(messages, messages.replyTo);
+            await m.addColumn(chats, chats.isGroup);
+            await m.addColumn(contacts, contacts.about);
+            await m.addColumn(contacts, contacts.photo);
+            for (final TableInfo t in [mediaCache, groups, groupMembers, groupReceipts, statuses, callLog, reactions, controlOutbox]) {
+              await m.createTable(t);
+            }
+          }
+        },
+      );
+
+  // ---- reads ----
+
+  Stream<List<ChatRow>> watchChats() {
+    final lastMsg = alias(messages, 'last_msg');
+    final q = select(chats).join([
+      leftOuterJoin(contacts, contacts.id.equalsExp(chats.peerId)),
+      leftOuterJoin(lastMsg, lastMsg.id.equalsExp(chats.lastMessageId)),
+      leftOuterJoin(groups, groups.id.equalsExp(chats.peerId)),
+    ])
+      ..orderBy([OrderingTerm.desc(chats.pinned), OrderingTerm.desc(chats.lastTs)]);
+    return q.watch().map((rows) => [
+          for (final r in rows)
+            ChatRow(r.readTable(chats), r.readTableOrNull(contacts), r.readTableOrNull(lastMsg)?.status,
+                r.readTableOrNull(groups)),
+        ]);
+  }
+
+  Stream<List<Message>> watchMessages(String chatId, int limit) {
+    return (select(messages)
+          ..where((m) => m.chatId.equals(chatId))
+          ..orderBy([(m) => OrderingTerm.desc(m.ts)])
+          ..limit(limit))
+        .watch();
+  }
+
+  Stream<Contact?> watchContact(String id) =>
+      (select(contacts)..where((c) => c.id.equals(id))).watchSingleOrNull();
+
+  Future<Contact?> contact(String id) => (select(contacts)..where((c) => c.id.equals(id))).getSingleOrNull();
+
+  Future<List<Contact>> allContacts() => select(contacts).get();
+
+  Future<List<Message>> outbox() => (select(messages)
+        ..where((m) => m.fromMe.equals(true) & m.status.equals(MsgStatus.pending))
+        ..orderBy([(m) => OrderingTerm.asc(m.ts)]))
+      .get();
+
+  Future<List<Message>> unsentReadReceipts() => (select(messages)
+        ..where((m) => m.fromMe.equals(false) & m.readByMe.equals(true) & m.readReceiptSent.equals(false)))
+      .get();
+
+  // ---- writes ----
+
+  Future<void> upsertContact(String id, String phone, String name, {int? lastSeen, String? about, String? photo}) {
+    return into(contacts).insertOnConflictUpdate(ContactsCompanion.insert(
+      id: id,
+      phone: phone,
+      name: Value(name),
+      lastSeen: lastSeen == null ? const Value.absent() : Value(lastSeen),
+      about: about == null ? const Value.absent() : Value(about),
+      photo: photo == null ? const Value.absent() : Value(photo),
+    ));
+  }
+
+  Future<void> setLastSeen(String id, int ts) =>
+      (update(contacts)..where((c) => c.id.equals(id))).write(ContactsCompanion(lastSeen: Value(ts)));
+
+  Future<void> ensureChat(String peerId) => into(chats).insert(
+        ChatsCompanion.insert(peerId: peerId),
+        mode: InsertMode.insertOrIgnore,
+      );
+
+  Future<void> _touchChat(Message m, {required bool countUnread}) async {
+    await ensureChat(m.chatId);
+    final c = await (select(chats)..where((c) => c.peerId.equals(m.chatId))).getSingle();
+    if (m.ts < c.lastTs) {
+      if (countUnread) {
+        await (update(chats)..where((x) => x.peerId.equals(m.chatId)))
+            .write(ChatsCompanion(unread: Value(c.unread + 1)));
+      }
+      return;
+    }
+    await (update(chats)..where((x) => x.peerId.equals(m.chatId))).write(ChatsCompanion(
+      lastText: Value(previewOf(m)),
+      lastFromMe: Value(m.fromMe),
+      lastMessageId: Value(m.id),
+      lastTs: Value(m.ts),
+      unread: Value(countUnread ? c.unread + 1 : c.unread),
+    ));
+  }
+
+  static String previewOf(Message m) => switch (m.kind) {
+        'voice' => '🎤 Voice message',
+        'undecryptable' => '🔒 Message decrypt nahi ho saka',
+        'image' => '📷 Photo',
+        'video' => '🎥 Video',
+        'file' => '📎 File',
+        'deleted' => '🚫 Ye message delete kar diya gaya',
+        _ => m.body,
+      };
+
+  /// Saves a new outgoing message into the outbox.
+  /// For a group, [groupMembers] (everyone but me) each get a pending receipt.
+  Future<Message> addOutgoing({
+    required String id,
+    required String chatId,
+    required String body,
+    String kind = 'text',
+    String? replyTo,
+    List<String> groupMembers = const [],
+  }) {
+    return transaction(() async {
+      final m = Message(
+        id: id,
+        chatId: chatId,
+        fromMe: true,
+        body: body,
+        kind: kind,
+        replyTo: replyTo,
+        ts: DateTime.now().millisecondsSinceEpoch,
+        serverTs: null,
+        status: MsgStatus.pending,
+        readByMe: true,
+        readReceiptSent: true,
+      );
+      await into(messages).insert(m);
+      for (final u in groupMembers) {
+        await into(groupReceipts).insert(
+            GroupReceiptsCompanion.insert(messageId: id, userId: u, status: MsgStatus.pending));
+      }
+      await _touchChat(m, countUnread: false);
+      return m;
+    });
+  }
+
+  /// Stores an incoming message once. Returns false for a duplicate
+  /// (the server may redeliver if our delivered-receipt was lost).
+  Future<bool> addIncoming(Message m, {required bool chatOpen}) {
+    return transaction(() async {
+      final exists = await (select(messages)..where((x) => x.id.equals(m.id))).getSingleOrNull();
+      if (exists != null) return false;
+      await into(messages).insert(m.copyWith(readByMe: chatOpen));
+      await _touchChat(m, countUnread: !chatOpen);
+      return true;
+    });
+  }
+
+  Future<void> markSent(String id, int serverTs) =>
+      (update(messages)..where((m) => m.id.equals(id) & m.status.isSmallerThanValue(MsgStatus.sent)))
+          .write(MessagesCompanion(
+            status: const Value(MsgStatus.sent),
+            serverTs: Value(serverTs),
+            // The server has the ciphertext now; no reason to keep it.
+            wire: const Value(null),
+            wireKind: const Value(null),
+          ));
+
+  /// Remembers the ciphertext made for an outbox message.
+  Future<void> setWire(String id, String wire, String kind) => (update(messages)..where((m) => m.id.equals(id)))
+      .write(MessagesCompanion(wire: Value(wire), wireKind: Value(kind)));
+
+  Future<Message?> messageById(String id) => (select(messages)..where((m) => m.id.equals(id))).getSingleOrNull();
+
+  Future<void> updateBody(String id, String body) =>
+      (update(messages)..where((m) => m.id.equals(id))).write(MessagesCompanion(body: Value(body)));
+
+  Future<void> cacheMedia(String key, String mime, Uint8List bytes) =>
+      into(mediaCache).insertOnConflictUpdate(MediaCacheCompanion.insert(key: key, mime: mime, bytes: bytes));
+
+  Future<MediaCacheData?> cachedMedia(String key) =>
+      (select(mediaCache)..where((t) => t.key.equals(key))).getSingleOrNull();
+
+  Future<bool> hasMessage(String id) async =>
+      await (select(messages)..where((m) => m.id.equals(id))).getSingleOrNull() != null;
+
+  /// A centred notice in the chat (e.g. "security code changed"). It does not
+  /// change the chat preview or the unread count.
+  Future<void> addSystem(String chatId, String text, {String? id}) async {
+    await ensureChat(chatId);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await into(messages).insert(
+      MessagesCompanion.insert(
+        id: id ?? 'sys-$chatId-$now',
+        chatId: chatId,
+        fromMe: false,
+        body: text,
+        kind: const Value('system'),
+        ts: now,
+        status: const Value(MsgStatus.read),
+        readByMe: const Value(true),
+        readReceiptSent: const Value(true),
+      ),
+      mode: InsertMode.insertOrIgnore,
+    );
+  }
+
+  Future<void> advanceStatus(String id, int status) =>
+      (update(messages)..where((m) => m.id.equals(id) & m.fromMe.equals(true) & m.status.isSmallerThanValue(status)))
+          .write(MessagesCompanion(status: Value(status)));
+
+  /// Marks every incoming message in the chat as read and clears the badge.
+  /// Returns ids whose read receipt still has to be sent.
+  /// Returns the messages whose read receipt still has to be sent.
+  Future<List<Message>> markChatRead(String chatId) {
+    return transaction(() async {
+      await (update(chats)..where((c) => c.peerId.equals(chatId))).write(const ChatsCompanion(unread: Value(0)));
+      await (update(messages)..where((m) => m.chatId.equals(chatId) & m.fromMe.equals(false) & m.readByMe.equals(false)))
+          .write(const MessagesCompanion(readByMe: Value(true)));
+      final rows = await (select(messages)
+            ..where((m) =>
+                m.chatId.equals(chatId) &
+                m.fromMe.equals(false) &
+                m.readReceiptSent.equals(false) &
+                m.kind.equals('system').not()))
+          .get();
+      return rows;
+    });
+  }
+
+  Future<void> markReadReceiptsSent(List<String> ids) =>
+      (update(messages)..where((m) => m.id.isIn(ids))).write(const MessagesCompanion(readReceiptSent: Value(true)));
+
+  Future<void> deleteMessage(String id) => (delete(messages)..where((m) => m.id.equals(id))).go();
+
+  Future<void> togglePin(String peerId, bool pinned) =>
+      (update(chats)..where((c) => c.peerId.equals(peerId))).write(ChatsCompanion(pinned: Value(pinned)));
+}

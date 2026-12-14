@@ -1,0 +1,112 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import '../agent/agent.dart';
+import '../agent/tools.dart';
+import '../calls/call_manager.dart';
+import '../config.dart';
+import 'api.dart';
+import 'db.dart';
+import 'e2e.dart';
+import 'sync.dart';
+import '../widgets/profile_photo.dart';
+
+/// Everything a signed-in user needs, created once after login.
+class AppServices {
+  final AppDb db;
+  final Api api;
+  final SyncEngine sync;
+  final CallManager calls;
+  final String myId;
+  final String myName;
+  final String myPhone;
+  late final AgentController agent = AgentController(api, AgentTools(db, sync, calls, myId));
+  AppServices(this.db, this.api, this.sync, this.calls, this.myId, this.myName, this.myPhone);
+
+  Future<void> close() async {
+    await calls.dispose();
+    await sync.stop();
+    await db.close();
+  }
+}
+
+/// Small device settings (not secret, but kept with the session).
+class AppPrefs {
+  static const _storage = FlutterSecureStorage();
+  static final themeMode = ValueNotifier(ThemeMode.system);
+
+  /// AI agent: "private" keeps everything on the phone; "smart" may send
+  /// the chats the agent needs to the server's online AI (only after the
+  /// user opts in).
+  static final agentMode = ValueNotifier('private');
+
+  /// Name of that online AI as the server reports it ("Google Gemini" ...).
+  static final agentAI = ValueNotifier('online AI');
+
+  static Future<void> load() async {
+    final t = await _storage.read(key: 'naaksu.prefs.theme');
+    themeMode.value = ThemeMode.values.firstWhere((m) => m.name == t, orElse: () => ThemeMode.system);
+    agentMode.value = await _storage.read(key: 'naaksu.${Config.profile}.agentMode') ?? 'private';
+  }
+
+  static Future<void> setTheme(ThemeMode m) async {
+    themeMode.value = m;
+    await _storage.write(key: 'naaksu.prefs.theme', value: m.name);
+  }
+
+  static Future<void> setAgentMode(String m) async {
+    agentMode.value = m;
+    await _storage.write(key: 'naaksu.${Config.profile}.agentMode', value: m);
+  }
+}
+
+class SessionStore {
+  static const _storage = FlutterSecureStorage();
+  static String get _prefix => 'naaksu.${Config.profile}';
+
+  static Future<Map<String, String>?> load() async {
+    final token = await _storage.read(key: '$_prefix.token');
+    final id = await _storage.read(key: '$_prefix.id');
+    if (token == null || id == null) return null;
+    return {
+      'token': token,
+      'id': id,
+      'name': await _storage.read(key: '$_prefix.name') ?? '',
+      'phone': await _storage.read(key: '$_prefix.phone') ?? '',
+    };
+  }
+
+  static Future<void> save({required String token, required RemoteUser user}) async {
+    await _storage.write(key: '$_prefix.token', value: token);
+    await _storage.write(key: '$_prefix.id', value: user.id);
+    await _storage.write(key: '$_prefix.name', value: user.name);
+    await _storage.write(key: '$_prefix.phone', value: user.handle); // phone, or email
+  }
+
+  static Future<void> clear() async {
+    for (final k in ['token', 'id', 'name', 'phone']) {
+      await _storage.delete(key: '$_prefix.$k');
+    }
+  }
+
+  static AppServices open(Map<String, String> s) {
+    final db = AppDb('naaksu_${Config.profile}_${s['id']}');
+    final api = Api()..token = s['token'];
+    PhotoCache.api = api;
+    PhotoCache.db = db;
+    final sync = SyncEngine(db: db, api: api, e2e: E2E(db, api), myId: s['id']!, token: s['token']!)..start();
+    return AppServices(db, api, sync, CallManager(sync, db), s['id']!, s['name']!, s['phone']!);
+  }
+}
+
+/// Makes [AppServices] reachable from any widget below it.
+class Services extends InheritedWidget {
+  final AppServices services;
+  const Services({super.key, required this.services, required super.child});
+
+  static AppServices of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<Services>()!.services;
+
+  @override
+  bool updateShouldNotify(Services old) => old.services != services;
+}

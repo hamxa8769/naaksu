@@ -1,0 +1,149 @@
+import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:pointycastle/export.dart';
+
+import 'db.dart';
+
+/// Attachment encryption: every file gets its own random AES-256-GCM key.
+/// The encrypted file goes to the server's blob store; the key and blob id
+/// travel inside the end-to-end encrypted message. GCM's tag also proves the
+/// downloaded bytes were not changed.
+class MediaCrypto {
+  static final _rand = Random.secure();
+
+  static Uint8List randomBytes(int n) => Uint8List.fromList(List.generate(n, (_) => _rand.nextInt(256)));
+
+  /// Returns nonce || ciphertext || tag, and the key.
+  static (Uint8List, Uint8List) encrypt(Uint8List plain) {
+    final key = randomBytes(32);
+    final nonce = randomBytes(12);
+    final gcm = GCMBlockCipher(AESEngine())..init(true, AEADParameters(KeyParameter(key), 128, nonce, Uint8List(0)));
+    final ct = gcm.process(plain);
+    return (Uint8List.fromList([...nonce, ...ct]), key);
+  }
+
+  /// Throws if the key is wrong or the bytes were changed.
+  static Uint8List decrypt(Uint8List blob, Uint8List key) {
+    if (blob.length < 12 + 16) throw const FormatException('blob too short');
+    final nonce = Uint8List.sublistView(blob, 0, 12);
+    final gcm = GCMBlockCipher(AESEngine())..init(false, AEADParameters(KeyParameter(key), 128, nonce, Uint8List(0)));
+    return gcm.process(Uint8List.sublistView(blob, 12));
+  }
+}
+
+/// What a media message's body holds (JSON).
+class MediaRef {
+  final String? blob; // server blob id, set once uploaded
+  final String? key; // base64 AES key, set once uploaded
+  final String? local; // cache key while still in the outbox
+  final String mime;
+  final int size;
+  final int durationMs; // voice notes
+  final String caption;
+
+  const MediaRef({
+    this.blob,
+    this.key,
+    this.local,
+    required this.mime,
+    required this.size,
+    this.durationMs = 0,
+    this.caption = '',
+  });
+
+  bool get uploaded => blob != null && key != null;
+  String get cacheKey => blob ?? local!;
+
+  static MediaRef? tryParse(String body) {
+    try {
+      final j = jsonDecode(body) as Map<String, dynamic>;
+      return MediaRef(
+        blob: j['blob'] as String?,
+        key: j['key'] as String?,
+        local: j['local'] as String?,
+        mime: (j['mime'] ?? 'application/octet-stream') as String,
+        size: (j['size'] ?? 0) as int,
+        durationMs: (j['dur'] ?? 0) as int,
+        caption: (j['caption'] ?? '') as String,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// [forWire] drops the local cache key: the other phone has no use for it.
+  String encode({bool forWire = false}) => jsonEncode({
+        if (blob != null) 'blob': blob,
+        if (key != null) 'key': key,
+        if (local != null && !forWire) 'local': local,
+        'mime': mime,
+        'size': size,
+        if (durationMs > 0) 'dur': durationMs,
+        if (caption.isNotEmpty) 'caption': caption,
+      });
+
+  MediaRef uploadedAs(String blobId, String keyB64) => MediaRef(
+        blob: blobId,
+        key: keyB64,
+        local: local,
+        mime: mime,
+        size: size,
+        durationMs: durationMs,
+        caption: caption,
+      );
+}
+
+/// The blob store on the server (implemented by Api).
+abstract class BlobServer {
+  Future<String> uploadBlob(Uint8List bytes);
+  Future<Uint8List> downloadBlob(String id);
+}
+
+/// Gets attachment bytes: from the local cache, else download and decrypt.
+class MediaStore {
+  final AppDb db;
+  final BlobServer server;
+  MediaStore(this.db, this.server);
+
+  final _inflight = <String, Future<Uint8List>>{};
+
+  Future<Uint8List> bytes(MediaRef ref) {
+    // Block body on purpose: returning the removed Future from whenComplete
+    // would make the Future wait for itself.
+    return _inflight[ref.cacheKey] ??= _load(ref).whenComplete(() {
+      _inflight.remove(ref.cacheKey);
+    });
+  }
+
+  Future<Uint8List> _load(MediaRef ref) async {
+    for (final k in [ref.blob, ref.local]) {
+      if (k == null) continue;
+      final hit = await db.cachedMedia(k);
+      if (hit != null) return hit.bytes;
+    }
+    if (!ref.uploaded) throw StateError('media not available');
+    final plain = MediaCrypto.decrypt(await server.downloadBlob(ref.blob!), base64Decode(ref.key!));
+    await db.cacheMedia(ref.blob!, ref.mime, plain);
+    return plain;
+  }
+
+  /// Keeps freshly made media (a recording, a picked photo) on this device.
+  Future<String> keepLocal(Uint8List bytes, String mime) async {
+    final key = 'local-${base64Url.encode(MediaCrypto.randomBytes(12))}';
+    await db.cacheMedia(key, mime, bytes);
+    return key;
+  }
+
+  /// Encrypts and uploads an outbox attachment; returns the updated ref.
+  Future<MediaRef> upload(MediaRef ref) async {
+    if (ref.uploaded) return ref;
+    final hit = await db.cachedMedia(ref.local!);
+    if (hit == null) throw StateError('attachment lost before upload');
+    final (blob, key) = MediaCrypto.encrypt(hit.bytes);
+    final id = await server.uploadBlob(blob);
+    await db.cacheMedia(id, ref.mime, hit.bytes); // so the sender plays it from cache too
+    return ref.uploadedAs(id, base64Encode(key));
+  }
+}

@@ -1,0 +1,232 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+
+import '../data/api.dart';
+import 'tools.dart';
+
+/// One line in the agent screen.
+class AgentItem {
+  final String role; // user | assistant | tool | approval | error
+  final String text;
+  final AgentAction? action;
+  final Completer<bool>? decision; // for approvals still waiting
+  bool? approved;
+  AgentItem(this.role, this.text, {this.action, this.decision, this.approved});
+}
+
+/// The Naaksu assistant.
+///
+/// * Private mode (default): runs entirely on the phone with a small command
+///   parser (Roman Urdu / English). Nothing leaves the device; works offline.
+/// * Smart mode (the user opts in): the server's AI plans and uses the same tools. The
+///   chats the agent reads are sent to that AI for that request, and only then.
+///
+/// Either way every action (send, call, group, status) needs the user's tap.
+class AgentController {
+  final Api api;
+  final AgentTools tools;
+  AgentController(this.api, this.tools);
+
+  final items = ValueNotifier<List<AgentItem>>([]);
+  final busy = ValueNotifier(false);
+
+  /// Raw Messages API conversation for smart mode. Assistant turns are kept
+  /// exactly as returned (thinking blocks included) and only ever appended.
+  final _history = <Map<String, dynamic>>[];
+  static const _maxSteps = 12;
+
+  void _add(AgentItem i) => items.value = [...items.value, i];
+  void _refresh() => items.value = [...items.value];
+
+  void clear() {
+    items.value = [];
+    _history.clear();
+  }
+
+  Future<bool> _approve(AgentAction a) {
+    final c = Completer<bool>();
+    _add(AgentItem('approval', a.title, action: a, decision: c));
+    return c.future;
+  }
+
+  /// Called from the approval card.
+  void decide(AgentItem item, bool yes) {
+    if (item.decision == null || item.decision!.isCompleted) return;
+    item.approved = yes;
+    item.decision!.complete(yes);
+    _refresh();
+  }
+
+  Future<void> send(String text, {required bool smart}) async {
+    text = text.trim();
+    if (text.isEmpty || busy.value) return;
+    _add(AgentItem('user', text));
+    busy.value = true;
+    try {
+      if (smart) {
+        await _smart(text);
+      } else {
+        await _private(text);
+      }
+    } on ApiException catch (e) {
+      _add(AgentItem('error', e.message));
+    } catch (e) {
+      _add(AgentItem('error', 'Kuch ghalat ho gaya: $e'));
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  // ---------------- smart mode (online AI via the server) ----------------
+
+  Future<void> _smart(String text) async {
+    _history.add({
+      'role': 'user',
+      'content': [
+        {'type': 'text', 'text': text},
+      ],
+    });
+    for (var step = 0; step < _maxSteps; step++) {
+      final resp = await api.agentStep(_history);
+      final content = (resp['content'] as List).cast<Map<String, dynamic>>();
+      _history.add({'role': 'assistant', 'content': content});
+      for (final b in content) {
+        if (b['type'] == 'text' && (b['text'] as String).trim().isNotEmpty) _add(AgentItem('assistant', b['text'] as String));
+      }
+      final stop = resp['stop_reason'];
+      if (stop == 'refusal') {
+        _add(AgentItem('error', 'Ye kaam agent nahi kar sakta.'));
+        return;
+      }
+      if (stop == 'max_tokens') {
+        _add(AgentItem('error', 'Jawab lamba ho gaya aur beech mein ruk gaya.'));
+        return;
+      }
+      if (stop != 'tool_use') return;
+
+      // Run every tool call of this turn, then send all results back together.
+      final results = <Map<String, dynamic>>[];
+      for (final b in content.where((b) => b['type'] == 'tool_use')) {
+        final name = b['name'] as String;
+        final input = (b['input'] as Map?)?.cast<String, dynamic>() ?? {};
+        if (!AgentTools.actions.contains(name)) _add(AgentItem('tool', _toolLabel(name, input)));
+        final (out, isError) = await tools.run(name, input, _approve);
+        results.add({'type': 'tool_result', 'tool_use_id': b['id'], 'content': out, if (isError) 'is_error': true});
+      }
+      _history.add({'role': 'user', 'content': results});
+    }
+    _add(AgentItem('error', 'Bohat qadam ho gaye, yahin rok diya. Dobara thora wazeh likhein.'));
+  }
+
+  static String _toolLabel(String name, Map<String, dynamic> input) => switch (name) {
+        'list_chats' => 'Chats dekh raha hoon…',
+        'find_contact' => '"${input['query']}" dhoond raha hoon…',
+        'read_messages' => 'Messages parh raha hoon…',
+        'search_messages' => '"${input['query']}" talaash kar raha hoon…',
+        'list_statuses' => 'Status dekh raha hoon…',
+        _ => '$name…',
+      };
+
+  // ---------------- private mode (on the phone) ----------------
+
+  Future<void> _private(String text) async {
+    final cmd = LocalCommand.parse(text);
+    if (cmd == null) {
+      _add(AgentItem(
+        'assistant',
+        'Private mode mein main ye kar sakta hoon:\n'
+            '• "Ali ko message bhejo ke main 5 baje aaunga"\n'
+            '• "Ali ko call karo" / "Ali ko video call karo"\n'
+            '• "Ali ke messages sunao"\n'
+            '• "Naye messages" (unread)\n'
+            '• "Status lagao: aaj chhutti hai"\n'
+            'Mushkil kaam (summary, jawab likhna) ke liye upar Smart mode on karein.',
+      ));
+      return;
+    }
+    String? target;
+    if (cmd.who != null) {
+      final found = jsonDecode((await tools.run('find_contact', {'query': cmd.who}, _approve)).$1);
+      if (found is! List || found.isEmpty) {
+        _add(AgentItem('assistant', '"${cmd.who}" naam ka koi contact nahi mila.'));
+        return;
+      }
+      target = (found.first as Map)['chat_id'] as String;
+    }
+    switch (cmd.kind) {
+      case 'send':
+        await _say(await tools.run('send_message', {'chat_id': target, 'text': cmd.text}, _approve), 'Bhej diya ✅');
+      case 'call':
+        await _say(await tools.run('start_call', {'chat_id': target, 'video': cmd.video}, _approve), 'Call laga raha hoon 📞');
+      case 'status':
+        await _say(await tools.run('post_status', {'text': cmd.text}, _approve), 'Status lag gaya ✅');
+      case 'read':
+        final r = jsonDecode((await tools.run('read_messages', {'chat_id': target, 'limit': 8}, _approve)).$1) as Map;
+        final lines = [for (final m in (r['messages'] as List)) '${m['from']}: ${m['text']}'];
+        _add(AgentItem('assistant', lines.isEmpty ? 'Is chat mein abhi koi message nahi.' : '${r['chat']} ke aakhri messages:\n${lines.join('\n')}'));
+      case 'unread':
+        final r = jsonDecode((await tools.run('list_chats', {'limit': 50}, _approve)).$1) as List;
+        final unread = [for (final c in r) if ((c['unread'] as int) > 0) '${c['name']}: ${c['unread']} naye (${c['last_message']})'];
+        _add(AgentItem('assistant', unread.isEmpty ? 'Koi naya message nahi 🎉' : unread.join('\n')));
+    }
+  }
+
+  Future<void> _say((String, bool) r, String ok) async {
+    final j = jsonDecode(r.$1) as Map;
+    if (r.$2) {
+      _add(AgentItem('error', '${j['error']}'));
+    } else if ((j['result'] as String?)?.startsWith('The user declined') ?? false) {
+      _add(AgentItem('assistant', 'Theek hai, nahi kiya.'));
+    } else {
+      _add(AgentItem('assistant', ok));
+    }
+  }
+}
+
+/// A command understood without any AI model (private mode).
+class LocalCommand {
+  final String kind; // send | call | read | unread | status
+  final String? who;
+  final String text;
+  final bool video;
+  const LocalCommand(this.kind, {this.who, this.text = '', this.video = false});
+
+  static final _send = [
+    // "Ali ko message bhejo ke/ki ..."  "Ali ko bolo ke ..."  "Ali ko likho: ..."
+    RegExp(r'^(.+?)\s+ko\s+(?:ye\s+)?(?:message|msg|paigham)?\s*(?:bhejo|bhej do|bhejain|bhejein|bolo|batao|likho|keh do|kaho)\s*(?:ke|ki|kay|:|-)?\s+(.+)$', caseSensitive: false),
+    // "send Ali that ..."  "message Ali: ..."  "tell Ali ..."
+    RegExp(r'^(?:send|message|text|tell)\s+(?:a message to\s+)?(\S+(?:\s+\S+)?)\s*(?:that|:|-)\s*(.+)$', caseSensitive: false),
+  ];
+  static final _call = [
+    RegExp(r'^(.+?)\s+ko\s+(video\s+)?call\s*(?:karo|kro|lagao|milao|kar do)?$', caseSensitive: false),
+    RegExp(r'^(video\s+)?call\s+(.+)$', caseSensitive: false),
+  ];
+  static final _read = [
+    RegExp(r'^(.+?)\s+(?:ke|ka|ki)\s+(?:messages?|msgs?|chat)\s*(?:sunao|parho|dikhao|batao|kya hain)?$', caseSensitive: false),
+    RegExp(r'^read\s+(?:messages\s+from\s+)?(.+)$', caseSensitive: false),
+  ];
+  static final _status = RegExp(r'^(?:status\s+(?:lagao|daalo|dalo|lagado|post karo)|post status)\s*[:\-]?\s*(.+)$', caseSensitive: false);
+  static final _unread = RegExp(r'^(?:naye|nae|unread|new)\s*(?:messages?|msgs?)?(?:\s+(?:hain|dikhao|batao))?\??$', caseSensitive: false);
+
+  static LocalCommand? parse(String input) {
+    final s = input.trim().replaceAll(RegExp(r'[.!]+$'), '');
+    if (_unread.hasMatch(s)) return const LocalCommand('unread');
+    final st = _status.firstMatch(s);
+    if (st != null) return LocalCommand('status', text: st.group(1)!.trim());
+    for (final r in _send) {
+      final m = r.firstMatch(s);
+      if (m != null) return LocalCommand('send', who: m.group(1)!.trim(), text: m.group(2)!.trim());
+    }
+    final c0 = _call[0].firstMatch(s);
+    if (c0 != null) return LocalCommand('call', who: c0.group(1)!.trim(), video: c0.group(2) != null);
+    final c1 = _call[1].firstMatch(s);
+    if (c1 != null) return LocalCommand('call', who: c1.group(2)!.trim(), video: c1.group(1) != null);
+    for (final r in _read) {
+      final m = r.firstMatch(s);
+      if (m != null) return LocalCommand('read', who: m.group(1)!.trim());
+    }
+    return null;
+  }
+}
