@@ -1,0 +1,27 @@
+# Secrets: never commit
+.env
+.env.*
+*.pem
+*.key
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.iml
+
+# Server build output and local data
+server/server
+server/server.exe
+server/naaksu-server
+server/naaksu-server.exe
+server/*.db
+server/*.db-shm
+server/*.db-wal
+server/blobs/
+server/coverage.out
+
+# Supabase CLI local state
+supabase/.branches/
+supabase/.temp/
