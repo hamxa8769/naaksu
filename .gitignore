@@ -25,3 +25,7 @@ server/coverage.out
 # Supabase CLI local state
 supabase/.branches/
 supabase/.temp/
+
+# Local credentials file: never commit
+CREDENTIALS.local.md
+*.local.md
