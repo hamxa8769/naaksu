@@ -11,6 +11,31 @@
 
 ---
 
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/01-welcome.jpg" width="200" alt="Welcome screen"><br><sub>Welcome</sub></td>
+    <td align="center"><img src="docs/screenshots/03-chats.jpg" width="200" alt="Chat list"><br><sub>Chats</sub></td>
+    <td align="center"><img src="docs/screenshots/04-chat.jpg" width="200" alt="One-to-one chat with a reaction and read receipts"><br><sub>Chat: receipts and reactions</sub></td>
+    <td align="center"><img src="docs/screenshots/05-group.jpg" width="200" alt="Group chat"><br><sub>Encrypted group</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/06-updates.jpg" width="200" alt="Status updates list"><br><sub>Status updates</sub></td>
+    <td align="center"><img src="docs/screenshots/07-status.jpg" width="200" alt="Viewing a text status"><br><sub>Viewing a status</sub></td>
+    <td align="center"><img src="docs/screenshots/08-encryption.jpg" width="200" alt="Safety number screen"><br><sub>Safety number</sub></td>
+    <td align="center"><img src="docs/screenshots/02-profile.jpg" width="200" alt="Profile setup"><br><sub>Profile setup</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/09-agent.jpg" width="200" alt="AI agent"><br><sub>AI agent</sub></td>
+    <td align="center"><img src="docs/screenshots/10-agent-approval.jpg" width="200" alt="Agent asks for approval before sending"><br><sub>Agent asks before acting</sub></td>
+    <td align="center"><img src="docs/screenshots/11-settings.jpg" width="200" alt="Settings"><br><sub>Settings</sub></td>
+    <td align="center"><img src="docs/screenshots/12-dark.jpg" width="200" alt="Dark theme"><br><sub>Dark theme</sub></td>
+  </tr>
+</table>
+
+<sub>Demo data with made-up users, captured from the web build.</sub>
+
 ## Features
 
 - **End-to-end encryption.** One-to-one chats, groups, voice notes, photos, status updates, reactions and call set-up use the Signal protocol (X3DH + Double Ratchet). The server only relays ciphertext.
