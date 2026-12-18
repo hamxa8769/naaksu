@@ -24,7 +24,8 @@ type Server struct {
 	mail      *Mailer
 	agent     AgentModel
 	agentName string // shown to users before they opt in, e.g. "Google Gemini"
-	dev       bool   // dev mode: OTP code is returned in the API response instead of sent by SMS
+	limits    *abuseLimits
+	dev       bool // dev mode: OTP code is returned in the API response instead of sent by SMS
 }
 
 func main() {
@@ -133,12 +134,21 @@ func main() {
 }
 
 func (s *Server) routes() http.Handler {
+	if s.limits == nil {
+		s.limits = newAbuseLimits()
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
+	mux.HandleFunc("GET /privacy", servePage("privacy.html"))
+	mux.HandleFunc("GET /terms", servePage("terms.html"))
 	mux.HandleFunc("POST /v1/auth/request-otp", s.requestOTP)
 	mux.HandleFunc("POST /v1/auth/verify", s.verifyOTP)
 	mux.HandleFunc("GET /v1/me", s.authed(s.me))
 	mux.HandleFunc("PUT /v1/me", s.authed(s.putMe))
+	mux.HandleFunc("DELETE /v1/me", s.authed(s.deleteMe))
+	mux.HandleFunc("GET /v1/blocks", s.authed(s.listBlocks))
+	mux.HandleFunc("PUT /v1/blocks/{id}", s.authed(s.putBlock))
+	mux.HandleFunc("DELETE /v1/blocks/{id}", s.authed(s.deleteBlock))
 	mux.HandleFunc("GET /v1/users/lookup", s.authed(s.lookup))
 	mux.HandleFunc("GET /v1/users/{id}", s.authed(s.userByID))
 	mux.HandleFunc("PUT /v1/keys", s.authed(s.putKeys))
@@ -158,7 +168,7 @@ func cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return

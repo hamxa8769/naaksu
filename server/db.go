@@ -42,6 +42,16 @@ type DB interface {
 	// AI agent rate limit (per user, per minute and per day)
 	AllowAgent(userID string) (bool, error)
 
+	// account deletion: removes the user and everything tied to them;
+	// returns the profile photo blob id (if any) so its file can go too.
+	DeleteUser(id string) (photo string, err error)
+
+	// blocking
+	SetBlocked(blocker, blocked string, on bool) error
+	IsBlocked(blocker, blocked string) bool
+	BlockedBy(blocker string) ([]string, error)  // whom I blocked
+	BlockersOf(blocked string) ([]string, error) // who blocked me
+
 	Close() error
 }
 

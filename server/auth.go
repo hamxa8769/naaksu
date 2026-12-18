@@ -82,6 +82,10 @@ func (s *Server) requestOTP(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
+	if !s.limits.otpPerIP.allow(clientIP(r)) || !s.limits.otpPerHandle.allow(id.Value) {
+		tooMany(w)
+		return
+	}
 	if id.Email && !s.dev && !s.mail.configured() {
 		writeErr(w, http.StatusServiceUnavailable, "email sign-in is not set up on this server")
 		return
@@ -134,6 +138,10 @@ func (s *Server) verifyOTP(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
+	if !s.limits.verifyPerIP.allow(clientIP(r)) {
+		tooMany(w)
+		return
+	}
 	valid, err := s.store.VerifyOTP(id.Value, strings.TrimSpace(req.Code))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal error")
@@ -184,7 +192,11 @@ func (s *Server) putMe(w http.ResponseWriter, r *http.Request, u *User) {
 	writeJSON(w, http.StatusOK, me)
 }
 
-func (s *Server) lookup(w http.ResponseWriter, r *http.Request, _ *User) {
+func (s *Server) lookup(w http.ResponseWriter, r *http.Request, me *User) {
+	if !s.limits.lookupPerUsr.allow(me.ID) {
+		tooMany(w)
+		return
+	}
 	q := r.URL.Query()
 	id, msg := identityFrom(q.Get("phone"), q.Get("email"))
 	if msg != "" {

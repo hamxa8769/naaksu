@@ -47,6 +47,9 @@ func OpenStore(path string) (*Store, error) {
 	if err == nil {
 		err = s.migrateKeys()
 	}
+	if err == nil {
+		err = s.migrateBlocks()
+	}
 	if err != nil {
 		db.Close()
 		return nil, err

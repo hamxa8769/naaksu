@@ -263,6 +263,11 @@ func (h *Hub) handle(c *client, f *Frame) error {
 		if _, err := h.store.UserByID(f.To); err != nil {
 			return errors.New("unknown recipient")
 		}
+		if h.store.IsBlocked(f.To, me) {
+			// Blocked: looks sent (one tick) but is never stored or delivered.
+			c.push(Frame{Type: "ack", ID: f.ID, ServerTs: nowMs()})
+			return nil
+		}
 		e := &Envelope{ID: f.ID, From: me, To: f.To, Body: f.Body, Kind: kind, ClientTs: f.Ts, ServerTs: nowMs()}
 		if _, err := h.store.QueueMessage(e); err != nil {
 			return err
@@ -306,16 +311,27 @@ func (h *Hub) handle(c *client, f *Frame) error {
 		if status != "recording" && status != "stop" {
 			status = "typing"
 		}
-		h.sendTo(f.To, Frame{Type: "typing", From: me, Status: status})
+		if !h.store.IsBlocked(f.To, me) {
+			h.sendTo(f.To, Frame{Type: "typing", From: me, Status: status})
+		}
 		return nil
 
 	case "presence_sub":
 		if len(f.Users) > 1000 {
 			return errBadFrame
 		}
+		hidden := map[string]bool{} // people who blocked me don't share presence
+		if ids, err := h.store.BlockersOf(me); err == nil {
+			for _, id := range ids {
+				hidden[id] = true
+			}
+		}
 		h.mu.Lock()
 		h.mine[c] = append(h.mine[c], f.Users...)
 		for _, u := range f.Users {
+			if hidden[u] {
+				continue
+			}
 			w := h.subs[u]
 			if w == nil {
 				w = map[string]struct{}{}
@@ -325,6 +341,11 @@ func (h *Hub) handle(c *client, f *Frame) error {
 		}
 		h.mu.Unlock()
 		for _, uid := range f.Users {
+			if hidden[uid] {
+				off := false
+				c.push(Frame{Type: "presence", User: uid, Online: &off})
+				continue
+			}
 			on := h.online(uid)
 			var last int64
 			if !on {

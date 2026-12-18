@@ -44,9 +44,9 @@ func OpenPGStore(dsn string) (*PGStore, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), pgTimeout)
 	defer cancel()
 	var ok bool
-	err = db.QueryRowContext(ctx, `SELECT to_regclass('naaksu.users') IS NOT NULL AND to_regclass('naaksu.agent_calls') IS NOT NULL`).Scan(&ok)
+	err = db.QueryRowContext(ctx, `SELECT to_regclass('naaksu.users') IS NOT NULL AND to_regclass('naaksu.blocks') IS NOT NULL`).Scan(&ok)
 	if err == nil && !ok {
-		err = errors.New("schema naaksu not found: run supabase/migrations/20261214000000_naaksu_server.sql first")
+		err = errors.New("database schema is missing or old: apply every file in supabase/migrations in order")
 	}
 	if err != nil {
 		db.Close()
