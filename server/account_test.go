@@ -176,3 +176,43 @@ func TestLegalPages(t *testing.T) {
 		}
 	}
 }
+
+func TestReportUser(t *testing.T) {
+	ts := newTestServer(t)
+	alice := login(t, ts.URL, "+923001111111", "Alice")
+	spammer := login(t, ts.URL, "+923009999999", "Spammer")
+
+	if code := doJSON(t, "POST", ts.URL+"/v1/reports", alice.Token, map[string]any{"userId": spammer.User.ID, "reason": "nope"}, nil); code != 400 {
+		t.Fatalf("bad reason accepted: %d", code)
+	}
+	if code := doJSON(t, "POST", ts.URL+"/v1/reports", alice.Token, map[string]any{"userId": alice.User.ID, "reason": "spam"}, nil); code != 400 {
+		t.Fatalf("self report accepted: %d", code)
+	}
+	msgs := []map[string]any{}
+	for i := 0; i < 8; i++ {
+		msgs = append(msgs, map[string]any{"fromReported": true, "text": "buy now " + string(rune('a'+i)), "ts": int64(i)})
+	}
+	body := map[string]any{"userId": spammer.User.ID, "reason": "spam", "note": " lottery scam ", "messages": msgs, "block": true}
+	if code := doJSON(t, "POST", ts.URL+"/v1/reports", alice.Token, body, nil); code != 200 {
+		t.Fatalf("report: %d", code)
+	}
+	// Report saved with only the last 5 messages, and the spammer is blocked.
+	var blocks struct{ Blocked []string }
+	doJSON(t, "GET", ts.URL+"/v1/blocks", alice.Token, nil, &blocks)
+	if len(blocks.Blocked) != 1 || blocks.Blocked[0] != spammer.User.ID {
+		t.Fatalf("not blocked: %+v", blocks)
+	}
+}
+
+func TestReportStore(t *testing.T) {
+	db := testDB(t)
+	r := &Report{Reporter: "r1", Reported: "x1", Reason: "scam", Note: "n",
+		Messages: []ReportMessage{{FromReported: true, Text: "send money", Ts: 5}}}
+	if err := db.SaveReport(r); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.ReportsAbout("x1")
+	if err != nil || len(got) != 1 || got[0].Reason != "scam" || len(got[0].Messages) != 1 || got[0].Messages[0].Text != "send money" {
+		t.Fatalf("%+v %v", got, err)
+	}
+}

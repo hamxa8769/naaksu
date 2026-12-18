@@ -94,6 +94,15 @@ class Api implements KeyServer, BlobServer {
     await _send(_http.delete(Config.api('/v1/push'), headers: _headers, body: jsonEncode({'token': token})));
   }
 
+  /// Reports abuse. [messages] are the last few messages of the chat, sent
+  /// only when the user agreed to include them.
+  Future<void> report(String userId, String reason,
+      {String note = '', List<Map<String, Object>> messages = const [], bool block = false}) async {
+    await _send(_http.post(Config.api('/v1/reports'),
+        headers: _headers,
+        body: jsonEncode({'userId': userId, 'reason': reason, 'note': note, 'messages': messages, 'block': block})));
+  }
+
   /// Deletes the account and everything the server holds about it.
   Future<void> deleteAccount() async {
     await _send(_http.delete(Config.api('/v1/me'), headers: _headers, body: jsonEncode({'confirm': 'DELETE'})));

@@ -26,7 +26,7 @@ func testDB(t *testing.T) DB {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, tbl := range []string{"push_tokens", "blocks", "agent_calls", "blobs", "pending_receipts", "pending_messages",
+		for _, tbl := range []string{"reports", "push_tokens", "blocks", "agent_calls", "blobs", "pending_receipts", "pending_messages",
 			"one_time_prekeys", "identity_keys", "sessions", "otp_codes", "users"} {
 			if _, err := pg.db.Exec(`DELETE FROM naaksu.` + tbl); err != nil {
 				t.Fatal(err)

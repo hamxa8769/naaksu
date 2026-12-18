@@ -52,13 +52,19 @@ type Mailer struct {
 func (m *Mailer) configured() bool { return m != nil && m.Host != "" && m.From != "" }
 
 func (m *Mailer) SendCode(to, code string) error {
+	return m.Send(to, "Naaksu code: "+code,
+		"Aap ka Naaksu code: "+code+"\r\n\r\n"+
+			"Ye code 5 minute tak chalega. Kisi ko na batayein, Naaksu bhi kabhi nahi poochega.\r\n"+
+			"Agar aap ne nahi manga to is email ko nazar-andaaz kar dein.\r\n")
+}
+
+// Send mails a plain-text message. subject and to must come from the server,
+// never from user input (they go into headers).
+func (m *Mailer) Send(to, subject, text string) error {
 	body := "From: Naaksu <" + m.From + ">\r\n" +
 		"To: " + to + "\r\n" +
-		"Subject: Naaksu code: " + code + "\r\n" +
-		"MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" +
-		"Aap ka Naaksu code: " + code + "\r\n\r\n" +
-		"Ye code 5 minute tak chalega. Kisi ko na batayein, Naaksu bhi kabhi nahi poochega.\r\n" +
-		"Agar aap ne nahi manga to is email ko nazar-andaaz kar dein.\r\n"
+		"Subject: " + subject + "\r\n" +
+		"MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" + text
 	var auth smtp.Auth
 	if m.User != "" {
 		auth = smtp.PlainAuth("", m.User, m.Pass, m.Host)

@@ -18,14 +18,15 @@ import (
 )
 
 type Server struct {
-	store     DB
-	hub       *Hub
-	blobs     *BlobStore
-	mail      *Mailer
-	agent     AgentModel
-	agentName string // shown to users before they opt in, e.g. "Google Gemini"
-	limits    *abuseLimits
-	dev       bool // dev mode: OTP code is returned in the API response instead of sent by SMS
+	store      DB
+	hub        *Hub
+	blobs      *BlobStore
+	mail       *Mailer
+	agent      AgentModel
+	agentName  string // shown to users before they opt in, e.g. "Google Gemini"
+	limits     *abuseLimits
+	adminEmail string // where abuse reports are mailed (optional)
+	dev        bool   // dev mode: OTP code is returned in the API response instead of sent by SMS
 }
 
 func main() {
@@ -37,6 +38,7 @@ func main() {
 	agentOn := flag.Bool("agent", true, "enable the AI agent proxy")
 	provider := flag.String("agent-provider", "auto", "auto (Gemini if GEMINI_API_KEY is set, else Claude), claude or gemini")
 	gemModel := flag.String("gemini-model", defaultGeminiModel, "Gemini model for the agent")
+	adminEmail := flag.String("admin-email", "", "email address that receives abuse reports (needs SMTP)")
 	mail := &Mailer{}
 	flag.StringVar(&mail.Host, "smtp-host", "", "SMTP server for email sign-in codes")
 	flag.StringVar(&mail.Port, "smtp-port", "587", "SMTP port")
@@ -86,7 +88,7 @@ func main() {
 		pg.StartCleanup()
 	}
 	mail.Pass = os.Getenv("SMTP_PASS") // secrets via environment, not flags
-	s := &Server{store: store, hub: NewHub(store), blobs: blobs, mail: mail, dev: *dev}
+	s := &Server{store: store, hub: NewHub(store), blobs: blobs, mail: mail, dev: *dev, adminEmail: *adminEmail}
 	if *agentOn {
 		// GEMINI_API_KEY in the environment selects Gemini unless -agent-provider says otherwise.
 		gemKey := os.Getenv("GEMINI_API_KEY")
@@ -159,6 +161,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("DELETE /v1/me", s.authed(s.deleteMe))
 	mux.HandleFunc("PUT /v1/push", s.authed(s.putPushToken))
 	mux.HandleFunc("DELETE /v1/push", s.authed(s.deletePushToken))
+	mux.HandleFunc("POST /v1/reports", s.authed(s.postReport))
 	mux.HandleFunc("GET /v1/blocks", s.authed(s.listBlocks))
 	mux.HandleFunc("PUT /v1/blocks/{id}", s.authed(s.putBlock))
 	mux.HandleFunc("DELETE /v1/blocks/{id}", s.authed(s.deleteBlock))

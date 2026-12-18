@@ -225,6 +225,16 @@ class AppDb extends _$AppDb {
   @override
   int get schemaVersion => 3;
 
+  /// The newest [n] messages of a chat, oldest first.
+  Future<List<Message>> lastMessages(String chatId, int n) async {
+    final rows = await (select(messages)
+          ..where((m) => m.chatId.equals(chatId))
+          ..orderBy([(m) => OrderingTerm.desc(m.ts)])
+          ..limit(n))
+        .get();
+    return rows.reversed.toList();
+  }
+
   /// Removes every chat, message, contact and key from this device
   /// (after the account is deleted).
   Future<void> wipe() => transaction(() async {

@@ -57,6 +57,10 @@ type DB interface {
 	DeletePushToken(token string)
 	PushTokens(userID string) ([]string, error)
 
+	// abuse reports (reviewed by the operator)
+	SaveReport(r *Report) error
+	ReportsAbout(userID string) ([]Report, error)
+
 	Close() error
 }
 

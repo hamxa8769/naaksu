@@ -34,6 +34,95 @@ class _SecurityScreenState extends State<SecurityScreen> {
     }
   }
 
+  static const _reasons = {
+    'spam': 'Spam ya fazool messages',
+    'scam': 'Dhoka / fraud',
+    'harassment': 'Tang karna ya dhamki',
+    'inappropriate': 'Ghalat ya fahash content',
+    'other': 'Kuch aur',
+  };
+
+  Future<void> _report(String name) async {
+    final s = Services.of(context);
+    var reason = 'spam';
+    var includeMessages = true;
+    var alsoBlock = _blocked != true;
+    final note = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: Text('$name ko report karein'),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              RadioGroup<String>(
+                groupValue: reason,
+                onChanged: (v) => setState(() => reason = v ?? reason),
+                child: Column(children: [
+                  for (final e in _reasons.entries)
+                    RadioListTile<String>(
+                      value: e.key,
+                      title: Text(e.value),
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                ]),
+              ),
+              TextField(
+                controller: note,
+                maxLength: 500,
+                maxLines: 2,
+                decoration: const InputDecoration(hintText: 'Kuch aur batana chahein? (optional)'),
+              ),
+              CheckboxListTile(
+                value: includeMessages,
+                onChanged: (v) => setState(() => includeMessages = v ?? false),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('Is chat ke aakhri 5 messages saath bhejein'),
+                subtitle: const Text('Naaksu messages khud nahi parh sakta. Sirf aap ki marzi se ye bheje jayenge.'),
+              ),
+              CheckboxListTile(
+                value: alsoBlock,
+                onChanged: (v) => setState(() => alsoBlock = v ?? false),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: Text('$name ko block bhi karein'),
+              ),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: Brand.crimson),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Report'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final noteText = note.text.trim();
+    note.dispose();
+    if (ok != true || !mounted) return;
+    try {
+      final msgs = !includeMessages
+          ? const <Map<String, Object>>[]
+          : [
+              for (final m in await s.db.lastMessages(widget.peerId, 5))
+                {'fromReported': !m.fromMe, 'text': AppDb.previewOf(m), 'ts': m.ts},
+            ];
+      await s.api.report(widget.peerId, reason, note: noteText, messages: msgs, block: alsoBlock);
+      if (!mounted) return;
+      if (alsoBlock) setState(() => _blocked = true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Shukriya, report bhej di gayi. Hum ise dekhenge.')),
+      );
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Report nahi gayi: $e')));
+    }
+  }
+
   Future<void> _toggleBlock(String name) async {
     final s = Services.of(context);
     final block = !(_blocked ?? false);
@@ -147,6 +236,13 @@ class _SecurityScreenState extends State<SecurityScreen> {
               ),
               subtitle: _blocked == true ? const Text('Abhi blocked: in ke messages aap tak nahi aate') : null,
               onTap: () => _toggleBlock(name),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.flag_outlined, color: Brand.crimson),
+              title: Text('$name ko report karein',
+                  style: const TextStyle(color: Brand.crimson, fontWeight: FontWeight.w600)),
+              onTap: () => _report(name),
             ),
           ]);
         },

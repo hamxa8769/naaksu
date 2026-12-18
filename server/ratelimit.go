@@ -78,18 +78,20 @@ func (l *limiter) allow(key string) bool {
 
 // limits used by the handlers.
 type abuseLimits struct {
-	otpPerIP     *limiter // sign-in code requests from one address
-	otpPerHandle *limiter // codes sent to one phone/email
-	verifyPerIP  *limiter // code guesses from one address
-	lookupPerUsr *limiter // "is this number on Naaksu?" checks by one account
+	otpPerIP      *limiter // sign-in code requests from one address
+	otpPerHandle  *limiter // codes sent to one phone/email
+	verifyPerIP   *limiter // code guesses from one address
+	lookupPerUsr  *limiter // "is this number on Naaksu?" checks by one account
+	reportsPerUsr *limiter // abuse reports filed by one account
 }
 
 func newAbuseLimits() *abuseLimits {
 	return &abuseLimits{
-		otpPerIP:     newLimiter(window{20, 10 * time.Minute}, window{200, 24 * time.Hour}),
-		otpPerHandle: newLimiter(window{5, time.Hour}, window{10, 24 * time.Hour}),
-		verifyPerIP:  newLimiter(window{60, 10 * time.Minute}, window{600, 24 * time.Hour}),
-		lookupPerUsr: newLimiter(window{30, time.Hour}, window{150, 24 * time.Hour}),
+		otpPerIP:      newLimiter(window{20, 10 * time.Minute}, window{200, 24 * time.Hour}),
+		otpPerHandle:  newLimiter(window{5, time.Hour}, window{10, 24 * time.Hour}),
+		verifyPerIP:   newLimiter(window{60, 10 * time.Minute}, window{600, 24 * time.Hour}),
+		lookupPerUsr:  newLimiter(window{30, time.Hour}, window{150, 24 * time.Hour}),
+		reportsPerUsr: newLimiter(window{20, 24 * time.Hour}),
 	}
 }
 
