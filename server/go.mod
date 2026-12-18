@@ -6,10 +6,12 @@ require (
 	github.com/anthropics/anthropic-sdk-go/v2 v2.21.0
 	github.com/coder/websocket v1.8.16
 	github.com/jackc/pgx/v5 v5.13.0
+	golang.org/x/oauth2 v0.38.0
 	modernc.org/sqlite v1.64.0
 )
 
 require (
+	cloud.google.com/go/compute/metadata v0.5.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.1.2 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect

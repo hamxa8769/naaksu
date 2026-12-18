@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'data/push.dart';
 import 'data/session.dart';
 import 'screens/call_screen.dart';
 import 'screens/home.dart';
@@ -50,6 +51,7 @@ class _NaaksuAppState extends State<NaaksuApp> with WidgetsBindingObserver {
   Future<void> _signOut() async {
     final s = _services;
     setState(() => _services = null);
+    if (s != null) await Push.unregister(s.api);
     await s?.close();
     await SessionStore.clear();
   }

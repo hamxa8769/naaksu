@@ -52,6 +52,11 @@ type DB interface {
 	BlockedBy(blocker string) ([]string, error)  // whom I blocked
 	BlockersOf(blocked string) ([]string, error) // who blocked me
 
+	// push notification device tokens (one row per device)
+	SavePushToken(userID, token, platform string) error
+	DeletePushToken(token string)
+	PushTokens(userID string) ([]string, error)
+
 	Close() error
 }
 

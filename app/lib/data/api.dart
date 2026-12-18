@@ -85,6 +85,15 @@ class Api implements KeyServer, BlobServer {
     return (j['token'] as String, RemoteUser.fromJson(j['user'] as Map<String, dynamic>), j['isNew'] == true);
   }
 
+  /// Registers this device for push notifications.
+  Future<void> registerPush(String token, {String platform = 'android'}) async {
+    await _send(_http.put(Config.api('/v1/push'), headers: _headers, body: jsonEncode({'token': token, 'platform': platform})));
+  }
+
+  Future<void> unregisterPush(String token) async {
+    await _send(_http.delete(Config.api('/v1/push'), headers: _headers, body: jsonEncode({'token': token})));
+  }
+
   /// Deletes the account and everything the server holds about it.
   Future<void> deleteAccount() async {
     await _send(_http.delete(Config.api('/v1/me'), headers: _headers, body: jsonEncode({'confirm': 'DELETE'})));

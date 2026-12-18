@@ -8,6 +8,7 @@ import '../config.dart';
 import 'api.dart';
 import 'db.dart';
 import 'e2e.dart';
+import 'push.dart';
 import 'sync.dart';
 import '../widgets/profile_photo.dart';
 
@@ -95,6 +96,7 @@ class SessionStore {
     PhotoCache.api = api;
     PhotoCache.db = db;
     final sync = SyncEngine(db: db, api: api, e2e: E2E(db, api), myId: s['id']!, token: s['token']!)..start();
+    Push.register(api); // Android: wake-up notifications when the app is closed
     return AppServices(db, api, sync, CallManager(sync, db), s['id']!, s['name']!, s['phone']!);
   }
 }

@@ -113,6 +113,17 @@ func main() {
 			log.Fatalf("unknown -agent-provider %q (auto, claude, gemini)", p)
 		}
 	}
+	// FCM_CREDENTIALS_FILE: Firebase service-account JSON (push notifications).
+	if path := os.Getenv("FCM_CREDENTIALS_FILE"); path != "" {
+		if p, err := newFCMPusherFromFile(path); err != nil {
+			log.Printf("push: OFF, could not load %s: %v", path, err)
+		} else {
+			s.hub.notify = newNotifier(store, p)
+			log.Printf("push: Firebase project %s", p.project)
+		}
+	} else {
+		log.Printf("push: off (set FCM_CREDENTIALS_FILE to enable)")
+	}
 	if s.dev {
 		log.Println("DEV MODE: OTP codes are returned in responses. Never run like this in production.")
 	}
@@ -146,6 +157,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /v1/me", s.authed(s.me))
 	mux.HandleFunc("PUT /v1/me", s.authed(s.putMe))
 	mux.HandleFunc("DELETE /v1/me", s.authed(s.deleteMe))
+	mux.HandleFunc("PUT /v1/push", s.authed(s.putPushToken))
+	mux.HandleFunc("DELETE /v1/push", s.authed(s.deletePushToken))
 	mux.HandleFunc("GET /v1/blocks", s.authed(s.listBlocks))
 	mux.HandleFunc("PUT /v1/blocks/{id}", s.authed(s.putBlock))
 	mux.HandleFunc("DELETE /v1/blocks/{id}", s.authed(s.deleteBlock))

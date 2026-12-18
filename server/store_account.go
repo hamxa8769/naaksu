@@ -33,6 +33,7 @@ func (s *Store) DeleteUser(id string) (string, error) {
 		`DELETE FROM pending_messages WHERE recipient=?1 OR sender=?1`,
 		`DELETE FROM pending_receipts WHERE recipient=?1 OR sender=?1`,
 		`DELETE FROM blocks WHERE blocker=?1 OR blocked=?1`,
+		`DELETE FROM push_tokens WHERE user_id=?1`,
 		`DELETE FROM users WHERE id=?1`,
 	} {
 		if _, err := tx.Exec(q, id); err != nil {

@@ -68,11 +68,12 @@ func (c *client) push(f Frame) {
 }
 
 type Hub struct {
-	store DB
-	mu    sync.Mutex
-	conns map[string]map[*client]struct{} // userID -> live connections (multi-device ready)
-	subs  map[string]map[string]struct{}  // watched userID -> watcher userIDs
-	mine  map[*client][]string            // what each connection watches, for cleanup
+	store  DB
+	notify *notifier // wakes offline phones; nil = no push
+	mu     sync.Mutex
+	conns  map[string]map[*client]struct{} // userID -> live connections (multi-device ready)
+	subs   map[string]map[string]struct{}  // watched userID -> watcher userIDs
+	mine   map[*client][]string            // what each connection watches, for cleanup
 }
 
 func NewHub(s DB) *Hub {
@@ -274,7 +275,9 @@ func (h *Hub) handle(c *client, f *Frame) error {
 		}
 		// Ack = single grey tick on the sender.
 		c.push(Frame{Type: "ack", ID: e.ID, ServerTs: e.ServerTs})
-		h.sendTo(e.To, Frame{Type: "message", Messages: []Envelope{*e}})
+		if !h.sendTo(e.To, Frame{Type: "message", Messages: []Envelope{*e}}) {
+			h.notify.wake(e.To)
+		}
 		return nil
 
 	case "receipt":

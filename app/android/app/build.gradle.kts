@@ -4,6 +4,13 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Push notifications need app/google-services.json from the Firebase console.
+// It is not in git (each deployment has its own); without it the app builds
+// and runs, just without push.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 android {
     namespace = "com.naaksu.naaksu"
     compileSdk = flutter.compileSdkVersion
