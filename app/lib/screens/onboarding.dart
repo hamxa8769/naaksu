@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/api.dart';
+import '../data/backup.dart';
 import '../data/session.dart';
 import '../theme.dart';
 import '../widgets/legal_links.dart';
@@ -14,13 +15,14 @@ import '../widgets/logo.dart';
 /// welcome -> phone number or email -> 6-digit code -> profile (new accounts).
 class OnboardingScreen extends StatefulWidget {
   final void Function(Map<String, String> session) onSignedIn;
-  const OnboardingScreen({super.key, required this.onSignedIn});
+  final String? notice;
+  const OnboardingScreen({super.key, required this.onSignedIn, this.notice});
 
   @override
   State<OnboardingScreen> createState() => _OnboardingScreenState();
 }
 
-enum _Step { welcome, handle, code, profile }
+enum _Step { welcome, handle, code, profile, restore }
 
 class _OnboardingScreenState extends State<OnboardingScreen> {
   final _api = Api();
@@ -41,11 +43,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   // After the code: kept until the profile is saved.
   String? _token;
   Uint8List? _photo;
+  RemoteUser? _user; // returning user, while the restore step shows
+  final _backupPassword = TextEditingController();
 
   @override
   void dispose() {
     _resendTimer?.cancel();
-    for (final c in [_phone, _email, _code, _name, _about]) {
+    for (final c in [_phone, _email, _code, _name, _about, _backupPassword]) {
       c.dispose();
     }
     super.dispose();
@@ -116,6 +120,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     _token = token;
     if (isNew || user.name.isEmpty) {
       setState(() => _step = _Step.profile);
+    } else if (await _hasBackupToRestore(user.id)) {
+      setState(() {
+        _user = user;
+        _step = _Step.restore;
+      });
     } else {
       await _finish(user);
     }
@@ -139,6 +148,43 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       return _api.updateProfile(name: name, about: _about.text.trim(), photo: photo);
     });
     if (user != null) await _finish(user);
+  }
+
+  /// A returning user on a new phone: offer the encrypted backup first, so
+  /// old chats and groups are in place before new messages arrive.
+  Future<bool> _hasBackupToRestore(String userId) async {
+    _api.token = _token;
+    try {
+      if (await _api.backupInfo() == null) return false;
+      final db = SessionStore.openDb(userId);
+      try {
+        return (await (db.select(db.messages)..limit(1)).get()).isEmpty;
+      } finally {
+        await db.close();
+      }
+    } catch (_) {
+      return false; // can still be done later from Settings
+    }
+  }
+
+  Future<void> _restoreBackup() async {
+    final user = _user!;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final db = SessionStore.openDb(user.id);
+    var ok = false;
+    try {
+      await BackupService(db, _api, user.id).restore(_backupPassword.text);
+      ok = true;
+    } catch (e) {
+      _setError(e is FormatException ? e.message : '$e');
+    } finally {
+      await db.close();
+      if (mounted) setState(() => _busy = false);
+    }
+    if (ok) await _finish(user);
   }
 
   Future<void> _finish(RemoteUser user) async {
@@ -173,6 +219,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     _Step.handle => _handleStep(),
                     _Step.code => _codeStep(),
                     _Step.profile => _profileStep(),
+                    _Step.restore => _restoreStep(),
                   },
                 ),
               ),
@@ -186,11 +233,44 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   TextStyle? get _h => Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700);
   TextStyle get _sub => TextStyle(color: Theme.of(context).hintColor, height: 1.4);
 
+  Widget _restoreStep() => Column(
+        key: const ValueKey('restore'),
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Purani chats wapas layein', style: _h),
+          const SizedBox(height: 8),
+          Text('Is account ka encrypted backup mila hai. Jo password aap ne backup ke waqt rakha tha, woh likhein.', style: _sub),
+          const SizedBox(height: 20),
+          TextField(
+            controller: _backupPassword,
+            obscureText: true,
+            onSubmitted: (_) => _restoreBackup(),
+            decoration: InputDecoration(prefixIcon: const Icon(Icons.lock_rounded), hintText: 'Backup ka password', errorText: _error, errorMaxLines: 3),
+          ),
+          const SizedBox(height: 16),
+          _primaryButton('Restore karein', _busy ? null : _restoreBackup),
+          Center(
+            child: TextButton(
+              onPressed: _busy ? null : () => _finish(_user!),
+              child: const Text('Abhi nahi (baad mein Settings se)'),
+            ),
+          ),
+        ],
+      );
+
   Widget _welcome() {
     return Column(
       key: const ValueKey('welcome'),
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (widget.notice != null)
+          Container(
+            margin: const EdgeInsets.only(bottom: 24),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(color: Brand.crimson.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(14)),
+            child: Text(widget.notice!, textAlign: TextAlign.center),
+          ),
         DecoratedBox(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(34),

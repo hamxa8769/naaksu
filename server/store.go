@@ -56,6 +56,9 @@ func OpenStore(path string) (*Store, error) {
 	if err == nil {
 		err = s.migrateReports()
 	}
+	if err == nil {
+		err = s.migrateBackups()
+	}
 	if err != nil {
 		db.Close()
 		return nil, err
@@ -363,11 +366,18 @@ func (s *Store) DeleteReceiptsUpTo(recipient string, seq int64) error {
 
 func (s *Store) RecordBlob(id, owner string, size int64) error { return nil }
 
-func (s *Store) BlobLive(id string) (bool, error) { return true, nil }
-
-func (s *Store) PhotoInUse(id string) bool {
+// Backups are private to their owner: GET /v1/blobs never serves them.
+func (s *Store) BlobLive(id string) (bool, error) {
 	var n int
-	return s.db.QueryRow(`SELECT COUNT(*) FROM users WHERE photo=?`, id).Scan(&n) == nil && n > 0
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM backups WHERE blob_id=?`, id).Scan(&n)
+	return n == 0, err
+}
+
+// BlobInUse: profile photos and backups survive the 30-day sweep.
+func (s *Store) BlobInUse(id string) bool {
+	var n int
+	err := s.db.QueryRow(`SELECT (SELECT COUNT(*) FROM users WHERE photo=?1) + (SELECT COUNT(*) FROM backups WHERE blob_id=?1)`, id).Scan(&n)
+	return err != nil || n > 0 // on error keep the file
 }
 
 func (s *Store) AllowAgent(userID string) (bool, error) { return s.agentLimits.allow(userID), nil }

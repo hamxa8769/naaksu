@@ -22,6 +22,7 @@ class NaaksuApp extends StatefulWidget {
 class _NaaksuAppState extends State<NaaksuApp> with WidgetsBindingObserver {
   AppServices? _services;
   bool _loading = true;
+  String? _notice; // why the user was signed out, shown on the welcome screen
 
   @override
   void initState() {
@@ -34,7 +35,7 @@ class _NaaksuAppState extends State<NaaksuApp> with WidgetsBindingObserver {
     await AppPrefs.load();
     final s = await SessionStore.load();
     setState(() {
-      _services = s == null ? null : SessionStore.open(s);
+      _services = s == null ? null : _open(s);
       _loading = false;
     });
   }
@@ -45,8 +46,21 @@ class _NaaksuAppState extends State<NaaksuApp> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) _services?.sync.kick();
   }
 
-  void _signedIn(Map<String, String> session) =>
-      setState(() => _services = SessionStore.open(session));
+  void _signedIn(Map<String, String> session) => setState(() {
+        _notice = null;
+        _services = _open(session);
+      });
+
+  AppServices _open(Map<String, String> session) {
+    final s = SessionStore.open(session);
+    s.sync.revoked.addListener(() {
+      if (!s.sync.revoked.value || !identical(s, _services)) return;
+      _notice = 'Aap is phone par log out ho gaye, kyunki ye account kisi aur phone par khul gaya hai. '
+          'Agar ye aap ne nahi kiya to foran dobara login karein.';
+      _signOut();
+    });
+    return s;
+  }
 
   Future<void> _signOut() async {
     final s = _services;
@@ -69,7 +83,7 @@ class _NaaksuAppState extends State<NaaksuApp> with WidgetsBindingObserver {
     if (_loading) {
       home = const Scaffold(body: Center(child: CircularProgressIndicator()));
     } else if (services == null) {
-      home = OnboardingScreen(onSignedIn: _signedIn);
+      home = OnboardingScreen(onSignedIn: _signedIn, notice: _notice);
     } else {
       home = HomeScreen(onSignOut: _signOut);
     }

@@ -60,11 +60,14 @@ class SyncEngine {
     WebSocketChannel Function(Uri)? connect,
   })  : media = media ?? MediaStore(db, api),
         _connect = connect ?? WebSocketChannel.connect {
-    e2e.onIdentityChanged = (userId) => db.addSystem(
-          userId,
+    e2e.onIdentityChanged = (userId) {
+      db.addSystem(
+        userId,
           'Security code badal gaya. Shayad naya phone ya app dobara install hui. '
           'Tasdeeq ke liye naam par tap karein.',
-        );
+      );
+      _reintroduce(userId);
+    };
   }
 
   final state = ValueNotifier(ConnState.offline);
@@ -72,6 +75,10 @@ class SyncEngine {
   final typing = ValueNotifier<Map<String, String>>({}); // userId -> typing | recording
   final _calls = StreamController<CallSignal>.broadcast();
   Stream<CallSignal> get callSignals => _calls.stream;
+
+  /// True once the server refuses our login: the account was opened on another
+  /// phone, or deleted.
+  final revoked = ValueNotifier(false);
 
   /// The chat currently on screen: incoming messages there are read at once.
   String? activeChat;
@@ -118,6 +125,14 @@ class SyncEngine {
     // encrypted chat with us, and they need our key bundle for that.
     try {
       await e2e.ensureKeys();
+    } on ApiException catch (e) {
+      if (e.status == 401) {
+        _stopped = true;
+        state.value = ConnState.offline;
+        revoked.value = true;
+        return;
+      }
+      debugPrint('sync: key upload failed: $e');
     } catch (e) {
       debugPrint('sync: key upload failed: $e');
     }
@@ -327,11 +342,15 @@ class SyncEngine {
     await db.addSystem(groupId, 'Aap ne group chhor diya');
   }
 
-  Future<void> _announceGroup(String groupId) async {
+  Future<Map<String, Object>> _groupInfo(String groupId) async {
     final g = (await db.group(groupId))!;
     final members = await db.groupMemberIds(groupId);
-    final info = {'id': g.id, 'name': g.name, 'by': g.createdBy, 'at': g.createdAt, 'members': members};
-    for (final u in members) {
+    return {'id': g.id, 'name': g.name, 'by': g.createdBy, 'at': g.createdAt, 'members': members};
+  }
+
+  Future<void> _announceGroup(String groupId) async {
+    final info = await _groupInfo(groupId);
+    for (final u in info['members'] as List<String>) {
       await _control(u, 'group', info);
     }
   }
@@ -358,11 +377,14 @@ class SyncEngine {
       viewed: true,
     );
     await db.saveStatus(s);
-    final payload = {'id': s.id, 'kind': s.kind, 'body': s.body, 'color': s.color, 'ts': s.ts};
+    final payload = _statusPayload(s);
     for (final c in await db.allContacts()) {
       await _control(c.id, 'status', payload);
     }
   }
+
+  static Map<String, Object> _statusPayload(StatusUpdate s) =>
+      {'id': s.id, 'kind': s.kind, 'body': s.body, 'color': s.color, 'ts': s.ts};
 
   Future<void> deleteStatus(String id) async {
     await db.deleteStatus(id);
@@ -554,8 +576,10 @@ class SyncEngine {
       // Group copies arrive as "<id>~<me>"; the message itself is <id>.
       final localId = envId.contains('~') ? envId.substring(0, envId.indexOf('~')) : envId;
       // Already stored (our delivered receipt got lost): never decrypt twice,
-      // the ratchet has moved on. Just confirm again.
-      if (await db.hasMessage(localId)) {
+      // the ratchet has moved on. Just confirm again. A placeholder is not the
+      // message yet: this may be the copy we asked for.
+      final waiting = await db.messageById(localId);
+      if (waiting != null && waiting.kind != 'undecryptable') {
         delivered.add(envId);
         continue;
       }
@@ -565,12 +589,32 @@ class SyncEngine {
       try {
         p = await e2e.decrypt(from, wireKind, e['body'] as String);
       } catch (err) {
+        delivered.add(envId);
+        if (E2E.isDuplicate(err)) continue; // a control message we already handled
         debugPrint('sync: decrypt $envId failed: $err');
-        p = Plain('undecryptable', 'Ye message decrypt nahi ho saka.');
+        if (waiting == null && !envId.contains('~')) {
+          await db.addIncoming(
+            Message(
+              id: localId,
+              chatId: from,
+              fromMe: false,
+              body: 'Message ka intezar hai. Thori der mein khud aa jayega.',
+              kind: 'undecryptable',
+              ts: serverTs,
+              serverTs: serverTs,
+              status: MsgStatus.delivered,
+              readByMe: activeChat == from,
+              readReceiptSent: false,
+            ),
+            chatOpen: activeChat == from,
+          );
+        }
+        await _askAgain(from, envId);
+        continue;
       }
       delivered.add(envId);
 
-      if (!_chatKinds.contains(p.kind) && p.kind != 'undecryptable') {
+      if (!_chatKinds.contains(p.kind)) {
         await _onControl(from, p, serverTs);
         continue;
       }
@@ -596,7 +640,11 @@ class SyncEngine {
         senderId: groupId != null ? from : null,
         replyTo: p.extra['r'] as String?,
       );
-      await db.addIncoming(m, chatOpen: open);
+      if (waiting != null) {
+        await db.fillPlaceholder(m);
+      } else {
+        await db.addIncoming(m, chatOpen: open);
+      }
       if (open) readNow.add(m);
       _clearTyping(from);
     }
@@ -606,6 +654,54 @@ class SyncEngine {
     if (readNow.isNotEmpty) {
       _receiptsFor(readNow, 'read');
       await db.markReadReceiptsSent([for (final m in readNow) m.id]);
+    }
+  }
+
+  // ---------------- messages that could not be opened ----------------
+  //
+  // After a reinstall or a new phone, messages encrypted for the old keys
+  // cannot be opened. We start a new session and ask the sender for them
+  // again; the sender then encrypts them for the new keys.
+
+  final _asked = <String, List<DateTime>>{};
+  final _resent = <String, int>{};
+
+  Future<void> _askAgain(String from, String envId) async {
+    final now = DateTime.now();
+    final recent = _asked.putIfAbsent(from, () => [])..removeWhere((t) => now.difference(t) > const Duration(minutes: 10));
+    if (recent.length >= 30) return; // something is badly wrong; do not loop
+    // One fresh session is enough for a run of failures.
+    if (recent.isEmpty || now.difference(recent.last) > const Duration(minutes: 1)) await e2e.resetSession(from);
+    recent.add(now);
+    await _control(from, 'retry', {'m': envId});
+  }
+
+  Future<void> _resend(String to, String envId) async {
+    final tilde = envId.indexOf('~');
+    final id = tilde > 0 ? envId.substring(0, tilde) : envId;
+    final m = await db.messageById(id);
+    final group = m != null && isGroup(m.chatId);
+    final forThem = m != null &&
+        m.fromMe &&
+        _chatKinds.contains(m.kind) &&
+        (group ? envId == '$id~$to' && (await _othersIn(m.chatId)).contains(to) : m.chatId == to);
+    // Never repeat something they already read, or very old messages: a
+    // request like this must not become a way to collect past messages.
+    final fresh = forThem && _now() - m.ts < const Duration(days: 30).inMilliseconds && (group || m.status != MsgStatus.read);
+    final times = _resent[envId] = (_resent[envId] ?? 0) + 1;
+    if (!fresh || times > 3) return _control(to, 'retry_none', {'m': envId});
+    await db.resendLater(id, member: group ? to : null);
+    _queue(() => _sendMessage(id));
+  }
+
+  /// A contact has a new phone: tell it about the groups I made with them and
+  /// my current status, which only the old phone knew.
+  Future<void> _reintroduce(String userId) async {
+    for (final g in await (db.select(db.groups)..where((g) => g.createdBy.equals(myId))).get()) {
+      if ((await db.groupMemberIds(g.id)).contains(userId)) await _control(userId, 'group', await _groupInfo(g.id));
+    }
+    for (final s in await db.watchStatuses().first) {
+      if (s.userId == myId) await _control(userId, 'status', _statusPayload(s));
     }
   }
 
@@ -627,9 +723,9 @@ class SyncEngine {
         await db.saveGroup(id, g['name'] as String, g['by'] as String, (g['at'] ?? serverTs) as int, members);
         if (known == null) {
           final who = (await db.contact(from))?.name ?? 'Kisi';
-          await db.addSystem(id, '$who ne aap ko group "${g['name']}" mein shamil kiya', id: 'sys-$id-joined');
+          await db.addSystem(id, '$who ne aap ko group "${g['name']}" mein shamil kiya', id: 'sys-$id-joined', ts: serverTs);
         } else if (known.name != g['name']) {
-          await db.addSystem(id, 'Group ka naam "${g['name']}" ho gaya');
+          await db.addSystem(id, 'Group ka naam "${g['name']}" ho gaya', ts: serverTs);
         }
       case 'group_leave':
         final id = j()['id'] as String;
@@ -638,7 +734,7 @@ class SyncEngine {
         final rest = [for (final u in await db.groupMemberIds(id)) if (u != from) u];
         await db.saveGroup(id, g.name, g.createdBy, g.createdAt, rest);
         final who = (await db.contact(from))?.name ?? 'Koi';
-        await db.addSystem(id, '$who ne group chhor diya');
+        await db.addSystem(id, '$who ne group chhor diya', ts: serverTs);
       case 'status':
         final s = j();
         await db.saveStatus(StatusUpdate(
@@ -658,6 +754,10 @@ class SyncEngine {
         await db.setReaction(r['m'] as String, from, (r['e'] ?? '') as String);
       case 'delete':
         await db.deleteForEveryone(j()['m'] as String, by: from, myId: myId);
+      case 'retry':
+        await _resend(from, j()['m'] as String);
+      case 'retry_none':
+        await db.dropPlaceholder(j()['m'] as String, from);
       case 'call':
         _calls.add(CallSignal(from, j(), serverTs));
     }

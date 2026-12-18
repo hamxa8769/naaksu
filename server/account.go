@@ -25,16 +25,21 @@ func (s *Server) deleteMe(w http.ResponseWriter, r *http.Request, u *User) {
 		writeErr(w, http.StatusBadRequest, `send {"confirm":"DELETE"} to delete the account`)
 		return
 	}
+	backup, err := s.store.Backup(u.ID) // its file must go too
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		log.Printf("delete account %s: %v", u.ID, err)
+		writeErr(w, http.StatusInternalServerError, "account delete nahi ho saka, dobara koshish karein")
+		return
+	}
 	photo, err := s.store.DeleteUser(u.ID)
 	if err != nil {
 		log.Printf("delete account %s: %v", u.ID, err)
 		writeErr(w, http.StatusInternalServerError, "account delete nahi ho saka, dobara koshish karein")
 		return
 	}
-	if photo != "" && s.blobs != nil {
-		if err := s.blobs.backend.Delete([]string{photo}); err != nil {
-			log.Printf("delete photo %s: %v", photo, err)
-		}
+	s.dropBlob(photo)
+	if backup != nil {
+		s.dropBlob(backup.BlobID)
 	}
 	s.hub.disconnect(u.ID)
 	log.Printf("account %s deleted", u.ID)

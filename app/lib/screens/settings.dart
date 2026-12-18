@@ -2,9 +2,11 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/api.dart';
+import '../data/backup.dart';
 import '../data/session.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import 'backup.dart';
 import '../widgets/legal_links.dart';
 import '../widgets/profile_photo.dart';
 import 'group.dart';
@@ -157,6 +159,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
         const Divider(),
+        ListTile(
+          leading: const Icon(Icons.cloud_upload_outlined),
+          title: const Text('Chat backup'),
+          subtitle: const Text('Encrypted backup, aur naye phone par restore'),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BackupScreen())),
+        ),
+        const Divider(),
         _Header('Privacy', hint),
         const ListTile(
           leading: Icon(Icons.lock_rounded, color: Brand.mint),
@@ -261,6 +271,7 @@ extension on _SettingsScreenState {
     try {
       await s.api.deleteAccount();
       await s.db.wipe();
+      await BackupService(s.db, s.api, s.myId).forget();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Delete nahi ho saka: $e')));

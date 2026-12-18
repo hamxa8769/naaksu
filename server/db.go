@@ -13,6 +13,7 @@ type DB interface {
 	UpsertUser(id Identity, name string) (*User, bool, error)
 	CreateSession(userID string) (string, error)
 	UserForToken(tok string) (*User, error)
+	RevokeSessions(userID string) error // logs out every device, and stops its push
 
 	// profiles
 	UserByID(id string) (*User, error)
@@ -34,10 +35,10 @@ type DB interface {
 	TakeBundle(userID string) (*KeyBundle, error)
 
 	// attachments: record an upload; check one may still be served;
-	// say whether a blob is someone's profile photo (kept forever).
+	// say whether a blob is a profile photo or a backup (kept past 30 days).
 	RecordBlob(id, owner string, size int64) error
 	BlobLive(id string) (bool, error)
-	PhotoInUse(id string) bool
+	BlobInUse(id string) bool
 
 	// AI agent rate limit (per user, per minute and per day)
 	AllowAgent(userID string) (bool, error)
@@ -56,6 +57,11 @@ type DB interface {
 	SavePushToken(userID, token, platform string) error
 	DeletePushToken(token string)
 	PushTokens(userID string) ([]string, error)
+
+	// encrypted chat backup: one opaque file per account
+	SetBackup(userID, blobID string, size int64) (oldBlob string, err error)
+	Backup(userID string) (*BackupInfo, error) // ErrNotFound if none
+	DeleteBackup(userID string) (oldBlob string, err error)
 
 	// abuse reports (reviewed by the operator)
 	SaveReport(r *Report) error

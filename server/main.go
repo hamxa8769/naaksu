@@ -46,13 +46,20 @@ func main() {
 	flag.StringVar(&mail.User, "smtp-user", "", "SMTP user")
 	flag.StringVar(&mail.From, "smtp-from", "", "sender address for sign-in emails")
 	flag.Parse()
+	// An explicit -db or -blobs wins over the environment, so a local test run
+	// on a machine with production secrets cannot touch production by accident.
+	localDB, localBlobs := false, false
+	flag.Visit(func(f *flag.Flag) {
+		localDB = localDB || f.Name == "db"
+		localBlobs = localBlobs || f.Name == "blobs"
+	})
 
 	// Secrets come from the environment, never flags (flags show up in process lists):
-	//   DATABASE_URL          Postgres / Supabase; without it, the SQLite file -db is used
+	//   DATABASE_URL          Postgres / Supabase; without it (or with an explicit -db), SQLite is used
 	//   SUPABASE_URL          https://<project>.supabase.co, for attachments in Storage
 	//   SUPABASE_SERVICE_KEY  service_role key (server only); without these, -blobs folder is used
 	var store DB
-	if dsn := os.Getenv("DATABASE_URL"); dsn != "" {
+	if dsn := os.Getenv("DATABASE_URL"); dsn != "" && !localDB {
 		pg, err := OpenPGStore(dsn)
 		if err != nil {
 			log.Fatalf("open database: %v", err)
@@ -70,12 +77,12 @@ func main() {
 	defer store.Close()
 
 	var blobs *BlobStore
-	if u, k := os.Getenv("SUPABASE_URL"), os.Getenv("SUPABASE_SERVICE_KEY"); u != "" && k != "" {
+	if u, k := os.Getenv("SUPABASE_URL"), os.Getenv("SUPABASE_SERVICE_KEY"); u != "" && k != "" && !localBlobs {
 		blobs = NewSupabaseBlobStore(u, k, *bucket)
 		log.Printf("attachments: Supabase Storage bucket %q", *bucket)
 	} else {
 		var err error
-		if blobs, err = NewBlobStore(*blobDir, store.PhotoInUse); err != nil {
+		if blobs, err = NewBlobStore(*blobDir, store.BlobInUse); err != nil {
 			log.Fatalf("blob store: %v", err)
 		}
 		log.Printf("attachments: folder %s", *blobDir)
@@ -167,6 +174,10 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("DELETE /v1/me", s.authed(s.deleteMe))
 	mux.HandleFunc("PUT /v1/push", s.authed(s.putPushToken))
 	mux.HandleFunc("DELETE /v1/push", s.authed(s.deletePushToken))
+	mux.HandleFunc("PUT /v1/backup", s.authed(s.putBackup))
+	mux.HandleFunc("GET /v1/backup", s.authed(s.getBackup))
+	mux.HandleFunc("GET /v1/backup/info", s.authed(s.backupInfo))
+	mux.HandleFunc("DELETE /v1/backup", s.authed(s.deleteBackup))
 	mux.HandleFunc("POST /v1/reports", s.authed(s.postReport))
 	mux.HandleFunc("GET /v1/blocks", s.authed(s.listBlocks))
 	mux.HandleFunc("PUT /v1/blocks/{id}", s.authed(s.putBlock))

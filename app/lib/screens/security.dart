@@ -161,7 +161,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
     final s = Services.of(context);
     final c = Theme.of(context).extension<ChatColors>()!;
     return Scaffold(
-      appBar: AppBar(title: const Text('Encryption')),
+      appBar: AppBar(title: const Text('Contact info')),
       body: StreamBuilder<Contact?>(
         stream: s.db.watchContact(widget.peerId),
         builder: (context, snap) {
@@ -194,7 +194,28 @@ class _SecurityScreenState extends State<SecurityScreen> {
                 ),
               ]),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 8),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              enabled: _blocked != null && !_busy,
+              leading: Icon(_blocked == true ? Icons.check_circle_outline_rounded : Icons.block_rounded,
+                  color: _blocked == true ? Brand.mint : Brand.crimson),
+              title: Text(
+                _blocked == true ? '$name ko unblock karein' : '$name ko block karein',
+                style: TextStyle(color: _blocked == true ? null : Brand.crimson, fontWeight: FontWeight.w600),
+              ),
+              subtitle: _blocked == true ? const Text('Abhi blocked: in ke messages aap tak nahi aate') : null,
+              onTap: () => _toggleBlock(name),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.flag_outlined, color: Brand.crimson),
+              title: Text('$name ko report karein',
+                  style: const TextStyle(color: Brand.crimson, fontWeight: FontWeight.w600)),
+              onTap: () => _report(name),
+            ),
+            const Divider(),
+            const SizedBox(height: 16),
             const Text('Safety number', style: TextStyle(fontWeight: FontWeight.w600)),
             const SizedBox(height: 8),
             FutureBuilder<String?>(
@@ -222,27 +243,6 @@ class _SecurityScreenState extends State<SecurityScreen> {
               'same number ho to aap ki baat-cheet mehfooz hai. Number badal jaye to chat mein '
               'notice aata hai, aur dobara milana behtar hai.',
               style: TextStyle(color: c.meta, height: 1.4),
-            ),
-            const SizedBox(height: 24),
-            const Divider(),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              enabled: _blocked != null && !_busy,
-              leading: Icon(_blocked == true ? Icons.check_circle_outline_rounded : Icons.block_rounded,
-                  color: _blocked == true ? Brand.mint : Brand.crimson),
-              title: Text(
-                _blocked == true ? '$name ko unblock karein' : '$name ko block karein',
-                style: TextStyle(color: _blocked == true ? null : Brand.crimson, fontWeight: FontWeight.w600),
-              ),
-              subtitle: _blocked == true ? const Text('Abhi blocked: in ke messages aap tak nahi aate') : null,
-              onTap: () => _toggleBlock(name),
-            ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.flag_outlined, color: Brand.crimson),
-              title: Text('$name ko report karein',
-                  style: const TextStyle(color: Brand.crimson, fontWeight: FontWeight.w600)),
-              onTap: () => _report(name),
             ),
           ]);
         },

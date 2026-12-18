@@ -173,6 +173,15 @@ func (s *Server) verifyOTP(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
+	// One phone per account, like WhatsApp: two phones with different keys would
+	// each make messages to the other unreadable.
+	if !isNew {
+		if err := s.store.RevokeSessions(u.ID); err != nil {
+			writeErr(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+		s.hub.disconnect(u.ID)
+	}
 	tok, err := s.store.CreateSession(u.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal error")

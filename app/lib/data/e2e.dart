@@ -117,6 +117,14 @@ class E2E {
         return (kind, base64Encode(c.serialize()));
       });
 
+  /// Forgets the session with [userId]; the next message to them starts a new
+  /// one from their current keys. Their identity key is remembered, so a change
+  /// is still noticed and announced.
+  Future<void> resetSession(String userId) => _locked(() => store.deleteSession(_addr(userId)));
+
+  /// True for a message that was already decrypted once (delivered twice).
+  static bool isDuplicate(Object error) => error is DuplicateMessageException;
+
   /// Decrypts a message from [userId]. Throws if it cannot be decrypted.
   Future<Plain> decrypt(String userId, String wireKind, String body) => _locked(() async {
         final cipher = SessionCipher.fromStore(store, _addr(userId));

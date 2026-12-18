@@ -144,7 +144,7 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       if (!await _recorder.hasPermission()) return _toast('Mic ki ijazat nahi mili');
       final encoder = kIsWeb ? AudioEncoder.opus : AudioEncoder.aacLc;
-      final path = kIsWeb ? '' : '${DateTime.now().millisecondsSinceEpoch}.m4a';
+      final path = await newRecordingPath();
       await _recorder.start(RecordConfig(encoder: encoder, numChannels: 1, bitRate: 32000), path: path);
       setState(() => _recStart = DateTime.now());
       _recTick = Timer.periodic(const Duration(milliseconds: 250), (_) {
@@ -1004,7 +1004,7 @@ class _RecordingBar extends StatelessWidget {
                 const SizedBox(width: 8),
                 Text(formatDuration(elapsed), style: const TextStyle(fontSize: 16, fontFeatures: [FontFeature.tabularFigures()])),
                 const SizedBox(width: 12),
-                Expanded(child: Text('Recording…', style: TextStyle(color: c.meta))),
+                Expanded(child: Text('Recording ho rahi hai…', style: TextStyle(color: c.meta))),
               ]),
             ),
           ),

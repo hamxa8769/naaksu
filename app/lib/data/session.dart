@@ -6,6 +6,7 @@ import '../agent/tools.dart';
 import '../calls/call_manager.dart';
 import '../config.dart';
 import 'api.dart';
+import 'backup.dart';
 import 'db.dart';
 import 'e2e.dart';
 import 'push.dart';
@@ -90,13 +91,17 @@ class SessionStore {
     }
   }
 
+  /// Each account has its own database on this device.
+  static AppDb openDb(String userId) => AppDb('naaksu_${Config.profile}_$userId');
+
   static AppServices open(Map<String, String> s) {
-    final db = AppDb('naaksu_${Config.profile}_${s['id']}');
+    final db = openDb(s['id']!);
     final api = Api()..token = s['token'];
     PhotoCache.api = api;
     PhotoCache.db = db;
     final sync = SyncEngine(db: db, api: api, e2e: E2E(db, api), myId: s['id']!, token: s['token']!)..start();
     Push.register(api); // Android: wake-up notifications when the app is closed
+    BackupService(db, api, s['id']!).autoRun(); // daily, if turned on
     return AppServices(db, api, sync, CallManager(sync, db), s['id']!, s['name']!, s['phone']!);
   }
 }

@@ -356,7 +356,7 @@ class AppDb extends _$AppDb {
 
   static String previewOf(Message m) => switch (m.kind) {
         'voice' => '🎤 Voice message',
-        'undecryptable' => '🔒 Message decrypt nahi ho saka',
+        'undecryptable' => '⏳ Message ka intezar hai',
         'image' => '📷 Photo',
         'video' => '🎥 Video',
         'file' => '📎 File',
@@ -410,6 +410,49 @@ class AppDb extends _$AppDb {
     });
   }
 
+  /// A message that could not be opened has now arrived again: put the real
+  /// one in the placeholder's place, keeping its position in the chat.
+  Future<void> fillPlaceholder(Message m) => transaction(() async {
+        await (update(messages)..where((x) => x.id.equals(m.id) & x.kind.equals('undecryptable')))
+            .write(MessagesCompanion(body: Value(m.body), kind: Value(m.kind), replyTo: Value(m.replyTo)));
+        await (update(chats)..where((c) => c.lastMessageId.equals(m.id)))
+            .write(ChatsCompanion(lastText: Value(previewOf(m))));
+      });
+
+  /// The sender has nothing to send again (it was not a chat message).
+  Future<void> dropPlaceholder(String id, String from) => transaction(() async {
+        final m = await messageById(id);
+        if (m == null || m.kind != 'undecryptable' || m.chatId != from) return;
+        await (delete(messages)..where((x) => x.id.equals(id))).go();
+        final chat = await (select(chats)..where((c) => c.peerId.equals(from))).getSingleOrNull();
+        if (chat == null) return;
+        final last = chat.lastMessageId == id
+            ? await (select(messages)
+                  ..where((x) => x.chatId.equals(from) & x.kind.equals('system').not())
+                  ..orderBy([(x) => OrderingTerm.desc(x.ts)])
+                  ..limit(1))
+                .getSingleOrNull()
+            : null;
+        await (update(chats)..where((c) => c.peerId.equals(from))).write(ChatsCompanion(
+          unread: Value(m.readByMe || chat.unread == 0 ? chat.unread : chat.unread - 1),
+          lastText: chat.lastMessageId == id ? Value(last == null ? '' : previewOf(last)) : const Value.absent(),
+          lastFromMe: chat.lastMessageId == id ? Value(last?.fromMe ?? false) : const Value.absent(),
+          lastMessageId: chat.lastMessageId == id ? Value(last?.id) : const Value.absent(),
+          lastTs: chat.lastMessageId == id ? Value(last?.ts ?? chat.lastTs) : const Value.absent(),
+        ));
+      });
+
+  /// Puts one of my messages back in the outbox, to be encrypted afresh.
+  /// For a group, only [member]'s copy goes again.
+  Future<void> resendLater(String id, {String? member}) => transaction(() async {
+        if (member != null) {
+          await (update(groupReceipts)..where((r) => r.messageId.equals(id) & r.userId.equals(member)))
+              .write(const GroupReceiptsCompanion(status: Value(MsgStatus.pending)));
+        }
+        await (update(messages)..where((m) => m.id.equals(id) & m.fromMe.equals(true))).write(
+            const MessagesCompanion(status: Value(MsgStatus.pending), wire: Value(null), wireKind: Value(null)));
+      });
+
   Future<void> markSent(String id, int serverTs) =>
       (update(messages)..where((m) => m.id.equals(id) & m.status.isSmallerThanValue(MsgStatus.sent)))
           .write(MessagesCompanion(
@@ -440,9 +483,11 @@ class AppDb extends _$AppDb {
 
   /// A centred notice in the chat (e.g. "security code changed"). It does not
   /// change the chat preview or the unread count.
-  Future<void> addSystem(String chatId, String text, {String? id}) async {
+  /// [ts] places it in time; events from others use the server's time, so a
+  /// notice read late still sits before the messages that followed it.
+  Future<void> addSystem(String chatId, String text, {String? id, int? ts}) async {
     await ensureChat(chatId);
-    final now = DateTime.now().millisecondsSinceEpoch;
+    final now = ts ?? DateTime.now().millisecondsSinceEpoch;
     await into(messages).insert(
       MessagesCompanion.insert(
         id: id ?? 'sys-$chatId-$now',
@@ -464,7 +509,6 @@ class AppDb extends _$AppDb {
           .write(MessagesCompanion(status: Value(status)));
 
   /// Marks every incoming message in the chat as read and clears the badge.
-  /// Returns ids whose read receipt still has to be sent.
   /// Returns the messages whose read receipt still has to be sent.
   Future<List<Message>> markChatRead(String chatId) {
     return transaction(() async {

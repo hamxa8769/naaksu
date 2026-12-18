@@ -58,10 +58,10 @@ class Api implements KeyServer, BlobServer {
         if (token != null) 'Authorization': 'Bearer $token',
       };
 
-  Future<Map<String, dynamic>> _send(Future<http.Response> req) async {
+  Future<Map<String, dynamic>> _send(Future<http.Response> req, {Duration timeout = const Duration(seconds: 15)}) async {
     final http.Response r;
     try {
-      r = await req.timeout(const Duration(seconds: 15));
+      r = await req.timeout(timeout);
     } catch (_) {
       throw ApiException(0, 'Server tak nahi pohanch sakay. Internet ya server check karein.');
     }
@@ -135,7 +135,8 @@ class Api implements KeyServer, BlobServer {
 
   @override
   Future<String> uploadBlob(Uint8List bytes) async {
-    final j = await _send(_http.post(Config.api('/v1/blobs'), headers: _headersNoJson, body: bytes));
+    final j = await _send(_http.post(Config.api('/v1/blobs'), headers: _headersNoJson, body: bytes),
+        timeout: const Duration(minutes: 3));
     return j['id'] as String;
   }
 
@@ -149,6 +150,39 @@ class Api implements KeyServer, BlobServer {
     }
     if (r.statusCode != 200) throw ApiException(r.statusCode, 'File ab server par nahi (30 din baad mit jati hai).');
     return r.bodyBytes;
+  }
+
+  // ---- encrypted chat backup ----
+
+  /// When the backup was made and its size, or null if there is none.
+  Future<({DateTime at, int size})?> backupInfo() async {
+    try {
+      final j = await _send(_http.get(Config.api('/v1/backup/info'), headers: _headers));
+      return (at: DateTime.fromMillisecondsSinceEpoch(j['updatedAt'] as int), size: j['size'] as int);
+    } on ApiException catch (e) {
+      if (e.status == 404) return null;
+      rethrow;
+    }
+  }
+
+  Future<void> uploadBackup(Uint8List bytes) async {
+    await _send(_http.put(Config.api('/v1/backup'), headers: _headersNoJson, body: bytes),
+        timeout: const Duration(minutes: 5));
+  }
+
+  Future<Uint8List> downloadBackup() async {
+    final http.Response r;
+    try {
+      r = await _http.get(Config.api('/v1/backup'), headers: _headersNoJson).timeout(const Duration(minutes: 5));
+    } catch (_) {
+      throw ApiException(0, 'Backup download nahi ho saka. Internet check karein.');
+    }
+    if (r.statusCode != 200) throw ApiException(r.statusCode, 'Backup nahi mila.');
+    return r.bodyBytes;
+  }
+
+  Future<void> deleteBackup() async {
+    await _send(_http.delete(Config.api('/v1/backup'), headers: _headers));
   }
 
   Map<String, String>? get _headersNoJson => token == null ? null : {'Authorization': 'Bearer $token'};

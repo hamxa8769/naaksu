@@ -182,4 +182,65 @@ void main() {
     }
     expect(jsonEncode(true), 'true');
   }, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('a new phone gets the messages that were locked for the old one', () async {
+    if (!reachable) {
+      markTestSkipped('no server at ${Config.server}');
+      return;
+    }
+    final n = Random().nextInt(9000000) + 1000000;
+    final old = await signUp('Alice', '+92304$n');
+    final bob = await signUp('Bob', '+92305$n');
+    final open = [old, bob];
+    addTearDown(() async {
+      for (final p in open) {
+        await p.sync.stop();
+        await p.db.close();
+      }
+    });
+    await waitFor(() async => old.sync.isOnline && bob.sync.isOnline, what: 'online');
+    await old.db.upsertContact(bob.id, '', 'Bob');
+    await bob.db.upsertContact(old.id, '', 'Alice');
+    // Both directions, so the session is past its first (prekey) messages.
+    await bob.sync.sendText(old.id, 'pehla');
+    await waitFor(() async => (await msgs(old, bob.id)).any((m) => m.body == 'pehla'), what: 'first message');
+    await old.sync.sendText(bob.id, 'jawab');
+    await waitFor(() async => (await msgs(bob, old.id)).any((m) => m.body == 'jawab'), what: 'reply');
+    final gid = await bob.sync.createGroup('Ghar', [old.id]);
+    await waitFor(() => old.db.group(gid), what: 'group');
+
+    // The old phone goes dark; Bob keeps writing to it.
+    await old.sync.stop();
+    await bob.sync.sendText(old.id, 'offline ek');
+    await bob.sync.sendText(old.id, 'offline do');
+    await bob.sync.sendText(gid, 'group offline');
+    await waitFor(() async => (await bob.db.outbox()).isEmpty, what: 'sent to server');
+
+    // Same account, new phone, no backup.
+    final fresh = await signUp('Alice', '+92304$n');
+    open.add(fresh);
+    expect(fresh.id, old.id);
+    await waitFor(() async {
+      final got = [for (final m in await msgs(fresh, bob.id)) if (m.kind == 'text') m.body];
+      return got.contains('offline ek') && got.contains('offline do');
+    }, what: 'locked messages arrive again');
+    await waitFor(() async => (await msgs(fresh, gid)).any((m) => m.body == 'group offline'), what: 'group message');
+    await waitFor(() async => (await fresh.db.group(gid))?.name == 'Ghar', what: 'group name');
+    // In order, once each, and no placeholder is left behind.
+    final chat = (await msgs(fresh, bob.id)).where((m) => m.kind != 'system').toList()..sort((a, b) => a.ts - b.ts);
+    expect([for (final m in chat) m.body], ['offline ek', 'offline do']);
+
+    // Normal chat goes on both ways.
+    await bob.sync.sendText(fresh.id, 'ab theek hai');
+    await waitFor(() async => (await msgs(fresh, bob.id)).any((m) => m.body == 'ab theek hai'), what: 'next message');
+    await fresh.sync.sendText(bob.id, 'haan');
+    await waitFor(() async => (await msgs(bob, fresh.id)).any((m) => m.body == 'haan'), what: 'answer');
+
+    // The old phone finds out it is logged out instead of fighting over keys.
+    old.sync.start();
+    await waitFor(() async => old.sync.revoked.value, what: 'old phone logged out');
+    await bob.sync.sendText(fresh.id, 'abhi bhi theek');
+    await waitFor(() async => (await msgs(fresh, bob.id)).any((m) => m.body == 'abhi bhi theek'), what: 'still fine');
+    await waitFor(() async => (await bob.db.pendingControls()).isEmpty && (await bob.db.outbox()).isEmpty, what: 'outbox empty');
+  }, timeout: const Timeout(Duration(minutes: 3)));
 }

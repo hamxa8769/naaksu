@@ -44,7 +44,7 @@ func OpenPGStore(dsn string) (*PGStore, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), pgTimeout)
 	defer cancel()
 	var ok bool
-	err = db.QueryRowContext(ctx, `SELECT to_regclass('naaksu.users') IS NOT NULL AND to_regclass('naaksu.blocks') IS NOT NULL AND to_regclass('naaksu.push_tokens') IS NOT NULL AND to_regclass('naaksu.reports') IS NOT NULL`).Scan(&ok)
+	err = db.QueryRowContext(ctx, `SELECT to_regclass('naaksu.users') IS NOT NULL AND to_regclass('naaksu.blocks') IS NOT NULL AND to_regclass('naaksu.push_tokens') IS NOT NULL AND to_regclass('naaksu.reports') IS NOT NULL AND to_regclass('naaksu.backups') IS NOT NULL`).Scan(&ok)
 	if err == nil && !ok {
 		err = errors.New("database schema is missing or old: apply every file in supabase/migrations in order")
 	}
@@ -530,11 +530,13 @@ func (s *PGStore) BlobLive(id string) (bool, error) {
 	return ok, err
 }
 
-func (s *PGStore) PhotoInUse(id string) bool {
+func (s *PGStore) BlobInUse(id string) bool {
 	c, cancel := ctx()
 	defer cancel()
-	var n int
-	return s.db.QueryRowContext(c, `SELECT count(*) FROM naaksu.users WHERE photo = $1`, id).Scan(&n) == nil && n > 0
+	var used bool
+	err := s.db.QueryRowContext(c, `SELECT EXISTS (SELECT 1 FROM naaksu.users WHERE photo = $1)
+		OR EXISTS (SELECT 1 FROM naaksu.backups WHERE blob_id = $1)`, id).Scan(&used)
+	return err != nil || used // on error keep the file
 }
 
 // ---- AI agent limits (shared by every server process) ----

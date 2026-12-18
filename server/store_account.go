@@ -34,6 +34,7 @@ func (s *Store) DeleteUser(id string) (string, error) {
 		`DELETE FROM pending_receipts WHERE recipient=?1 OR sender=?1`,
 		`DELETE FROM blocks WHERE blocker=?1 OR blocked=?1`,
 		`DELETE FROM push_tokens WHERE user_id=?1`,
+		`DELETE FROM backups WHERE user_id=?1`,
 		`DELETE FROM users WHERE id=?1`,
 	} {
 		if _, err := tx.Exec(q, id); err != nil {
@@ -160,4 +161,22 @@ func (s *PGStore) ids(q string, arg string) ([]string, error) {
 		out = append(out, id)
 	}
 	return out, rows.Err()
+}
+
+// ---- one phone per account: signing in logs the old phone out ----
+
+func (s *Store) RevokeSessions(userID string) error {
+	if _, err := s.db.Exec(`DELETE FROM push_tokens WHERE user_id=?`, userID); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`DELETE FROM sessions WHERE user_id=?`, userID)
+	return err
+}
+
+func (s *PGStore) RevokeSessions(userID string) error {
+	c, cancel := ctx()
+	defer cancel()
+	_, err := s.db.ExecContext(c, `WITH t AS (DELETE FROM naaksu.push_tokens WHERE user_id = $1)
+		DELETE FROM naaksu.sessions WHERE user_id = $1`, userID)
+	return err
 }

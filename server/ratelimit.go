@@ -83,6 +83,7 @@ type abuseLimits struct {
 	verifyPerIP   *limiter // code guesses from one address
 	lookupPerUsr  *limiter // "is this number on Naaksu?" checks by one account
 	reportsPerUsr *limiter // abuse reports filed by one account
+	backupsPerUsr *limiter // backup uploads by one account
 }
 
 func newAbuseLimits() *abuseLimits {
@@ -92,6 +93,7 @@ func newAbuseLimits() *abuseLimits {
 		verifyPerIP:   newLimiter(window{60, 10 * time.Minute}, window{600, 24 * time.Hour}),
 		lookupPerUsr:  newLimiter(window{30, time.Hour}, window{150, 24 * time.Hour}),
 		reportsPerUsr: newLimiter(window{20, 24 * time.Hour}),
+		backupsPerUsr: newLimiter(window{20, 24 * time.Hour}),
 	}
 }
 

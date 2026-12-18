@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -245,5 +246,41 @@ func TestReviewLogin(t *testing.T) {
 	// Other numbers still need a real code (none was sent, dev is off).
 	if code := postJSON(t, ts.URL+"/v1/auth/verify", map[string]string{"phone": "+923001111111", "code": "246810"}, nil); code != 401 {
 		t.Fatalf("fixed code worked for another number: %d", code)
+	}
+}
+
+func TestSecondLoginLogsOutTheFirst(t *testing.T) {
+	store := testDB(t)
+	blobs, _ := NewBlobStore(t.TempDir(), nil)
+	// The fixed-code account can sign in twice without the 30 s resend wait.
+	s := &Server{store: store, hub: NewHub(store), blobs: blobs, review: parseReviewLogin("+920000000001:246810")}
+	ts := httptest.NewServer(s.routes())
+	defer ts.Close()
+	signIn := func() (sess session) {
+		if code := postJSON(t, ts.URL+"/v1/auth/verify", map[string]string{"phone": "+920000000001", "code": "246810", "name": "R"}, &sess); code != 200 {
+			t.Fatalf("verify: %d", code)
+		}
+		return
+	}
+	first := signIn()
+	c := dial(t, ts.URL, first.Token)
+	doJSON(t, "PUT", ts.URL+"/v1/push", first.Token, map[string]string{"token": "old-phone-token-xxxxxxxxxx"}, nil)
+	second := signIn()
+	if second.User.ID != first.User.ID {
+		t.Fatal("different account")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	if _, _, err := c.conn.Read(ctx); err == nil || ctx.Err() != nil {
+		t.Fatalf("old phone still connected: %v", err)
+	}
+	if code := doJSON(t, "GET", ts.URL+"/v1/me", first.Token, nil, nil); code != 401 {
+		t.Fatalf("old token: %d", code)
+	}
+	if code := doJSON(t, "GET", ts.URL+"/v1/me", second.Token, nil, nil); code != 200 {
+		t.Fatalf("new token: %d", code)
+	}
+	if toks, _ := store.PushTokens(first.User.ID); len(toks) != 0 {
+		t.Fatalf("old phone still gets push: %v", toks)
 	}
 }
