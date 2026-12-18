@@ -132,6 +132,7 @@ func (n *notifier) wake(userID string) {
 		for _, t := range tokens {
 			switch err := n.pusher.Push(ctx, t); {
 			case errors.Is(err, errTokenGone):
+				log.Printf("push: removed a device token Firebase no longer accepts")
 				n.store.DeletePushToken(t)
 			case err != nil:
 				log.Printf("push: %v", err)
