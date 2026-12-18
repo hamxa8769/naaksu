@@ -34,10 +34,11 @@ class _NaaksuAppState extends State<NaaksuApp> with WidgetsBindingObserver {
   Future<void> _restore() async {
     await AppPrefs.load();
     final s = await SessionStore.load();
-    setState(() {
-      _services = s == null ? null : _open(s);
-      _loading = false;
-    });
+    final services = _services = s == null ? null : _open(s);
+    // Opened by accepting a call: show the call, not the chats.
+    await services?.calls.resumeAccepted();
+    if (!mounted) return;
+    setState(() => _loading = false);
   }
 
   @override

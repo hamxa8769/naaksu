@@ -4,16 +4,25 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 
+import '../calls/call_push.dart';
 import 'api.dart';
+
+/// Android starts this in the background when a push arrives while the app is
+/// closed, so a call can ring.
+@pragma('vm:entry-point')
+Future<void> onBackgroundPush(RemoteMessage m) async {
+  if (defaultTargetPlatform == TargetPlatform.android) await CallPush.handle(m.data);
+}
 
 /// Push notifications (Firebase Cloud Messaging; APNs on iPhone).
 ///
-/// The server sends only a wake-up that says "Naya message"; the message
-/// itself still comes over the encrypted connection when the app opens.
+/// The server sends only a wake-up ("Naya message", or "there is a call"); the
+/// message itself still comes over the encrypted connection when the app opens.
 /// Without google-services.json (or on web/desktop) this does nothing.
 class Push {
   static bool _firebaseReady = false;
   static StreamSubscription<String>? _refresh;
+  static StreamSubscription<RemoteMessage>? _foreground;
   static String? _token;
 
   static bool get _supported =>
@@ -22,14 +31,19 @@ class Push {
   static String get _platform => defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android';
 
   /// Asks for permission (Android 13+), gets the device token and tells the
-  /// server. Safe to call on every app start.
-  static Future<void> register(Api api) async {
+  /// server. Safe to call on every app start. [onWake] runs when a push arrives
+  /// while the app is open: normally the connection already told us, but it may
+  /// have died unnoticed.
+  static Future<void> register(Api api, {VoidCallback? onWake}) async {
     if (!_supported) return;
     try {
       if (!_firebaseReady) {
         await Firebase.initializeApp();
         _firebaseReady = true;
+        FirebaseMessaging.onBackgroundMessage(onBackgroundPush);
       }
+      await _foreground?.cancel();
+      _foreground = FirebaseMessaging.onMessage.listen((_) => onWake?.call());
       final fm = FirebaseMessaging.instance;
       final perm = await fm.requestPermission(alert: true, badge: true, sound: true);
       if (perm.authorizationStatus == AuthorizationStatus.denied) return;
@@ -57,6 +71,8 @@ class Push {
     if (!_supported || !_firebaseReady) return;
     await _refresh?.cancel();
     _refresh = null;
+    await _foreground?.cancel();
+    _foreground = null;
     final t = _token;
     _token = null;
     try {

@@ -16,16 +16,24 @@ import (
 	"golang.org/x/oauth2/google"
 )
 
-// Push notifications wake a phone when a message arrives while the app is
-// closed. The notification never contains the message: the server cannot
-// read it. It only says "Naya message"; the app then connects and decrypts.
+// Push notifications wake a phone when a message or call arrives while the app
+// is closed. They never contain the message or the caller: they only say "Naya
+// message" or "there is a call"; the app then connects and finds out.
 //
-// Firebase Cloud Messaging (HTTP v1 API) is used for Android. Credentials:
-// a Firebase service-account JSON file, path in FCM_CREDENTIALS_FILE.
+// Firebase Cloud Messaging (HTTP v1 API) is used. Credentials: a Firebase
+// service-account JSON file, path in FCM_CREDENTIALS_FILE.
+
+type pushKind int
+
+const (
+	pushMessage pushKind = iota
+	pushCall             // ring
+	pushCallEnd          // stop ringing
+)
 
 // Pusher delivers one wake-up notification to one device token.
 type Pusher interface {
-	Push(ctx context.Context, token string) error
+	Push(ctx context.Context, token string, kind pushKind) error
 }
 
 // errTokenGone means the device uninstalled the app or the token expired.
@@ -57,27 +65,12 @@ func newFCMPusherFromFile(path string) (*fcmPusher, error) {
 		http: &http.Client{Timeout: 15 * time.Second}, baseURL: "https://fcm.googleapis.com"}, nil
 }
 
-func (p *fcmPusher) Push(ctx context.Context, token string) error {
+func (p *fcmPusher) Push(ctx context.Context, token string, kind pushKind) error {
 	tok, err := p.tokens.Token()
 	if err != nil {
 		return fmt.Errorf("fcm auth: %w", err)
 	}
-	body, _ := json.Marshal(map[string]any{"message": map[string]any{
-		"token": token,
-		"notification": map[string]string{
-			"title": "Naaksu",
-			"body":  "Naya message",
-		},
-		"android": map[string]any{
-			"priority":     "high",
-			"collapse_key": "naaksu",
-			"ttl":          "86400s",
-			"notification": map[string]string{
-				"tag": "naaksu-messages", // newer replaces older: one notification, not a pile
-			},
-		},
-		"data": map[string]string{"type": "message"},
-	}})
+	body, _ := json.Marshal(map[string]any{"message": fcmMessage(token, kind)})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
 		p.baseURL+"/v1/projects/"+p.project+"/messages:send", bytes.NewReader(body))
 	if err != nil {
@@ -102,6 +95,49 @@ func (p *fcmPusher) Push(ctx context.Context, token string) error {
 	return fmt.Errorf("fcm: %d %s", resp.StatusCode, bytes.TrimSpace(msg))
 }
 
+// fcmMessage builds the notification. Calls reach Android as data only, so the
+// app can ring with its own call screen; iPhone gets a plain alert.
+func fcmMessage(token string, kind pushKind) map[string]any {
+	switch kind {
+	case pushCall:
+		return map[string]any{
+			"token":   token,
+			"data":    map[string]string{"type": "call"},
+			"android": map[string]any{"priority": "high", "ttl": "45s"},
+			"apns": map[string]any{
+				"headers": map[string]string{"apns-priority": "10", "apns-push-type": "alert"},
+				"payload": map[string]any{"aps": map[string]any{
+					"alert": map[string]string{"title": "Naaksu", "body": "Call aa rahi hai"},
+					"sound": "default",
+				}},
+			},
+		}
+	case pushCallEnd:
+		return map[string]any{
+			"token":   token,
+			"data":    map[string]string{"type": "call_end"},
+			"android": map[string]any{"priority": "high", "ttl": "86400s"},
+			"apns": map[string]any{
+				"headers": map[string]string{"apns-priority": "5", "apns-push-type": "background"},
+				"payload": map[string]any{"aps": map[string]any{"content-available": 1}},
+			},
+		}
+	}
+	return map[string]any{
+		"token":        token,
+		"notification": map[string]string{"title": "Naaksu", "body": "Naya message"},
+		"android": map[string]any{
+			"priority":     "high",
+			"collapse_key": "naaksu",
+			"ttl":          "86400s",
+			"notification": map[string]string{
+				"tag": "naaksu-messages", // newer replaces older: one notification, not a pile
+			},
+		},
+		"data": map[string]string{"type": "message"},
+	}
+}
+
 // ---- wiring ----
 
 // notifier sends wake-ups to all of a user's devices, at most one burst per
@@ -121,6 +157,17 @@ func (n *notifier) wake(userID string) {
 	if n == nil || n.pusher == nil || !n.limit.allow(userID) {
 		return
 	}
+	n.send(userID, pushMessage)
+}
+
+// ring sends a call push at once; callBook has its own limits.
+func (n *notifier) ring(userID string, kind pushKind) {
+	if n != nil && n.pusher != nil {
+		n.send(userID, kind)
+	}
+}
+
+func (n *notifier) send(userID string, kind pushKind) {
 	go func() {
 		tokens, err := n.store.PushTokens(userID)
 		if err != nil {
@@ -130,7 +177,7 @@ func (n *notifier) wake(userID string) {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		for _, t := range tokens {
-			switch err := n.pusher.Push(ctx, t); {
+			switch err := n.pusher.Push(ctx, t, kind); {
 			case errors.Is(err, errTokenGone):
 				log.Printf("push: removed a device token Firebase no longer accepts")
 				n.store.DeletePushToken(t)

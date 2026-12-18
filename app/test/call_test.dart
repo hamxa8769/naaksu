@@ -1,0 +1,138 @@
+import 'dart:async';
+
+import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:naaksu/calls/call_manager.dart';
+import 'package:naaksu/calls/ringer.dart';
+import 'package:naaksu/data/api.dart';
+import 'package:naaksu/data/db.dart';
+import 'package:naaksu/data/db_social.dart';
+import 'package:naaksu/data/sync.dart';
+
+class FakeApi extends Fake implements Api {
+  final declined = <String>[];
+  @override
+  Future<void> declineCall(String id) async => declined.add(id);
+}
+
+class FakeSync extends Fake implements SyncEngine {
+  final signals = StreamController<CallSignal>.broadcast();
+  final sent = <(String, String)>[]; // type, push hint
+  int skew = 0, kicks = 0;
+  @override
+  final FakeApi api = FakeApi();
+  @override
+  Stream<CallSignal> get callSignals => signals.stream;
+  @override
+  int serverNow() => DateTime.now().millisecondsSinceEpoch + skew;
+  @override
+  void kick() => kicks++;
+  @override
+  Future<bool> sendCallSignal(String to, Map<String, dynamic> data, {String push = 'none'}) async {
+    sent.add((data['t'] as String, push));
+    return true;
+  }
+
+  void offer(String id, {int ageMs = 0}) =>
+      signals.add(CallSignal('bob', {'t': 'offer', 'call': id, 'sdp': 'v=0', 'video': false}, serverNow() - ageMs));
+}
+
+class FakeRinger extends Ringer {
+  final pressed = StreamController<(RingAction, RingCall)>.broadcast();
+  final log = <String>[];
+  RingCall? startedBy;
+  @override
+  Stream<(RingAction, RingCall)> get actions => pressed.stream;
+  @override
+  Future<RingCall?> accepted() async => startedBy;
+  @override
+  Future<void> ring(RingCall c) async => log.add('ring ${c.name}');
+  @override
+  Future<void> stop(String id) async => log.add('stop $id');
+  @override
+  Future<void> overLockScreen(bool on) async => log.add('lock $on');
+}
+
+const ali = RingCall(id: 'c1', peerId: 'bob', name: 'Bob', video: false);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late AppDb db;
+  late FakeSync sync;
+  late FakeRinger ringer;
+  late CallManager calls;
+
+  setUp(() async {
+    FlutterSecureStorage.setMockInitialValues({});
+    db = AppDb.forTesting(NativeDatabase.memory());
+    await db.upsertContact('bob', '+92', 'Bob');
+    sync = FakeSync();
+    ringer = FakeRinger();
+    calls = CallManager(sync, db, ringer: ringer);
+  });
+  tearDown(() async {
+    await calls.dispose();
+    await db.close();
+  });
+  Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 60));
+
+  test('an offer rings with the contact name; reject stops it and tells both sides', () async {
+    sync.offer('c1');
+    await settle();
+    expect(calls.call.value!.phase, CallPhase.ringingIn);
+    expect(ringer.log, ['ring Bob']);
+    ringer.pressed.add((RingAction.decline, ali));
+    await settle();
+    expect(sync.sent, [('decline', 'done')]);
+    expect(ringer.log, ['ring Bob', 'lock false', 'stop c1']);
+    expect(calls.call.value!.phase, CallPhase.ended);
+  });
+
+  test('the caller giving up stops the ring', () async {
+    sync.offer('c1');
+    sync.signals.add(CallSignal('bob', {'t': 'end', 'call': 'c1'}, 0));
+    await settle();
+    expect(ringer.log.last, 'stop c1');
+    expect((await db.watchCalls().first).single.result, 'missed');
+  });
+
+  test('a phone with a wrong clock still rings; an old offer does not', () async {
+    sync.skew = const Duration(minutes: 10).inMilliseconds;
+    sync.offer('old', ageMs: 60000);
+    await settle();
+    expect(calls.call.value, isNull);
+    sync.offer('c1');
+    await settle();
+    expect(calls.call.value!.phase, CallPhase.ringingIn);
+  });
+
+  test('rejected before the offer arrived: the server is told, and it does not ring again', () async {
+    ringer.pressed.add((RingAction.decline, ali));
+    await settle();
+    expect(sync.api.declined, ['c1']);
+    sync.offer('c1');
+    await settle();
+    expect(calls.call.value, isNull);
+    expect(ringer.log, isEmpty);
+    expect((await db.watchCalls().first).single.result, 'declined');
+  });
+
+  test('opened by accepting: the call shows at once, and a dead call ends', () async {
+    ringer.startedBy = ali;
+    await calls.resumeAccepted();
+    expect(calls.call.value!.phase, CallPhase.connecting);
+    expect(ringer.log, ['lock true']);
+    expect(sync.kicks, 1);
+    // Someone else's offer does not take its place.
+    sync.signals.add(CallSignal('eve', {'t': 'offer', 'call': 'c1', 'sdp': 'v=0'}, sync.serverNow()));
+    await settle();
+    expect(calls.call.value!.peerId, 'bob');
+    expect(sync.sent.single.$1, 'busy');
+    sync.offer('c1', ageMs: 60000); // too late
+    await settle();
+    expect(calls.call.value!.phase, CallPhase.ended);
+    expect(listEquals(ringer.log, ['lock true', 'lock false', 'stop c1']), isTrue);
+  });
+}

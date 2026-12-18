@@ -100,13 +100,38 @@ class SyncEngine {
     db.purgeOldStatuses();
   }
 
-  /// Reconnect right away (app resumed, user pulled to refresh).
+  /// Make sure we are connected (app resumed, a push arrived): reconnect right
+  /// away, or check that the connection is not a dead one.
   void kick() {
-    if (_stopped || state.value != ConnState.offline) return;
+    if (_stopped) return;
+    if (state.value == ConnState.online) return _probe();
+    if (state.value != ConnState.offline) return;
     _retry?.cancel();
     _attempt = 0;
     _open();
   }
+
+  /// Android can freeze the app for minutes; the connection then dies without
+  /// us being told. If the server does not answer a ping, start over.
+  void _probe() {
+    final ch = _ch;
+    final asked = DateTime.now();
+    _write({'type': 'ping'});
+    Timer(const Duration(seconds: 4), () {
+      if (_stopped || !identical(ch, _ch) || _lastFrame.isAfter(asked)) return;
+      ch?.sink.close();
+      _onClosed();
+      _retry?.cancel();
+      _attempt = 0;
+      _open();
+    });
+  }
+
+  DateTime _lastFrame = DateTime.fromMillisecondsSinceEpoch(0);
+  int _skew = 0; // server clock minus this phone's clock
+
+  /// The time by the server's clock: phones are often minutes off.
+  int serverNow() => _now() + _skew;
 
   Future<void> stop() async {
     _stopped = true;
@@ -292,7 +317,7 @@ class SyncEngine {
       (kind, wire) = await e2e.encrypt(c.toUser, Plain(c.kind, c.body, extra));
       await db.setControlWire(id, wire, kind);
     }
-    _write({'type': 'send', 'id': id, 'to': c.toUser, 'body': wire, 'kind': kind, 'ts': c.ts});
+    _write({'type': 'send', 'id': id, 'to': c.toUser, 'body': wire, 'kind': kind, 'ts': c.ts, 'push': 'none'});
   }
 
   /// Sends to everyone in a chat (one person, or each group member).
@@ -409,14 +434,18 @@ class SyncEngine {
   // ---------------- calls ----------------
 
   /// Call set-up messages are encrypted like everything else but never
-  /// stored: a call is only worth setting up while both sides are online.
-  Future<bool> sendCallSignal(String to, Map<String, dynamic> data) async {
+  /// stored: a call is only worth setting up now. [push] tells the server, which
+  /// cannot read them, whether to ring the other phone (see server/calls.go).
+  Future<bool> sendCallSignal(String to, Map<String, dynamic> data, {String push = 'none'}) async {
     if (!isOnline) return false;
     final done = Completer<bool>();
     _queue(() async {
       try {
         final (kind, wire) = await e2e.encrypt(to, Plain('call', jsonEncode(data)));
-        _write({'type': 'send', 'id': _uuid.v4(), 'to': to, 'body': wire, 'kind': kind, 'ts': _now()});
+        _write({
+          'type': 'send', 'id': _uuid.v4(), 'to': to, 'body': wire, 'kind': kind, 'ts': _now(), //
+          'push': push, 'call': data['call'],
+        });
         done.complete(true);
       } catch (e) {
         done.complete(false);
@@ -488,6 +517,7 @@ class SyncEngine {
   // Frames are handled strictly one after another, in arrival order.
   Future<void> _chain = Future.value();
   void _onData(dynamic raw) {
+    _lastFrame = DateTime.now();
     _chain = _chain.then((_) => _handle(raw)).catchError((Object e, StackTrace st) {
       debugPrint('sync: frame failed: $e\n$st');
     });
@@ -503,6 +533,7 @@ class SyncEngine {
     switch (f['type']) {
       case 'hello':
         _attempt = 0;
+        if (f['serverTs'] case final int ts) _skew = ts - _now();
         state.value = ConnState.online;
         await _afterConnect();
       case 'message':
@@ -524,6 +555,11 @@ class SyncEngine {
         // Messages to them may be waiting because they had no keys yet (they
         // upload keys when they connect): try those again now.
         if (p.online && !wasOnline) _drainOutbox();
+      case 'call':
+        // They declined from the notification, without opening the app.
+        if (f['status'] == 'declined') {
+          _calls.add(CallSignal(f['from'] as String, {'t': 'decline', 'call': f['id']}, serverNow()));
+        }
       case 'typing':
         _onTyping(f['from'] as String, (f['status'] ?? 'typing') as String);
     }

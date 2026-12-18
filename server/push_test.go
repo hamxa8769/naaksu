@@ -15,14 +15,16 @@ import (
 )
 
 type fakePusher struct {
-	mu   sync.Mutex
-	sent []string
-	gone map[string]bool
+	mu    sync.Mutex
+	sent  []string
+	kinds []pushKind
+	gone  map[string]bool
 }
 
-func (f *fakePusher) Push(ctx context.Context, token string) error {
+func (f *fakePusher) Push(ctx context.Context, token string, kind pushKind) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.kinds = append(f.kinds, kind)
 	f.sent = append(f.sent, token)
 	if f.gone[token] {
 		return errTokenGone
@@ -120,7 +122,7 @@ func TestFCMRequestShape(t *testing.T) {
 	p := &fcmPusher{project: "naaksu-test", baseURL: up.URL, http: up.Client(),
 		tokens: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "at-1"})}
 
-	if err := p.Push(context.Background(), "device-1"); err != nil {
+	if err := p.Push(context.Background(), "device-1", pushMessage); err != nil {
 		t.Fatal(err)
 	}
 	if auth != "Bearer at-1" || path != "/v1/projects/naaksu-test/messages:send" {
@@ -133,7 +135,7 @@ func TestFCMRequestShape(t *testing.T) {
 	}
 
 	status, reply = 404, `{"error":{"status":"NOT_FOUND","details":[{"errorCode":"UNREGISTERED"}]}}`
-	if err := p.Push(context.Background(), "device-1"); err != errTokenGone {
+	if err := p.Push(context.Background(), "device-1", pushMessage); err != errTokenGone {
 		t.Fatalf("want errTokenGone, got %v", err)
 	}
 }

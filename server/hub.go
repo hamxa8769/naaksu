@@ -31,6 +31,8 @@ type Frame struct {
 	Error    string     `json:"error,omitempty"`
 	Messages []Envelope `json:"messages,omitempty"`
 	Receipts []Receipt  `json:"receipts,omitempty"`
+	Push     string     `json:"push,omitempty"` // sender's notification hint, see calls.go
+	Call     string     `json:"call,omitempty"` // call id, with a call hint
 }
 
 const (
@@ -70,6 +72,7 @@ func (c *client) push(f Frame) {
 type Hub struct {
 	store  DB
 	notify *notifier // wakes offline phones; nil = no push
+	calls  *callBook // who is ringing whom
 	mu     sync.Mutex
 	conns  map[string]map[*client]struct{} // userID -> live connections (multi-device ready)
 	subs   map[string]map[string]struct{}  // watched userID -> watcher userIDs
@@ -79,6 +82,7 @@ type Hub struct {
 func NewHub(s DB) *Hub {
 	return &Hub{
 		store: s,
+		calls: newCallBook(),
 		conns: map[string]map[*client]struct{}{},
 		subs:  map[string]map[string]struct{}{},
 		mine:  map[*client][]string{},
@@ -250,7 +254,7 @@ func (h *Hub) handle(c *client, f *Frame) error {
 	me := c.user.ID
 	switch f.Type {
 	case "send":
-		if f.ID == "" || len(f.ID) > 64 || f.To == "" || f.To == me {
+		if f.ID == "" || len(f.ID) > 64 || f.To == "" || f.To == me || len(f.Call) > 64 {
 			return errBadFrame
 		}
 		if len(f.Body) == 0 || len(f.Body) > maxBodyBytes {
@@ -275,9 +279,7 @@ func (h *Hub) handle(c *client, f *Frame) error {
 		}
 		// Ack = single grey tick on the sender.
 		c.push(Frame{Type: "ack", ID: e.ID, ServerTs: e.ServerTs})
-		if !h.sendTo(e.To, Frame{Type: "message", Messages: []Envelope{*e}}) {
-			h.notify.wake(e.To)
-		}
+		h.notifyFor(me, f, h.sendTo(e.To, Frame{Type: "message", Messages: []Envelope{*e}}))
 		return nil
 
 	case "receipt":

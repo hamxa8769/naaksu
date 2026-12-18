@@ -1,6 +1,7 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../calls/ringer.dart';
 import '../data/api.dart';
 import '../data/backup.dart';
 import '../data/session.dart';
@@ -22,11 +23,32 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   RemoteUser? _me;
   bool _saving = false;
+  bool _canRing = true;
+  late final _lifecycle = AppLifecycleListener(onResume: _checkRing);
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_me == null) _load();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle; // look again when they come back from the phone's settings
+    _checkRing();
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  Future<void> _checkRing() async {
+    if (Ringer.instance is! AndroidRinger) return;
+    final ok = await AndroidRinger.canRingOverLockScreen();
+    if (mounted) setState(() => _canRing = ok);
   }
 
   Future<void> _load() async {
@@ -126,6 +148,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
           title: Text(s.myPhone.contains('@') ? 'Email' : 'Phone'),
           subtitle: Text(s.myPhone),
         ),
+        if (!_canRing)
+          ListTile(
+            leading: const Icon(Icons.notifications_active_outlined, color: Brand.crimson),
+            title: const Text('Lock screen par call nahi dikhegi'),
+            subtitle: const Text('Phone ki settings mein Naaksu ko "full screen notifications" ki ijazat dein.'),
+            trailing: const Icon(Icons.open_in_new_rounded, size: 18),
+            onTap: AndroidRinger.askToRingOverLockScreen,
+          ),
         const Divider(),
         _Header('Theme', hint),
         ValueListenableBuilder<ThemeMode>(

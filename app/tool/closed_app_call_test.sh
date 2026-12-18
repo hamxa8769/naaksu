@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Rings a phone whose app is closed. Needs a running Android emulator with a
+# "google_apis" image (adb root), Go and Flutter. Used by CI.
+#   build:  tool/closed_app_call_test.sh build
+#   test:   tool/closed_app_call_test.sh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+APK=build/app/outputs/flutter-apk/app-release.apk
+GS=android/app/google-services.json
+
+if [ "${1:-}" = build ]; then
+  if [ ! -f "$GS" ]; then
+    # Made-up Firebase project: enough to start Firebase, not to receive pushes.
+    cat > "$GS" <<JSON
+{"project_info":{"project_number":"123456789012","project_id":"naaksu-ci","storage_bucket":"naaksu-ci.appspot.com"},
+"client":[{"client_info":{"mobilesdk_app_id":"1:123456789012:android:0123456789abcdef","android_client_info":{"package_name":"com.naaksu.naaksu"}},
+"oauth_client":[],"api_key":[{"current_key":"AIza$(printf '0%.0s' {1..35})"}],"services":{}}],"configuration_version":"1"}
+JSON
+    trap 'rm -f "$GS"' EXIT
+  fi
+  flutter build apk --release --target-platform android-x64 -t tool/closed_app_main.dart --dart-define SERVER=http://10.0.2.2:18080
+  exit
+fi
+
+TMP=$(mktemp -d)
+(cd ../server && go build -o "$TMP/server" .)
+"$TMP/server" -addr 127.0.0.1:18080 -db "$TMP/t.db" -blobs "$TMP/blobs" -agent=false > "$TMP/server.log" 2>&1 &
+SERVER=$!
+finish() {
+  code=$?
+  mkdir -p build/call-shots
+  adb logcat -d > build/call-shots/logcat.txt || true
+  cp "$TMP/server.log" build/call-shots/ || true
+  kill $SERVER
+  exit $code
+}
+trap finish EXIT
+adb root && adb wait-for-device
+adb logcat -c
+adb install -g "$APK"
+adb shell am start -n com.naaksu.naaksu/.MainActivity
+flutter test tool/closed_app_call_test.dart --dart-define SERVER=http://127.0.0.1:18080

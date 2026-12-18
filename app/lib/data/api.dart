@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import '../calls/ringer.dart' show RingCall;
 import '../config.dart';
 import 'e2e.dart' show KeyServer, KeyStatus;
 import 'media.dart' show BlobServer;
@@ -102,6 +103,30 @@ class Api implements KeyServer, BlobServer {
 
   Future<void> unregisterPush(String token) async {
     await _send(_http.delete(Config.api('/v1/push'), headers: _headers, body: jsonEncode({'token': token})));
+  }
+
+  /// Who is calling this account right now (or just was), after a call push.
+  Future<({RingCall call, bool ended})?> ringing() async {
+    try {
+      final j = await _send(_http.get(Config.api('/v1/calls/ringing'), headers: _headers));
+      return (
+        call: RingCall(
+          id: j['call'] as String,
+          peerId: j['from'] as String,
+          name: (j['name'] ?? '') as String,
+          video: j['video'] == true,
+        ),
+        ended: j['ended'] == true,
+      );
+    } on ApiException catch (e) {
+      if (e.status == 404) return null;
+      rethrow;
+    }
+  }
+
+  /// Refuses a call without opening the encrypted session with the caller.
+  Future<void> declineCall(String id) async {
+    await _send(_http.post(Config.api('/v1/calls/${Uri.encodeComponent(id)}/decline'), headers: _headers));
   }
 
   /// Reports abuse. [messages] are the last few messages of the chat, sent

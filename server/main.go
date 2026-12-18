@@ -175,6 +175,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("DELETE /v1/me", s.authed(s.deleteMe))
 	mux.HandleFunc("PUT /v1/push", s.authed(s.putPushToken))
 	mux.HandleFunc("DELETE /v1/push", s.authed(s.deletePushToken))
+	mux.HandleFunc("GET /v1/calls/ringing", s.authed(s.getRinging))
+	mux.HandleFunc("POST /v1/calls/{id}/decline", s.authed(s.declineCall))
 	mux.HandleFunc("PUT /v1/backup", s.authed(s.putBackup))
 	mux.HandleFunc("GET /v1/backup", s.authed(s.getBackup))
 	mux.HandleFunc("GET /v1/backup/info", s.authed(s.backupInfo))

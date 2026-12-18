@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:naaksu/agent/agent.dart';
 import 'package:naaksu/agent/tools.dart';
 import 'package:naaksu/calls/call_manager.dart';
+import 'package:naaksu/calls/ringer.dart';
 import 'package:naaksu/data/api.dart';
 import 'package:naaksu/data/db.dart';
 import 'package:naaksu/data/e2e.dart';
@@ -58,7 +59,7 @@ void main() {
       db = AppDb.forTesting(NativeDatabase.memory());
       final api = Api();
       sync = SyncEngine(db: db, api: api, e2e: E2E(db, api), myId: 'me', token: 't');
-      calls = CallManager(sync, db);
+      calls = CallManager(sync, db, ringer: const Ringer());
       await db.upsertContact('ali1', '+923001111111', 'Ali Khan');
       await db.ensureChat('ali1');
     });

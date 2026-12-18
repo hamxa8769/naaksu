@@ -7,6 +7,8 @@ import 'package:uuid/uuid.dart';
 import '../data/db.dart';
 import '../data/db_social.dart';
 import '../data/sync.dart';
+import 'call_push.dart';
+import 'ringer.dart';
 
 enum CallPhase { ringingOut, ringingIn, connecting, active, ended }
 
@@ -55,8 +57,13 @@ class CallInfo {
 class CallManager {
   final SyncEngine sync;
   final AppDb db;
-  CallManager(this.sync, this.db) {
-    _sub = sync.callSignals.listen(_onSignal);
+  final Ringer ringer;
+  CallManager(this.sync, this.db, {Ringer? ringer}) : ringer = ringer ?? Ringer.instance {
+    _sub = sync.callSignals.listen((s) {
+      // One after another: candidates must not overtake their offer.
+      _signals = _signals.then((_) => _onSignal(s)).catchError((Object e) => debugPrint('call: signal: $e'));
+    });
+    _actions = this.ringer.actions.listen(_onRingAction);
   }
 
   /// STUN finds our public address. A TURN relay (needed behind some
@@ -80,6 +87,9 @@ class CallManager {
   bool _renderersReady = false;
 
   late final StreamSubscription<CallSignal> _sub;
+  late final StreamSubscription<(RingAction, RingCall)> _actions;
+  Future<void> _signals = Future.value();
+  String? _answering; // accepted on the notification, set-up still on its way
   RTCPeerConnection? _pc;
   MediaStream? _local;
   Map<String, dynamic>? _pendingOffer;
@@ -96,6 +106,54 @@ class CallManager {
     _renderersReady = true;
   }
 
+  // ---------------- the phone's own call screen ----------------
+
+  Future<RingCall> _ringCall(CallInfo c) async =>
+      RingCall(id: c.id, peerId: c.peerId, name: (await db.contact(c.peerId))?.name ?? '', video: c.video);
+
+  /// If the user accepted a call from the notification and that started the
+  /// app, show it at once and answer as soon as its set-up arrives.
+  Future<void> resumeAccepted() async {
+    final c = await ringer.accepted();
+    if (c != null) _acceptFromOutside(c);
+  }
+
+  void _acceptFromOutside(RingCall c) {
+    final now = call.value;
+    if (now?.id == c.id) {
+      accept(); // does nothing unless it is still ringing
+      return;
+    }
+    if (busy) return;
+    ringer.overLockScreen(true);
+    _answering = c.id;
+    call.value = CallInfo(id: c.id, peerId: c.peerId, video: c.video, outgoing: false, phase: CallPhase.connecting);
+    sync.kick();
+    _ringTimer?.cancel();
+    _ringTimer = Timer(const Duration(seconds: 20), () {
+      if (_answering == c.id && call.value?.id == c.id) _finish('missed', note: 'Call jor nahi saki');
+    });
+  }
+
+  Future<void> _onRingAction((RingAction, RingCall) e) async {
+    final (action, c) = e;
+    final mine = call.value?.id == c.id;
+    switch (action) {
+      case RingAction.accept:
+        _acceptFromOutside(c);
+      case RingAction.decline:
+        if (mine) {
+          decline();
+        } else {
+          // Its set-up has not reached us yet (no connection): tell the server.
+          await CallPush.rememberDeclined(c.id);
+          await sync.api.declineCall(c.id).catchError((Object e) => debugPrint('call: decline: $e'));
+        }
+      case RingAction.hangUp:
+        if (mine) hangUp();
+    }
+  }
+
   // ---------------- outgoing ----------------
 
   Future<void> start(String peerId, {required bool video}) async {
@@ -105,9 +163,13 @@ class CallManager {
     try {
       await _initRenderers();
       await _setUp(video);
+      if (call.value?.id != id || !busy) return; // hung up meanwhile
+      ringer.overLockScreen(true);
+      unawaited(_ringCall(call.value!).then(ringer.ongoing));
       final offer = await _pc!.createOffer({'offerToReceiveAudio': true, 'offerToReceiveVideo': video});
       await _pc!.setLocalDescription(offer);
-      final ok = await sync.sendCallSignal(peerId, {'t': 'offer', 'call': id, 'sdp': offer.sdp, 'video': video});
+      final ok = await sync.sendCallSignal(peerId, {'t': 'offer', 'call': id, 'sdp': offer.sdp, 'video': video},
+          push: video ? 'video' : 'voice');
       if (!ok) {
         await _finish('failed', note: 'Aap offline hain');
         return;
@@ -130,10 +192,16 @@ class CallManager {
     final c = call.value;
     final offer = _pendingOffer;
     if (c == null || c.phase != CallPhase.ringingIn || offer == null) return;
+    _ringTimer?.cancel();
     call.value = c.copy(phase: CallPhase.connecting);
+    ringer.overLockScreen(true);
     try {
       await _initRenderers();
       await _setUp(c.video);
+      if (call.value?.id != c.id || !busy) return; // the caller hung up meanwhile
+      // Only now: Android lets a background call use the microphone only if
+      // the permission was already given when this starts.
+      unawaited(_ringCall(c).then(ringer.ongoing));
       await _pc!.setRemoteDescription(RTCSessionDescription(offer['sdp'] as String, 'offer'));
       _remoteSet = true;
       await _flushIce();
@@ -153,11 +221,11 @@ class CallManager {
     _finish('declined');
   }
 
-  void hangUp() {
+  Future<void> hangUp() async {
     final c = call.value;
     if (c == null || c.phase == CallPhase.ended) return;
     _send('end');
-    _finish(c.phase == CallPhase.active ? 'answered' : (c.outgoing ? 'missed' : 'declined'));
+    await _finish(c.phase == CallPhase.active ? 'answered' : (c.outgoing ? 'missed' : 'declined'));
   }
 
   // ---------------- controls ----------------
@@ -206,6 +274,7 @@ class CallManager {
       if (s == RTCPeerConnectionState.RTCPeerConnectionStateConnected && c.phase != CallPhase.active) {
         _ringTimer?.cancel();
         call.value = c.copy(phase: CallPhase.active, connectedAt: DateTime.now());
+        ringer.connected(c.id);
       } else if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
         _finish(c.connectedAt != null ? 'answered' : 'failed', note: 'Connection toot gaya');
       }
@@ -242,7 +311,12 @@ class CallManager {
   void _send(String type, [Map<String, dynamic> extra = const {}]) {
     final c = call.value;
     if (c == null) return;
-    sync.sendCallSignal(c.peerId, {'t': type, 'call': c.id, ...extra});
+    sync.sendCallSignal(c.peerId, {'t': type, 'call': c.id, ...extra}, push: switch (type) {
+      'end' when c.outgoing && c.connectedAt == null => 'end', // stop their phone ringing
+      'answer' || 'decline' => 'done',
+      _ => 'none',
+    });
+
   }
 
   Future<void> _flushIce() async {
@@ -264,20 +338,35 @@ class CallManager {
 
     if (type == 'offer') {
       // An offer that waited on the server while we were offline is stale.
-      final age = DateTime.now().millisecondsSinceEpoch - s.serverTs;
+      final age = sync.serverNow() - s.serverTs;
       if (age > ringTimeout.inMilliseconds) {
+        if (_answering == callId) return _finish('missed', note: 'Call khatam ho chuki');
         await _log(callId!, s.from, d['video'] == true, outgoing: false, result: 'missed');
         return;
       }
+      if (_answering != null && _answering == callId && c?.peerId == s.from) {
+        // Already accepted on the notification.
+        _answering = null;
+        _pendingOffer = d;
+        _pendingIce.clear();
+        call.value = c!.copy(phase: CallPhase.ringingIn);
+        unawaited(accept());
+        return;
+      }
+      if (await CallPush.wasDeclined(callId!)) {
+        await _log(callId, s.from, d['video'] == true, outgoing: false, result: 'declined');
+        return;
+      }
       if (busy) {
+
         sync.sendCallSignal(s.from, {'t': 'busy', 'call': callId});
-        await _log(callId!, s.from, d['video'] == true, outgoing: false, result: 'missed');
+        await _log(callId, s.from, d['video'] == true, outgoing: false, result: 'missed');
         return;
       }
       _pendingOffer = d;
       _pendingIce.clear();
       call.value = CallInfo(
-        id: callId!,
+        id: callId,
         peerId: s.from,
         video: d['video'] == true,
         outgoing: false,
@@ -286,6 +375,7 @@ class CallManager {
       _ringTimer = Timer(ringTimeout, () {
         if (call.value?.phase == CallPhase.ringingIn) _finish('missed');
       });
+      unawaited(ringer.ring(await _ringCall(call.value!)));
       return;
     }
 
@@ -317,7 +407,10 @@ class CallManager {
     final c = call.value;
     _ringTimer?.cancel();
     _pendingOffer = null;
+    _answering = null;
     _pendingIce.clear();
+    ringer.overLockScreen(false);
+    if (c != null) unawaited(ringer.stop(c.id));
     try {
       for (final t in _local?.getTracks() ?? <MediaStreamTrack>[]) {
         await t.stop();
@@ -355,7 +448,8 @@ class CallManager {
 
   Future<void> dispose() async {
     await _sub.cancel();
-    if (busy) hangUp();
+    await _actions.cancel();
+    await hangUp();
     if (_renderersReady) {
       await localRenderer.dispose();
       await remoteRenderer.dispose();
