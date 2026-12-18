@@ -8,7 +8,7 @@ import (
 
 // App Store and Play Store reviewers must be able to sign in, but they cannot
 // receive our SMS or email codes. REVIEW_LOGIN="handle:code" (for example
-// "+920000000001:246810" or "review@naaksu.app:246810") makes that one
+// "naaksu8769+review@gmail.com:246810") makes that one
 // account accept a fixed code, and nothing is sent to it. Leave it unset
 // except while a store review is pending, and use a long-unused handle.
 

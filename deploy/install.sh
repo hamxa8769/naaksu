@@ -37,6 +37,12 @@ if [[ ! -f /etc/naaksu/naaksu.env ]]; then
 fi
 chmod 600 /etc/naaksu/naaksu.env
 
+# Firebase service-account key (push notifications): put it next to this script
+# as fcm.json. Readable by the server only.
+if [[ -f "$HERE/fcm.json" ]]; then
+  install -o root -g naaksu -m 640 "$HERE/fcm.json" /etc/naaksu/fcm.json
+fi
+
 say "systemd service"
 install -m 644 "$HERE/naaksu.service" /etc/systemd/system/naaksu.service
 systemctl daemon-reload
@@ -73,7 +79,7 @@ systemctl restart coturn
 
 say "Firewall (this VM)"
 # Oracle's Ubuntu images block everything except SSH with iptables.
-open_port() { iptables -C INPUT -p "$1" --dport "$2" -j ACCEPT 2>/dev/null || iptables -I INPUT 5 -p "$1" --dport "$2" -j ACCEPT; }
+open_port() { iptables -C INPUT -p "$1" --dport "$2" -j ACCEPT 2>/dev/null || iptables -I INPUT 1 -p "$1" --dport "$2" -j ACCEPT; }
 open_port tcp 80
 open_port tcp 443
 open_port tcp 3478
@@ -91,9 +97,13 @@ EOF
 fi
 
 say "Checks"
-sleep 2
+for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:8080/healthz >/dev/null 2>&1 && break; sleep 0.5; done
 systemctl --no-pager --lines=5 status naaksu || true
-curl -fsS http://127.0.0.1:8080/healthz && echo "  <- server OK"
+if curl -fsS http://127.0.0.1:8080/healthz; then
+  echo "  <- server OK"
+else
+  echo "Server did not start. Reason:"; journalctl -u naaksu -n 20 --no-pager; exit 1
+fi
 
 cat <<EOF
 

@@ -49,6 +49,7 @@ Chats aur message history kabhi server par nahi jati (end-to-end encryption). Su
    ```powershell
    scp -i <ssh-key> -r deploy ubuntu@<server-ip>:~/
    ```
+   Pehle Firebase ki key `deploy/fcm.json` naam se is folder mein copy kar lein (push notifications ke liye; git isay ignore karta hai).
 3. Server par (SSH se) chalayein:
    ```sh
    sudo bash ~/deploy/install.sh naaksu.duckdns.org

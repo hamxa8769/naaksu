@@ -57,18 +57,19 @@ iOS ke liye `flutter build ipa --release` wahi `--dart-define` ke saath (Mac par
 
 ### 2.3 Store listing
 - Texts: [`listing.md`](store/listing.md)
+- Test APK: GitHub → Actions → aakhri CI run → Artifacts → `naaksu-android-test` (push ke baghair, sirf testing ke liye)
 - App icon: [`docs/store/icon-512.png`](store/icon-512.png) (512×512)
 - Feature graphic: [`docs/store/feature-graphic-1024x500.png`](store/feature-graphic-1024x500.png)
-- **Phone screenshots: kam az kam 2, behtar 4–8**, ratio 9:16 (jaise 1080×1920). ⚠️ README wale screenshots (585×1266) ka ratio 2:1 se zyada hai, Play unhein qabool nahi karta. Asli phone se ya emulator se 9:16 screenshots lein.
+- Phone screenshots: [`docs/store/screenshots/`](store/screenshots), 8 tasveerein, 1080×1920 (tayyar)
 
 ### 2.4 App content (forms)
 
 **Privacy policy:** `https://naaksu.duckdns.org/privacy`
 
 **App access:** "All or some functionality is restricted" → instructions:
-> Sign in with phone number +920000000001 and code 246810. Then open a chat by tapping + and entering +920000000002 (a second test account) to send messages.
+> Sign in with the email naaksu8769+review@gmail.com and the code 246810 (no email is sent). The account already has a sample chat and group to try messages, voice notes, calls, block, report and account deletion.
 
-(Server par `REVIEW_LOGIN=+920000000001:246810` set karein, aur dusra test account bhi bana kar rakhein.)
+(Server par `REVIEW_LOGIN=naaksu8769+review@gmail.com:246810` set karein, apna naya code chunein. Phir khud ek dafa is account se login kar ke apne doosre account ke saath chand messages aur ek group bana dein.)
 
 **Ads:** No ads.
 
@@ -111,7 +112,7 @@ iOS ke liye `flutter build ipa --release` wahi `--dart-define` ke saath (Mac par
 
 ## 3. App Store (iPhone)
 
-⚠️ iOS build sirf **Mac** par Xcode se banti hai.
+⚠️ Store wali iOS build sirf **Mac** par Xcode se banti hai. (CI har push par baghair signing ke build kar ke check karta hai.)
 
 ### 3.1 Ek dafa ka kaam
 1. **Apple Developer Program**: https://developer.apple.com/programs/ ($99 saal).
@@ -129,7 +130,7 @@ iOS ke liye `flutter build ipa --release` wahi `--dart-define` ke saath (Mac par
 - Age rating: "Unrestricted web access: No", "User-generated content / messaging: Yes" → 12+ ya 17+ jo Apple de.
 
 **Sign-in for review (App Review Information):**
-> Phone: +920000000001, code: 246810. A second account +920000000002 is available to chat with.
+> Email: naaksu8769+review@gmail.com, code: 246810 (no email is sent).
 
 **App Privacy (nutrition labels):**
 - Contact Info → Phone Number, Email Address: *App Functionality*, linked to user, not used for tracking
@@ -146,7 +147,7 @@ iOS ke liye `flutter build ipa --release` wahi `--dart-define` ke saath (Mac par
 
 - [ ] Server online, `https://<domain>/healthz` → `ok`
 - [ ] Server par `-dev=false`
-- [ ] `REVIEW_LOGIN` set, aur dusra test account bana hua
+- [ ] `REVIEW_LOGIN` set, aur us account mein ek namoona chat aur group
 - [ ] Email codes aa rahe hain (Brevo)
 - [ ] Push: `FCM_CREDENTIALS_FILE` server par
 - [ ] Privacy, Terms, Delete account, Support pages khul rahe hain

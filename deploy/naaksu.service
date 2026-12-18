@@ -11,7 +11,8 @@ WorkingDirectory=/var/lib/naaksu
 ExecStart=/usr/local/bin/naaksu-server \
   -addr 127.0.0.1:8080 \
   -dev=false \
-  -smtp-host ${SMTP_HOST} -smtp-port ${SMTP_PORT} -smtp-user ${SMTP_USER} -smtp-from ${SMTP_FROM}
+  -smtp-host ${SMTP_HOST} -smtp-port ${SMTP_PORT} -smtp-user ${SMTP_USER} -smtp-from ${SMTP_FROM} \
+  -admin-email ${ADMIN_EMAIL}
 Restart=always
 RestartSec=3
 

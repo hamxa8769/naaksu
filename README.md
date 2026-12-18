@@ -49,6 +49,9 @@
 - **AI agent with voice.** Ask by typing or speaking ("Ali ko message bhejo ke main late hoon"). It can read chats, search, send messages, start calls, create groups and post status, and asks for approval before every action.
   - *Private mode:* runs fully on the device, offline, using a command parser for Roman Urdu and English.
   - *Smart mode (opt-in):* uses an online model (Google Gemini or Anthropic Claude) through the server. The user is told which AI is used before turning it on.
+- **Encrypted backup.** Chats, groups and contacts, encrypted on the phone with a password the server never sees; restored when signing in on a new phone.
+- **Block, report and delete account** from inside the app.
+- **Push notifications** that only say a message arrived, never what it says.
 - **Light and dark themes.**
 
 ## Architecture
@@ -126,6 +129,7 @@ Several test users in one browser: add `?profile=alice`, `?profile=bob` etc. to 
 | `-agent` | `true` | Enable the AI agent proxy |
 | `-agent-provider` | `auto` | `auto`, `gemini` or `claude` |
 | `-gemini-model` | `gemini-3.5-flash-lite` | Gemini model (falls back to others when busy) |
+| `-admin-email` | | Where abuse reports are mailed |
 | `-smtp-host`, `-smtp-port`, `-smtp-user`, `-smtp-from` | | Email delivery for sign-in codes |
 
 ### Server environment (secrets)
@@ -136,6 +140,8 @@ Several test users in one browser: add `?profile=alice`, `?profile=bob` etc. to 
 | `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` | Attachments in Supabase Storage |
 | `GEMINI_API_KEY` / `ANTHROPIC_API_KEY` | Smart mode AI provider |
 | `SMTP_PASS` | SMTP password |
+| `FCM_CREDENTIALS_FILE` | Firebase service account, for push notifications |
+| `REVIEW_LOGIN` | `email:code` fixed-code account for store reviewers |
 
 ### App build defines
 
@@ -161,11 +167,15 @@ cd app && flutter analyze && flutter test
 
 See [`server/DEPLOY.md`](server/DEPLOY.md): Supabase project, schema, private storage bucket, secrets, and HTTPS with Caddy.
 
+Store release (Google Play and App Store): [`docs/STORE_RELEASE.md`](docs/STORE_RELEASE.md).
+
 ## Known limitations
 
-- One device per account.
+- One phone per account: signing in on another logs the first one out.
 - Trust on first use for identity keys; users can compare safety numbers.
 - The on-device database is not encrypted at rest.
 - One-to-one calls only; no group calls yet.
+- A closed app shows a notification for new messages but does not ring for calls yet.
 - Real-time connections live in one server process; run a single instance.
-- Phone sign-in needs an SMS provider to be wired up for production; email works with SMTP.
+- Phone sign-in needs an SMS provider, which is not connected yet; without one the app offers email only.
+- The encryption code has not had an independent security audit.

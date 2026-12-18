@@ -41,3 +41,4 @@ app/ios/Runner/GoogleService-Info.plist
 app/android/key.properties
 *.jks
 *.keystore
+deploy/fcm.json
