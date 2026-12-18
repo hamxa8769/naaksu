@@ -85,6 +85,22 @@ class Api implements KeyServer, BlobServer {
     return (j['token'] as String, RemoteUser.fromJson(j['user'] as Map<String, dynamic>), j['isNew'] == true);
   }
 
+  /// Deletes the account and everything the server holds about it.
+  Future<void> deleteAccount() async {
+    await _send(_http.delete(Config.api('/v1/me'), headers: _headers, body: jsonEncode({'confirm': 'DELETE'})));
+  }
+
+  /// Ids of the people this account has blocked.
+  Future<Set<String>> blocked() async {
+    final j = await _send(_http.get(Config.api('/v1/blocks'), headers: _headers));
+    return {...(j['blocked'] as List? ?? const []).cast<String>()};
+  }
+
+  Future<void> setBlocked(String userId, bool blocked) async {
+    final url = Config.api('/v1/blocks/${Uri.encodeComponent(userId)}');
+    await _send(blocked ? _http.put(url, headers: _headers) : _http.delete(url, headers: _headers));
+  }
+
   Future<RemoteUser> updateProfile({required String name, String about = '', String photo = ''}) async =>
       RemoteUser.fromJson(await _send(_http.put(Config.api('/v1/me'),
           headers: _headers, body: jsonEncode({'name': name, 'about': about, 'photo': photo}))));

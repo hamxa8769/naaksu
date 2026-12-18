@@ -19,12 +19,52 @@ class SecurityScreen extends StatefulWidget {
 
 class _SecurityScreenState extends State<SecurityScreen> {
   Future<String?>? _number;
+  bool? _blocked; // null until the server answers
+  bool _busy = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final s = Services.of(context);
-    _number ??= s.sync.e2e.safetyNumber(s.myId, widget.peerId);
+    if (_number == null) {
+      _number = s.sync.e2e.safetyNumber(s.myId, widget.peerId);
+      s.api.blocked().then((ids) {
+        if (mounted) setState(() => _blocked = ids.contains(widget.peerId));
+      }).catchError((_) {});
+    }
+  }
+
+  Future<void> _toggleBlock(String name) async {
+    final s = Services.of(context);
+    final block = !(_blocked ?? false);
+    if (block) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('$name ko block karein?'),
+          content: const Text('Block karne ke baad in ke messages aur calls aap tak nahi aayenge, '
+              'aur ye aap ka online status nahi dekh sakenge. Inhein pata nahi chalega.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Nahi')),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: Brand.crimson),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Block'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+    setState(() => _busy = true);
+    try {
+      await s.api.setBlocked(widget.peerId, block);
+      if (mounted) setState(() => _blocked = block);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
@@ -93,6 +133,20 @@ class _SecurityScreenState extends State<SecurityScreen> {
               'same number ho to aap ki baat-cheet mehfooz hai. Number badal jaye to chat mein '
               'notice aata hai, aur dobara milana behtar hai.',
               style: TextStyle(color: c.meta, height: 1.4),
+            ),
+            const SizedBox(height: 24),
+            const Divider(),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              enabled: _blocked != null && !_busy,
+              leading: Icon(_blocked == true ? Icons.check_circle_outline_rounded : Icons.block_rounded,
+                  color: _blocked == true ? Brand.mint : Brand.crimson),
+              title: Text(
+                _blocked == true ? '$name ko unblock karein' : '$name ko block karein',
+                style: TextStyle(color: _blocked == true ? null : Brand.crimson, fontWeight: FontWeight.w600),
+              ),
+              subtitle: _blocked == true ? const Text('Abhi blocked: in ke messages aap tak nahi aate') : null,
+              onTap: () => _toggleBlock(name),
             ),
           ]);
         },

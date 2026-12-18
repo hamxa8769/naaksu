@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/api.dart';
 import '../data/session.dart';
 import '../theme.dart';
+import '../widgets/legal_links.dart';
 import '../widgets/logo.dart';
 
 /// Sign-up / sign-in, WhatsApp style:
@@ -215,7 +216,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           textAlign: TextAlign.center,
           style: _sub.copyWith(fontSize: 12.5),
         ),
-        const SizedBox(height: 16),
+        const LegalLinks(),
+        const SizedBox(height: 8),
         _primaryButton('Agree aur aage', () => setState(() => _step = _Step.handle)),
       ],
     );

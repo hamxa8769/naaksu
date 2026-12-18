@@ -225,6 +225,14 @@ class AppDb extends _$AppDb {
   @override
   int get schemaVersion => 3;
 
+  /// Removes every chat, message, contact and key from this device
+  /// (after the account is deleted).
+  Future<void> wipe() => transaction(() async {
+        for (final t in allTables) {
+          await delete(t).go();
+        }
+      });
+
   @override
   MigrationStrategy get migration => MigrationStrategy(
         onCreate: (m) async {

@@ -5,6 +5,7 @@ import '../data/api.dart';
 import '../data/session.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/legal_links.dart';
 import '../widgets/profile_photo.dart';
 import 'group.dart';
 
@@ -170,6 +171,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
           title: Text('Profile photo, naam aur about'),
           subtitle: Text('Ye public hain: jis ke paas aap ka number ya email ho woh dekh sakta hai.'),
         ),
+        ListTile(
+          leading: const Icon(Icons.policy_outlined),
+          title: const Text('Privacy policy'),
+          trailing: const Icon(Icons.open_in_new_rounded, size: 18),
+          onTap: () => openLegalPage(context, 'privacy'),
+        ),
+        ListTile(
+          leading: const Icon(Icons.gavel_rounded),
+          title: const Text("Shara'it (Terms)"),
+          trailing: const Icon(Icons.open_in_new_rounded, size: 18),
+          onTap: () => openLegalPage(context, 'terms'),
+        ),
         const Divider(),
         ListTile(
           leading: const Icon(Icons.logout_rounded, color: Brand.crimson),
@@ -193,9 +206,70 @@ class _SettingsScreenState extends State<SettingsScreen> {
             }
           },
         ),
+        ListTile(
+          leading: const Icon(Icons.delete_forever_rounded, color: Brand.crimson),
+          title: const Text('Account delete karein', style: TextStyle(color: Brand.crimson)),
+          subtitle: const Text('Account, profile aur is phone ki saari chats hamesha ke liye mit jayengi'),
+          onTap: () => _deleteAccount(s),
+        ),
         const SizedBox(height: 24),
       ]),
     );
+  }
+}
+
+extension on _SettingsScreenState {
+  Future<void> _deleteAccount(AppServices s) async {
+    final typed = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          icon: const Icon(Icons.warning_amber_rounded, color: Brand.crimson),
+          title: const Text('Account hamesha ke liye delete?'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text(
+              'Ye wapas nahi ho sakta:\n'
+              '• Aap ka account, naam, photo aur keys server se mit jayenge\n'
+              '• Aap ke liye ruke hue messages mit jayenge\n'
+              '• Is phone ki saari chats mit jayengi\n\n'
+              'Doosron ke phones par aap ki purani chats unke paas rahengi.\n\n'
+              'Tasdeeq ke liye neeche DELETE likhein:',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: typed,
+              autofocus: true,
+              textCapitalization: TextCapitalization.characters,
+              decoration: const InputDecoration(hintText: 'DELETE'),
+              onChanged: (_) => setState(() {}),
+            ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Nahi')),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: Brand.crimson),
+              onPressed: typed.text.trim() == 'DELETE' ? () => Navigator.pop(ctx, true) : null,
+              child: const Text('Delete'),
+            ),
+          ],
+        ),
+      ),
+    );
+    typed.dispose();
+    if (ok != true || !mounted) return;
+    try {
+      await s.api.deleteAccount();
+      await s.db.wipe();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Delete nahi ho saka: $e')));
+      }
+      return;
+    }
+    if (!mounted) return;
+    Navigator.of(context).pop();
+    widget.onSignOut();
   }
 }
 
