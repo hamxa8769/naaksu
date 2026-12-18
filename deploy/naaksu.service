@@ -1,0 +1,31 @@
+[Unit]
+Description=Naaksu server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=naaksu
+Group=naaksu
+EnvironmentFile=/etc/naaksu/naaksu.env
+WorkingDirectory=/var/lib/naaksu
+ExecStart=/usr/local/bin/naaksu-server \
+  -addr 127.0.0.1:8080 \
+  -dev=false \
+  -smtp-host ${SMTP_HOST} -smtp-port ${SMTP_PORT} -smtp-user ${SMTP_USER} -smtp-from ${SMTP_FROM}
+Restart=always
+RestartSec=3
+
+# Hardening: the server needs only its own data folder and the network.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/naaksu
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

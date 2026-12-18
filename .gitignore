@@ -29,3 +29,6 @@ supabase/.temp/
 # Local credentials file: never commit
 CREDENTIALS.local.md
 *.local.md
+
+# Built server binary for deployment
+deploy/naaksu-server

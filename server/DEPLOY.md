@@ -39,7 +39,27 @@ Chats aur message history kabhi server par nahi jati (end-to-end encryption). Su
 | `GEMINI_API_KEY` | Google AI Studio (Smart mode) |
 | `SMTP_PASS` | email provider (sign-in codes) |
 
-## 4. Chalana
+## 4. Aasaan tareeqa: `deploy/` folder (Oracle Cloud / koi bhi Ubuntu VPS)
+
+1. Apne computer par Linux binary banayein:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File deploy\build.ps1
+   ```
+2. Poora `deploy/` folder server par bhejein:
+   ```powershell
+   scp -i <ssh-key> -r deploy ubuntu@<server-ip>:~/
+   ```
+3. Server par (SSH se) chalayein:
+   ```sh
+   sudo bash ~/deploy/install.sh naaksu.duckdns.org
+   ```
+   Pehli baar ye `/etc/naaksu/naaksu.env` banata hai aur ruk jata hai. Usay `sudo nano /etc/naaksu/naaksu.env` se bharein (Supabase, Brevo, Gemini), phir wahi command dobara chalayein.
+4. Optional: DuckDNS ka token `/etc/naaksu/duckdns.token` mein rakh dein (`sudo sh -c 'echo TOKEN > /etc/naaksu/duckdns.token && chmod 600 /etc/naaksu/duckdns.token'`), script har 5 minute IP update karegi.
+5. Oracle console mein ports kholein (script aakhir mein bata deti hai): TCP 80, 443, 3478 aur UDP 3478, 49160-49200.
+
+Script ye sab lagati hai: Naaksu server (systemd, crash par khud restart), Caddy (HTTPS khud), coturn (calls ke liye TURN), aur firewall.
+
+## 5. Haath se chalana
 
 ```sh
 ./naaksu-server -addr 127.0.0.1:8080 -dev=false \

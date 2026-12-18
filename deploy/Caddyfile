@@ -1,0 +1,16 @@
+# Caddy gets and renews the HTTPS certificate by itself.
+# NAAKSU_DOMAIN is set by install.sh (e.g. naaksu.duckdns.org).
+
+{$NAAKSU_DOMAIN} {
+	encode gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	# API, WebSocket (/v1/ws), /privacy and /terms all go to the Go server.
+	reverse_proxy 127.0.0.1:8080
+}
