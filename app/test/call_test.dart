@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:naaksu/calls/call_manager.dart';
+import 'package:naaksu/calls/call_push.dart';
 import 'package:naaksu/calls/ringer.dart';
 import 'package:naaksu/data/api.dart';
 import 'package:naaksu/data/db.dart';
@@ -12,6 +13,11 @@ import 'package:naaksu/data/db_social.dart';
 import 'package:naaksu/data/sync.dart';
 
 class FakeApi extends Fake implements Api {
+  ({RingCall call, bool ended})? now;
+  @override
+  String? token;
+  @override
+  Future<({RingCall call, bool ended})?> ringing() async => now;
   final declined = <String>[];
   @override
   Future<void> declineCall(String id) async => declined.add(id);
@@ -52,6 +58,8 @@ class FakeRinger extends Ringer {
   @override
   Future<void> stop(String id) async => log.add('stop $id');
   @override
+  Future<void> missed(RingCall c) async => log.add('missed ${c.name}');
+  @override
   Future<void> overLockScreen(bool on) async => log.add('lock $on');
 }
 
@@ -88,6 +96,30 @@ void main() {
     expect(sync.sent, [('decline', 'done')]);
     expect(ringer.log, ['ring Bob', 'lock false', 'stop c1']);
     expect(calls.call.value!.phase, CallPhase.ended);
+  });
+
+  test('closed app: a push rings, and the phone notices by itself when the caller gives up', () async {
+    FlutterSecureStorage.setMockInitialValues({'naaksu.default.token': 't', 'naaksu.default.id': 'me'});
+    final api = FakeApi()..now = (call: ali, ended: false);
+    Future<void> push(String type) =>
+        CallPush.handle({'type': type}, ringer: ringer, server: api, checkEvery: const Duration(milliseconds: 20));
+    await push('message');
+    expect(ringer.log, isEmpty);
+    await push('call');
+    await settle();
+    expect(ringer.log, ['ring Bob']);
+    api.now = (call: ali, ended: true);
+    await settle();
+    expect(ringer.log, ['ring Bob', 'stop c1', 'missed Bob']);
+    // A push that arrives after the call is over shows it as missed, no ring.
+    ringer.log.clear();
+    await push('call');
+    expect(ringer.log, ['stop c1', 'missed Bob']);
+    // Answered or declined: nothing to show.
+    ringer.log.clear();
+    api.now = null;
+    await push('call_end');
+    expect(ringer.log, isEmpty);
   });
 
   test('the caller giving up stops the ring', () async {

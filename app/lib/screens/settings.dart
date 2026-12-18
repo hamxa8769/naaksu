@@ -203,7 +203,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           title: Text('End-to-end encryption'),
           subtitle: Text(
             'Messages, voice notes, photos, status, group details aur call set-up Signal protocol se encrypted. '
-            'Server sirf ye jaanta hai ke kis ne kis ko kab bheja, kya bheja ye nahi.',
+            'Server sirf ye jaanta hai ke kis ne kis ko kab message ya call ki, us mein kya tha ye nahi.',
           ),
         ),
         const ListTile(

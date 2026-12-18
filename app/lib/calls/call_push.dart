@@ -17,12 +17,34 @@ class CallPush {
   static const _declinedKey = 'naaksu.declinedCall';
   static StreamSubscription<(RingAction, RingCall)>? _actions;
 
-  static Future<void> handle(Map<String, dynamic> data, {Ringer? ringer}) async {
+  static Timer? _watch;
+
+  /// "Call over" pushes can get lost: Firebase counts the full-screen call as
+  /// the app being open, and hands them to an app that is not running. So the
+  /// ringing phone also asks.
+  static void _watchRinging(Api api, Ringer r, String id, Duration every) {
+    _watch?.cancel();
+    _watch = Timer.periodic(every, (t) async {
+      if (every * t.tick > AndroidRinger.ringFor) return t.cancel();
+      try {
+        final now = await api.ringing();
+        if (!identical(t, _watch) || !t.isActive) return;
+        if (now != null && now.call.id == id && !now.ended) return; // still ringing
+        t.cancel();
+        if (now != null && now.call.id == id) {
+          await r.stop(id);
+          await r.missed(now.call);
+        }
+      } catch (_) {} // no internet for a moment: ask again
+    });
+  }
+
+  static Future<void> handle(Map<String, dynamic> data, {Ringer? ringer, Api? server, Duration checkEvery = const Duration(seconds: 3)}) async {
     final type = data['type'];
     if (type != 'call' && type != 'call_end') return;
     final session = await SessionStore.load();
     if (session == null) return;
-    final api = Api()..token = session['token'];
+    final api = (server ?? Api())..token = session['token'];
     final r = ringer ?? Ringer.instance;
 
     final ({RingCall call, bool ended})? now;
@@ -34,6 +56,7 @@ class CallPush {
     }
     if (now == null) return; // answered or declined meanwhile
     if (now.ended) {
+      _watch?.cancel();
       // Also when we never rang: the phone was off or without internet.
       await r.stop(now.call.id);
       await r.missed(now.call);
@@ -44,6 +67,7 @@ class CallPush {
         if (e.$1 == RingAction.decline) _decline(e.$2.id);
       });
       await r.ring(now.call);
+      _watchRinging(api, r, now.call.id, checkEvery);
     }
   }
 

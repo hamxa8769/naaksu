@@ -163,7 +163,7 @@ class CallManager {
     try {
       await _initRenderers();
       await _setUp(video);
-      if (call.value?.id != id || !busy) return; // hung up meanwhile
+      if (call.value?.id != id || !busy) return await _release(); // hung up meanwhile
       ringer.overLockScreen(true);
       unawaited(_ringCall(call.value!).then(ringer.ongoing));
       final offer = await _pc!.createOffer({'offerToReceiveAudio': true, 'offerToReceiveVideo': video});
@@ -198,7 +198,7 @@ class CallManager {
     try {
       await _initRenderers();
       await _setUp(c.video);
-      if (call.value?.id != c.id || !busy) return; // the caller hung up meanwhile
+      if (call.value?.id != c.id || !busy) return await _release(); // the caller hung up meanwhile
       // Only now: Android lets a background call use the microphone only if
       // the permission was already given when this starts.
       unawaited(_ringCall(c).then(ringer.ongoing));
@@ -313,6 +313,7 @@ class CallManager {
     if (c == null) return;
     sync.sendCallSignal(c.peerId, {'t': type, 'call': c.id, ...extra}, push: switch (type) {
       'end' when c.outgoing && c.connectedAt == null => 'end', // stop their phone ringing
+      'end' when !c.outgoing => 'done',
       'answer' || 'decline' => 'done',
       _ => 'none',
     });
@@ -358,7 +359,6 @@ class CallManager {
         return;
       }
       if (busy) {
-
         sync.sendCallSignal(s.from, {'t': 'busy', 'call': callId});
         await _log(callId, s.from, d['video'] == true, outgoing: false, result: 'missed');
         return;
@@ -403,14 +403,8 @@ class CallManager {
     }
   }
 
-  Future<void> _finish(String result, {String? note}) async {
-    final c = call.value;
-    _ringTimer?.cancel();
-    _pendingOffer = null;
-    _answering = null;
-    _pendingIce.clear();
-    ringer.overLockScreen(false);
-    if (c != null) unawaited(ringer.stop(c.id));
+  /// Lets go of microphone, camera and connection.
+  Future<void> _release() async {
     try {
       for (final t in _local?.getTracks() ?? <MediaStreamTrack>[]) {
         await t.stop();
@@ -424,6 +418,17 @@ class CallManager {
       localRenderer.srcObject = null;
       remoteRenderer.srcObject = null;
     }
+  }
+
+  Future<void> _finish(String result, {String? note}) async {
+    final c = call.value;
+    _ringTimer?.cancel();
+    _pendingOffer = null;
+    _answering = null;
+    _pendingIce.clear();
+    ringer.overLockScreen(false);
+    if (c != null) unawaited(ringer.stop(c.id));
+    await _release();
     if (c == null) return;
     call.value = c.copy(phase: CallPhase.ended, note: note);
     final seconds = c.connectedAt == null ? 0 : DateTime.now().difference(c.connectedAt!).inSeconds;

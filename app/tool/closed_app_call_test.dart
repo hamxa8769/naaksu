@@ -116,6 +116,7 @@ void main() {
     await call('c1');
     await push('call');
     await until('ringing', () => notified('Alice'));
+    await Future<void>.delayed(const Duration(milliseconds: 1500)); // slides in
     await shot('1-ringing');
     await shell('cmd statusbar expand-notifications');
     await until('reject button', () => tap(RegExp(r'^(decline|reject)$', caseSensitive: false)));
@@ -155,8 +156,8 @@ void main() {
     await Future<void>.delayed(const Duration(seconds: 1));
     await shot('3-locked');
     await alice.sendCallSignal(bob, {'t': 'end', 'call': 'c3'}, push: 'end');
-    await push('call_end');
-    await until('missed call shown', () => notified('Missed call'));
+    // Without the "call over" push: it may be lost, the phone must notice anyway.
+    await until('missed call shown', () => notified('android.text=String (Missed call)'));
     await until('call screen gone',
         () async => !RegExp(r'ResumedActivity.*CallkitIncomingActivity').hasMatch(await shell('dumpsys activity activities')));
     await shot('4-missed');

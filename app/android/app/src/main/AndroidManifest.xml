@@ -34,7 +34,7 @@
 
     <application
         android:label="Naaksu"
-        android:name="${applicationName}"
+        android:name=".NaaksuApplication"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:fullBackupContent="false"

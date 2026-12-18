@@ -52,6 +52,7 @@
 - **Encrypted backup.** Chats, groups and contacts, encrypted on the phone with a password the server never sees; restored when signing in on a new phone.
 - **Block, report and delete account** from inside the app.
 - **Push notifications** that only say a message arrived, never what it says.
+- **Ringing with the app closed** (Android): full screen on a locked phone. Google only learns that there is a call; the phone asks the Naaksu server who it is.
 - **Light and dark themes.**
 
 ## Architecture
@@ -69,7 +70,7 @@
                                                       SQLite (dev)  or  Supabase Postgres + Storage
 ```
 
-What the server can see: who is registered, public keys, who sends to whom and when, file sizes, and public profile photos.
+What the server can see: who is registered, public keys, who sends to whom and when, who calls whom and when, file sizes, and public profile photos.
 What it cannot see: message text, voice notes, photos, group names or members, status content, call content.
 
 ## Repository layout
@@ -175,7 +176,7 @@ Store release (Google Play and App Store): [`docs/STORE_RELEASE.md`](docs/STORE_
 - Trust on first use for identity keys; users can compare safety numbers.
 - The on-device database is not encrypted at rest.
 - One-to-one calls only; no group calls yet.
-- A closed app shows a notification for new messages but does not ring for calls yet.
+- On iPhone a closed app shows a notification for a call instead of ringing; that needs Apple's PushKit and a paid developer account to build.
 - Real-time connections live in one server process; run a single instance.
 - Phone sign-in needs an SMS provider, which is not connected yet; without one the app offers email only.
 - The encryption code has not had an independent security audit.

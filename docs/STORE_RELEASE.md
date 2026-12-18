@@ -16,6 +16,7 @@ Listing ke texts: [`docs/store/listing.md`](store/listing.md) · Icon aur featur
 | Block aur Report | User content wali apps ke liye shart | ✅ contact screen par |
 | Reviewer login | Reviewer ke paas OTP nahi aata | ✅ `REVIEW_LOGIN` (neeche dekhein) |
 | Push notifications | | ✅ Android (Firebase); iOS ke liye Mac par setup |
+| App band ho to call ki ghanti | | ✅ Android; iPhone par abhi sirf notification |
 
 ---
 
@@ -99,9 +100,15 @@ iOS ke liye `flutter build ipa --release` wahi `--dart-define` ke saath (Mac par
 - Users can request deletion: **Yes**
 - Smart mode sends request text to Google Gemini as a **service provider** acting for Naaksu. Play's definition of "shared" excludes service providers, so "Shared: No" is correct, but the privacy policy names it.
 
-**Permissions declarations:** none of Play's sensitive permission forms apply (no SMS, call log, location, or "all files").
+**Permissions declarations:** Play Console → App content. No SMS, call log, location or "all files" access. Two forms do apply, both because the app rings for calls:
 
-**Foreground service:** not used in this version.
+**Full-screen intent** (`USE_FULL_SCREEN_INTENT`): choose *Making and receiving calls*.
+> Naaksu is a messaging and calling app. The full-screen intent shows an incoming voice or video call on a locked phone, with answer and decline buttons. It is used for nothing else.
+
+**Foreground service types** (phone call, microphone, camera). Play asks for a short screen recording of a call for these: record an incoming call being answered, then another app being opened while the call continues.
+> Phone call: keeps a voice or video call the user started or answered connected while another app is open or the screen is off. A notification with a hang-up button is shown the whole time.
+> Microphone: the other person keeps hearing the user during that call. It stops when the call ends.
+> Camera: the same for video calls.
 
 ### 2.5 Testing → Production
 1. **Internal testing** track: `.aab` upload karein, apne phones par test.
@@ -152,6 +159,7 @@ iOS ke liye `flutter build ipa --release` wahi `--dart-define` ke saath (Mac par
 - [ ] Push: `FCM_CREDENTIALS_FILE` server par
 - [ ] Privacy, Terms, Delete account, Support pages khul rahe hain
 - [ ] Release build `SERVER=https://...` ke saath bani (localhost nahi)
+- [ ] Asli phone par: app band kar ke, aur phone lock kar ke, call aane par ghanti baje; uthana, reject, missed call
 - [ ] Asli phone par: signup, message, voice note, photo, call, notification, block, report, account delete
 - [ ] Gemini ki **nayi** key server par (purani chat mein aa chuki thi)
 - [ ] Review ke baad `REVIEW_LOGIN` hata dein
@@ -162,7 +170,7 @@ iOS ke liye `flutter build ipa --release` wahi `--dart-define` ke saath (Mac par
 
 | Platform | Setting | Kahan |
 |---|---|---|
-| Android | Permissions: internet, mic, camera, notifications, bluetooth | `app/android/app/src/main/AndroidManifest.xml` |
+| Android | Permissions: internet, mic, camera, notifications, bluetooth, calls (full screen, foreground service) | `app/android/app/src/main/AndroidManifest.xml` |
 | Android | Cloud backup band (keys phone se bahar na jayen) | `res/xml/data_extraction_rules.xml` |
 | Android | Notification icon / colour | `res/drawable/ic_stat_naaksu.xml`, `res/values/colors.xml` |
 | Android | Release signing | `app/android/app/build.gradle.kts` + `key.properties` |

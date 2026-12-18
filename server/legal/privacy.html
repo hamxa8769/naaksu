@@ -32,10 +32,11 @@
 <tr><td>Encrypted messages waiting for an offline device</td><td>Delivery. We cannot read them.</td><td>Deleted as soon as they are delivered, or after 30 days</td></tr>
 <tr><td>Encrypted attachments (voice notes, photos)</td><td>Delivery. We cannot open them.</td><td>30 days</td></tr>
 <tr><td>Delivery metadata: who sent to whom, when, message size; last seen time</td><td>Routing messages, delivery and read ticks, "last seen"</td><td>Kept only while needed for delivery; last seen until you delete your account</td></tr>
+<tr><td>Calls: who is calling whom, when, and whether it is a voice or video call</td><td>Ringing the other phone, also when the app is closed. Never the sound or picture of a call.</td><td>In memory only, up to 1 day for a missed call; not written to our database</td></tr>
 <tr><td>Sign-in codes and session tokens</td><td>Security. Stored only as one-way hashes.</td><td>Codes: minutes. Sessions: until you log out, delete your account, or 180 days unused</td></tr>
 <tr><td>IP address and basic request logs</td><td>Security, abuse prevention (for example limiting sign-in code requests)</td><td>Short-lived; not used for advertising</td></tr>
 <tr><td>AI agent usage count</td><td>Fair-use limits for Smart mode</td><td>2 days</td></tr>
-<tr><td>Push notification token of your device</td><td>To show "Naya message" when the app is closed. The notification never contains message text.</td><td>Until you log out or delete your account, or 60 days unused</td></tr>
+<tr><td>Push notification token of your device</td><td>To show "Naya message" or ring for a call when the app is closed. The notification never contains message text or the name of the caller.</td><td>Until you log out or delete your account, or 60 days unused</td></tr>
 <tr><td>Encrypted chat backup (optional, off by default)</td><td>To bring your chats to a new phone. Encrypted on your phone with your password; we cannot open it or recover the password.</td><td>Until you replace it, delete it or delete your account</td></tr>
 <tr><td>Your block list</td><td>So blocked people cannot reach you</td><td>Until you unblock or delete your account</td></tr>
 <tr><td>Abuse reports you file</td><td>Safety review. Includes the reason, your note, and up to 5 recent messages only if you choose to share them.</td><td>Up to 1 year</td></tr>
@@ -55,7 +56,7 @@
 <li><strong>Supabase</strong>: database and file storage (region: EU, Ireland)</li>
 <li><strong>Oracle Cloud</strong>: server hosting</li>
 <li><strong>Brevo</strong>: sending sign-in code emails</li>
-<li><strong>Google Firebase Cloud Messaging</strong> (and Apple Push Notification service on iPhone): delivering "Naya message" notifications. They receive your device token, never message content.</li>
+<li><strong>Google Firebase Cloud Messaging</strong> (and Apple Push Notification service on iPhone): delivering "Naya message" notifications and the signal that a call is waiting. They receive your device token, never message content or who is calling.</li>
 <li><strong>Google (Gemini API)</strong>: Smart mode, only when you turn it on</li>
 <li>A TURN relay may carry encrypted call traffic when a direct connection is not possible. It cannot decrypt calls.</li>
 </ul>
