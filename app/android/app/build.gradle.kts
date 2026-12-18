@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -14,7 +16,7 @@ if (file("google-services.json").exists()) {
 // Release signing (Play Store upload key). android/key.properties points at
 // the keystore and holds its passwords; both stay out of git. Without it,
 // release builds are signed with the debug key (fine for testing only).
-val keystoreProps = java.util.Properties().apply {
+val keystoreProps = Properties().apply {
     val f = rootProject.file("key.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }

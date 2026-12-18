@@ -141,7 +141,7 @@ func main() {
 		log.Println("DEV MODE: OTP codes are returned in responses. Never run like this in production.")
 	}
 
-	srv := &http.Server{Addr: *addr, Handler: s.routes(), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Addr: *addr, Handler: s.routes(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	go func() {
 		log.Printf("listening on %s", *addr)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -167,6 +167,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /terms", servePage("terms.html"))
 	mux.HandleFunc("GET /delete-account", servePage("delete-account.html"))
 	mux.HandleFunc("GET /support", servePage("support.html"))
+	mux.HandleFunc("GET /v1/auth/methods", s.signInMethods)
 	mux.HandleFunc("POST /v1/auth/request-otp", s.requestOTP)
 	mux.HandleFunc("POST /v1/auth/verify", s.verifyOTP)
 	mux.HandleFunc("GET /v1/me", s.authed(s.me))

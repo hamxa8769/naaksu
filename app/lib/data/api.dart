@@ -72,6 +72,16 @@ class Api implements KeyServer, BlobServer {
     return body;
   }
 
+  /// Which sign-in ways this server can send codes to. Both, if it cannot say.
+  Future<({bool phone, bool email})> signInMethods() async {
+    try {
+      final j = await _send(_http.get(Config.api('/v1/auth/methods')));
+      return (phone: j['phone'] != false, email: j['email'] != false);
+    } catch (_) {
+      return (phone: true, email: true);
+    }
+  }
+
   /// [handle] is a phone number (+92...) or an email address.
   Future<OtpRequest> requestOtp(String handle) async {
     final j = await _send(_http.post(Config.api('/v1/auth/request-otp'), headers: _headers, body: jsonEncode(Handle(handle).json)));

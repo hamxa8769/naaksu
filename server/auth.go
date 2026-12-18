@@ -74,6 +74,15 @@ func (m *Mailer) Send(to, subject, text string) error {
 
 // ---- handlers ----
 
+// phoneSignIn: codes to phone numbers need an SMS provider, which is not
+// connected yet; in dev mode the code comes back in the response instead.
+func (s *Server) phoneSignIn() bool { return s.dev }
+
+// signInMethods lets the app offer only what this server can deliver.
+func (s *Server) signInMethods(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]bool{"phone": s.phoneSignIn(), "email": s.dev || s.mail.configured()})
+}
+
 func (s *Server) requestOTP(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Phone string `json:"phone"`
@@ -95,6 +104,10 @@ func (s *Server) requestOTP(w http.ResponseWriter, r *http.Request) {
 	if s.review.is(id.Value) {
 		// Store reviewer account: fixed code, nothing is sent.
 		writeJSON(w, http.StatusOK, map[string]any{"expiresIn": 300, "resendIn": int(otpResendWait.Seconds())})
+		return
+	}
+	if !id.Email && !s.phoneSignIn() {
+		writeErr(w, http.StatusServiceUnavailable, "Phone se sign-in abhi dastyab nahi. Email istemal karein.")
 		return
 	}
 	if id.Email && !s.dev && !s.mail.configured() {
@@ -123,8 +136,6 @@ func (s *Server) requestOTP(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadGateway, "email nahi ja saki, dobara koshish karein")
 			return
 		}
-	case !id.Email && !s.dev:
-		// Production: send `code` through an SMS provider here.
 	}
 	if s.dev {
 		log.Printf("OTP for %s: %s", id.Value, code)

@@ -284,3 +284,20 @@ func TestSecondLoginLogsOutTheFirst(t *testing.T) {
 		t.Fatalf("old phone still gets push: %v", toks)
 	}
 }
+
+// Without an SMS provider a phone sign-in must fail at once, not leave the
+// user waiting for a code that never comes.
+func TestPhoneSignInNeedsSMS(t *testing.T) {
+	store := testDB(t)
+	blobs, _ := NewBlobStore(t.TempDir(), nil)
+	s := &Server{store: store, hub: NewHub(store), blobs: blobs, mail: &Mailer{Host: "127.0.0.1", Port: "1", From: "a@b.co"}}
+	ts := httptest.NewServer(s.routes())
+	defer ts.Close()
+	var m map[string]bool
+	if code := doJSON(t, "GET", ts.URL+"/v1/auth/methods", "", nil, &m); code != 200 || m["phone"] || !m["email"] {
+		t.Fatalf("methods: %d %v", code, m)
+	}
+	if code := postJSON(t, ts.URL+"/v1/auth/request-otp", map[string]string{"phone": "+923001111111"}, nil); code != 503 {
+		t.Fatalf("phone code promised without SMS: %d", code)
+	}
+}

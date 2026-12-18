@@ -33,6 +33,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   final _about = TextEditingController(text: 'Naaksu par hoon');
   _Step _step = _Step.welcome;
   bool _useEmail = false;
+  bool _canChoose = true; // false when the server offers only one way
   bool _busy = false;
   String? _error;
   String? _handle; // normalised phone or email the code went to
@@ -45,6 +46,18 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   Uint8List? _photo;
   RemoteUser? _user; // returning user, while the restore step shows
   final _backupPassword = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _api.signInMethods().then((m) {
+      if (!mounted || m.phone == m.email) return;
+      setState(() {
+        _canChoose = false;
+        _useEmail = m.email;
+      });
+    });
+  }
 
   @override
   void dispose() {
@@ -318,7 +331,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           style: _sub,
         ),
         const SizedBox(height: 20),
-        SegmentedButton<bool>(
+        if (_canChoose) ...[
+          SegmentedButton<bool>(
           segments: const [
             ButtonSegment(value: false, icon: Icon(Icons.phone_rounded), label: Text('Phone')),
             ButtonSegment(value: true, icon: Icon(Icons.alternate_email_rounded), label: Text('Email')),
@@ -328,8 +342,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             _useEmail = v.first;
             _error = null;
           }),
-        ),
-        const SizedBox(height: 16),
+          ),
+          const SizedBox(height: 16),
+        ],
         if (_useEmail)
           TextField(
             key: const ValueKey('email'),
