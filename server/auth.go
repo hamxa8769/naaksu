@@ -92,6 +92,11 @@ func (s *Server) requestOTP(w http.ResponseWriter, r *http.Request) {
 		tooMany(w)
 		return
 	}
+	if s.review.is(id.Value) {
+		// Store reviewer account: fixed code, nothing is sent.
+		writeJSON(w, http.StatusOK, map[string]any{"expiresIn": 300, "resendIn": int(otpResendWait.Seconds())})
+		return
+	}
 	if id.Email && !s.dev && !s.mail.configured() {
 		writeErr(w, http.StatusServiceUnavailable, "email sign-in is not set up on this server")
 		return
@@ -148,7 +153,13 @@ func (s *Server) verifyOTP(w http.ResponseWriter, r *http.Request) {
 		tooMany(w)
 		return
 	}
-	valid, err := s.store.VerifyOTP(id.Value, strings.TrimSpace(req.Code))
+	var valid bool
+	var err error
+	if s.review.is(id.Value) {
+		valid = s.review.accepts(id.Value, strings.TrimSpace(req.Code))
+	} else {
+		valid, err = s.store.VerifyOTP(id.Value, strings.TrimSpace(req.Code))
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return

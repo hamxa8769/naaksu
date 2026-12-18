@@ -1,0 +1,8 @@
+# Copy to key.properties (same folder) and fill in. Never commit key.properties
+# or the .jks file: whoever has them can publish updates as you.
+# Create the keystore once (see docs/STORE_RELEASE.md):
+#   keytool -genkey -v -keystore naaksu-upload.jks -keyalg RSA -keysize 4096 -validity 10000 -alias upload
+storeFile=D:/Programmig/naaksu-secrets/naaksu-upload.jks
+storePassword=
+keyAlias=upload
+keyPassword=

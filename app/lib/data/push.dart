@@ -6,7 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import 'api.dart';
 
-/// Push notifications (Android, Firebase Cloud Messaging).
+/// Push notifications (Firebase Cloud Messaging; APNs on iPhone).
 ///
 /// The server sends only a wake-up that says "Naya message"; the message
 /// itself still comes over the encrypted connection when the app opens.
@@ -16,7 +16,10 @@ class Push {
   static StreamSubscription<String>? _refresh;
   static String? _token;
 
-  static bool get _supported => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  static bool get _supported =>
+      !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
+
+  static String get _platform => defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android';
 
   /// Asks for permission (Android 13+), gets the device token and tells the
   /// server. Safe to call on every app start.
@@ -36,13 +39,13 @@ class Push {
       final token = await fm.getToken();
       if (token != null) {
         _token = token;
-        await api.registerPush(token);
+        await api.registerPush(token, platform: _platform);
       }
       await _refresh?.cancel();
       // ignore: deprecated_member_use
       _refresh = fm.onTokenRefresh.listen((t) {
         _token = t;
-        api.registerPush(t).catchError((_) {});
+        api.registerPush(t, platform: _platform).catchError((_) {});
       });
     } catch (e) {
       debugPrint('push off: $e'); // e.g. no google-services.json in this build

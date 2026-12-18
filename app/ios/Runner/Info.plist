@@ -15,7 +15,20 @@
 		<key>CFBundleInfoDictionaryVersion</key>
 		<string>6.0</string>
 		<key>CFBundleName</key>
-		<string>naaksu</string>
+		<string>Naaksu</string>
+		<key>NSMicrophoneUsageDescription</key>
+		<string>Naaksu uses the microphone for voice notes, voice and video calls, and when you talk to the assistant.</string>
+		<key>NSCameraUsageDescription</key>
+		<string>Naaksu uses the camera for video calls and to take photos you choose to send.</string>
+		<key>NSPhotoLibraryUsageDescription</key>
+		<string>Naaksu opens your photos only when you pick one to send or to use as your profile photo.</string>
+		<key>NSSpeechRecognitionUsageDescription</key>
+		<string>Naaksu turns your speech into text when you speak to the assistant.</string>
+		<key>UIBackgroundModes</key>
+		<array>
+			<string>audio</string>
+			<string>remote-notification</string>
+		</array>
 		<key>CFBundlePackageType</key>
 		<string>APPL</string>
 		<key>CFBundleShortVersionString</key>

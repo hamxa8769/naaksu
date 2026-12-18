@@ -35,6 +35,9 @@
 <tr><td>Sign-in codes and session tokens</td><td>Security. Stored only as one-way hashes.</td><td>Codes: minutes. Sessions: until you log out, delete your account, or 180 days unused</td></tr>
 <tr><td>IP address and basic request logs</td><td>Security, abuse prevention (for example limiting sign-in code requests)</td><td>Short-lived; not used for advertising</td></tr>
 <tr><td>AI agent usage count</td><td>Fair-use limits for Smart mode</td><td>2 days</td></tr>
+<tr><td>Push notification token of your device</td><td>To show "Naya message" when the app is closed. The notification never contains message text.</td><td>Until you log out or delete your account, or 60 days unused</td></tr>
+<tr><td>Your block list</td><td>So blocked people cannot reach you</td><td>Until you unblock or delete your account</td></tr>
+<tr><td>Abuse reports you file</td><td>Safety review. Includes the reason, your note, and up to 5 recent messages only if you choose to share them.</td><td>Up to 1 year</td></tr>
 </table>
 <p>We do not upload your address book. We do not sell your information and we do not show ads.</p>
 
@@ -51,12 +54,13 @@
 <li><strong>Supabase</strong>: database and file storage (region: EU, Ireland)</li>
 <li><strong>Oracle Cloud</strong>: server hosting</li>
 <li><strong>Brevo</strong>: sending sign-in code emails</li>
+<li><strong>Google Firebase Cloud Messaging</strong> (and Apple Push Notification service on iPhone): delivering "Naya message" notifications. They receive your device token, never message content.</li>
 <li><strong>Google (Gemini API)</strong>: Smart mode, only when you turn it on</li>
 <li>A TURN relay may carry encrypted call traffic when a direct connection is not possible. It cannot decrypt calls.</li>
 </ul>
 
 <h2>6. Deleting your account</h2>
-<p>In the app: <em>Settings → Account delete karein</em>. This deletes your account, profile, photo, keys, sessions, blocks and any messages waiting for you from our servers, and erases chats on that device. Messages you already sent remain on the recipients' devices.</p>
+<p>In the app: <em>Settings → Account delete karein</em>. Without the app: see <a href="/delete-account">/delete-account</a>. This deletes your account, profile, photo, keys, sessions, blocks and any messages waiting for you from our servers, and erases chats on that device. Messages you already sent remain on the recipients' devices.</p>
 
 <h2>7. Blocking</h2>
 <p>When you block someone, their messages are not delivered to you and they cannot see your online status. The block list is kept on our server so it works on every device you use.</p>

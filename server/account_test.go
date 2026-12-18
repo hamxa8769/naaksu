@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -163,7 +164,7 @@ func TestLookupLimit(t *testing.T) {
 
 func TestLegalPages(t *testing.T) {
 	ts := newTestServer(t)
-	for path, want := range map[string]string{"/privacy": "Privacy Policy", "/terms": "Terms of Service"} {
+	for path, want := range map[string]string{"/privacy": "Privacy Policy", "/terms": "Terms of Service", "/delete-account": "Delete your Naaksu account", "/support": "Naaksu Support"} {
 		resp, err := http.Get(ts.URL + path)
 		if err != nil {
 			t.Fatal(err)
@@ -214,5 +215,35 @@ func TestReportStore(t *testing.T) {
 	got, err := db.ReportsAbout("x1")
 	if err != nil || len(got) != 1 || got[0].Reason != "scam" || len(got[0].Messages) != 1 || got[0].Messages[0].Text != "send money" {
 		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+func TestReviewLogin(t *testing.T) {
+	if parseReviewLogin("") != nil || parseReviewLogin("+920000000001:12345") != nil || parseReviewLogin("bad:123456") != nil {
+		t.Fatal("invalid REVIEW_LOGIN accepted")
+	}
+	if r := parseReviewLogin("Review@Naaksu.app:246810"); r == nil || r.handle != "review@naaksu.app" {
+		t.Fatalf("email review login: %+v", r)
+	}
+	store := testDB(t)
+	blobs, _ := NewBlobStore(t.TempDir(), nil)
+	s := &Server{store: store, hub: NewHub(store), blobs: blobs, dev: false, review: parseReviewLogin("+920000000001:246810")}
+	ts := httptest.NewServer(s.routes())
+	defer ts.Close()
+
+	var otp map[string]any
+	if code := postJSON(t, ts.URL+"/v1/auth/request-otp", map[string]string{"phone": "+920000000001"}, &otp); code != 200 || otp["devCode"] != nil {
+		t.Fatalf("request: %d %v", code, otp)
+	}
+	if code := postJSON(t, ts.URL+"/v1/auth/verify", map[string]string{"phone": "+920000000001", "code": "000000"}, nil); code != 401 {
+		t.Fatalf("wrong code accepted: %d", code)
+	}
+	var sess session
+	if code := postJSON(t, ts.URL+"/v1/auth/verify", map[string]string{"phone": "+920000000001", "code": "246810", "name": "Reviewer"}, &sess); code != 200 || sess.Token == "" {
+		t.Fatalf("review verify: %d", code)
+	}
+	// Other numbers still need a real code (none was sent, dev is off).
+	if code := postJSON(t, ts.URL+"/v1/auth/verify", map[string]string{"phone": "+923001111111", "code": "246810"}, nil); code != 401 {
+		t.Fatalf("fixed code worked for another number: %d", code)
 	}
 }

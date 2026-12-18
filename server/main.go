@@ -25,8 +25,9 @@ type Server struct {
 	agent      AgentModel
 	agentName  string // shown to users before they opt in, e.g. "Google Gemini"
 	limits     *abuseLimits
-	adminEmail string // where abuse reports are mailed (optional)
-	dev        bool   // dev mode: OTP code is returned in the API response instead of sent by SMS
+	adminEmail string       // where abuse reports are mailed (optional)
+	review     *reviewLogin // store reviewers' fixed-code account (REVIEW_LOGIN), or nil
+	dev        bool         // dev mode: OTP code is returned in the API response instead of sent by SMS
 }
 
 func main() {
@@ -115,6 +116,9 @@ func main() {
 			log.Fatalf("unknown -agent-provider %q (auto, claude, gemini)", p)
 		}
 	}
+	if s.review = parseReviewLogin(os.Getenv("REVIEW_LOGIN")); s.review != nil {
+		log.Printf("review login: ON for %s (turn off after the store review)", s.review.handle)
+	}
 	// FCM_CREDENTIALS_FILE: Firebase service-account JSON (push notifications).
 	if path := os.Getenv("FCM_CREDENTIALS_FILE"); path != "" {
 		if p, err := newFCMPusherFromFile(path); err != nil {
@@ -154,6 +158,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 	mux.HandleFunc("GET /privacy", servePage("privacy.html"))
 	mux.HandleFunc("GET /terms", servePage("terms.html"))
+	mux.HandleFunc("GET /delete-account", servePage("delete-account.html"))
+	mux.HandleFunc("GET /support", servePage("support.html"))
 	mux.HandleFunc("POST /v1/auth/request-otp", s.requestOTP)
 	mux.HandleFunc("POST /v1/auth/verify", s.verifyOTP)
 	mux.HandleFunc("GET /v1/me", s.authed(s.me))

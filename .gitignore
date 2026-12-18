@@ -36,3 +36,8 @@ deploy/naaksu-server
 # Firebase config for each deployment (download from the Firebase console)
 app/android/app/google-services.json
 app/ios/Runner/GoogleService-Info.plist
+
+# Android release signing (keep the keystore outside the repo)
+app/android/key.properties
+*.jks
+*.keystore
