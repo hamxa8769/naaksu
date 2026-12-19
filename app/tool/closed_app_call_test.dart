@@ -76,7 +76,13 @@ Future<void> push(String type) => shell(
     '--es type $type --es from 123456789012 --es google.message_id m${DateTime.now().microsecondsSinceEpoch} '
     '--es google.delivered_priority high --es google.original_priority high');
 
-Future<bool> notified(String text) async => (await shell('dumpsys notification --noredact')).contains(text);
+Future<String> _notifications() => shell('dumpsys notification --noredact');
+Future<bool> ringing() async {
+  final n = await _notifications();
+  return n.contains('category=call ') && n.contains('Alice');
+}
+
+Future<int> missedCalls() async => 'android.subText=String (Missed call)'.allMatches(await _notifications()).length;
 Future<bool> callService() async =>
     RegExp(r'isForeground=true').hasMatch(await shell('dumpsys activity services $app/com.hiennv.flutter_callkit_incoming.CallkitNotificationService'));
 
@@ -112,11 +118,28 @@ void main() {
   Future<void> call(String id) => alice.sendCallSignal(bob, {'t': 'offer', 'call': id, 'sdp': sdp, 'video': false}, push: 'voice');
   bool got(String type, String id) => signals.any((s) => s.data['t'] == type && s.data['call'] == id);
 
+  test('phone was off: the call shows as missed', () async {
+    await closeApp();
+    await call('c0');
+    await alice.sendCallSignal(bob, {'t': 'end', 'call': 'c0'}, push: 'end');
+    await Future<void>.delayed(const Duration(seconds: 1));
+    // Android 14 itself drops an app's first notification if it comes while
+    // the system is still settling after the install ("Cannot fix
+    // notification"), so this one, and only this one, may be sent again.
+    for (var i = 0; i < 3 && await missedCalls() == 0; i++) {
+      await push('call');
+      for (var j = 0; j < 20 && await missedCalls() == 0; j++) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+    }
+    expect(await missedCalls(), 1);
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
   test('closed app: rings with the name, reject reaches the caller', () async {
     await closeApp();
     await call('c1');
     await push('call');
-    await until('ringing', () => notified('Alice'));
+    await until('ringing', ringing);
     await Future<void>.delayed(const Duration(milliseconds: 1500)); // slides in
     await shot('1-ringing');
     await shell('cmd statusbar expand-notifications');
@@ -130,7 +153,7 @@ void main() {
     await closeApp();
     await call('c2');
     await push('call');
-    await until('ringing', () => notified('Alice'));
+    await until('ringing', ringing);
     await shell('cmd statusbar expand-notifications');
     await until('answer button', () => tap(RegExp(r'^(answer|uthayein)$', caseSensitive: false)));
     await until('encrypted answer', () async => got('answer', 'c2'), seconds: 45);
@@ -147,6 +170,7 @@ void main() {
     await closeApp();
     await shell('input keyevent SLEEP');
     await until('asleep', () async => !(await shell('dumpsys power')).contains('mWakefulness=Awake'));
+    final before = await missedCalls();
     await call('c3');
     await push('call');
     await until('full-screen call', () async {
@@ -158,7 +182,7 @@ void main() {
     await shot('3-locked');
     await alice.sendCallSignal(bob, {'t': 'end', 'call': 'c3'}, push: 'end');
     // Without the "call over" push: it may be lost, the phone must notice anyway.
-    await until('missed call shown', () => notified('android.subText=String (Missed call)'));
+    await until('missed call shown', () async => await missedCalls() > before);
     await until('call screen gone',
         () async => !RegExp(r'ResumedActivity.*CallkitIncomingActivity').hasMatch(await shell('dumpsys activity activities')));
     await shot('4-missed');
