@@ -44,7 +44,7 @@ Future<void> shot(String name) async {
 }
 
 /// Taps the first thing on screen whose text matches.
-Future<bool> tap(RegExp label) async {
+Future<bool> tap(RegExp label, {String? shotName}) async {
   await shell('uiautomator dump /sdcard/w.xml');
   final xml = await shell('cat /sdcard/w.xml');
   for (final node in RegExp(r'<node [^>]*>').allMatches(xml)) {
@@ -54,6 +54,7 @@ Future<bool> tap(RegExp label) async {
     final b = RegExp(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"').firstMatch(n);
     if (b == null || !(label.hasMatch(text) || label.hasMatch(desc))) continue;
     int at(int i) => int.parse(b[i]!);
+    if (shotName != null) await shot(shotName);
     await shell('input tap ${(at(1) + at(3)) ~/ 2} ${(at(2) + at(4)) ~/ 2}');
     return true;
   }
@@ -119,7 +120,7 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 1500)); // slides in
     await shot('1-ringing');
     await shell('cmd statusbar expand-notifications');
-    await until('reject button', () => tap(RegExp(r'^(decline|reject)$', caseSensitive: false)));
+    await until('reject button', () => tap(RegExp(r'^(decline|reject)$', caseSensitive: false), shotName: '1-notification'));
     await until('caller told', () async => got('decline', 'c1'));
     await shell('cmd statusbar collapse');
     expect(await shell('dumpsys activity activities'), isNot(contains('topResumedActivity=ActivityRecord{$app')));
@@ -157,7 +158,7 @@ void main() {
     await shot('3-locked');
     await alice.sendCallSignal(bob, {'t': 'end', 'call': 'c3'}, push: 'end');
     // Without the "call over" push: it may be lost, the phone must notice anyway.
-    await until('missed call shown', () => notified('android.text=String (Missed call)'));
+    await until('missed call shown', () => notified('android.subText=String (Missed call)'));
     await until('call screen gone',
         () async => !RegExp(r'ResumedActivity.*CallkitIncomingActivity').hasMatch(await shell('dumpsys activity activities')));
     await shot('4-missed');

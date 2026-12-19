@@ -37,6 +37,8 @@ finish() {
 trap finish EXIT
 adb root && adb wait-for-device
 adb logcat -c
+# A slow emulator's own "isn't responding" dialogs would cover the screen.
+adb shell settings put global hide_error_dialogs 1
 adb install -g "$APK"
 adb shell am start -n com.naaksu.naaksu/.MainActivity
 flutter test tool/closed_app_call_test.dart --dart-define SERVER=http://127.0.0.1:18080
