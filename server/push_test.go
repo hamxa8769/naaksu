@@ -130,7 +130,7 @@ func TestFCMRequestShape(t *testing.T) {
 	}
 	msg := got["message"].(map[string]any)
 	raw, _ := json.Marshal(msg)
-	if msg["token"] != "device-1" || !strings.Contains(string(raw), `"Naya message"`) || !strings.Contains(string(raw), `"priority":"high"`) {
+	if msg["token"] != "device-1" || !strings.Contains(string(raw), `Naya message"`) || !strings.Contains(string(raw), `"priority":"high"`) {
 		t.Fatalf("message: %s", raw)
 	}
 

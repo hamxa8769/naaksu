@@ -53,7 +53,9 @@ func (m *Mailer) configured() bool { return m != nil && m.Host != "" && m.From !
 
 func (m *Mailer) SendCode(to, code string) error {
 	return m.Send(to, "Naaksu code: "+code,
-		"Aap ka Naaksu code: "+code+"\r\n\r\n"+
+		"Your Naaksu code: "+code+"\r\n\r\n"+
+			"It works for 5 minutes. Never share it, Naaksu will never ask for it.\r\n\r\n"+
+			"Aap ka Naaksu code: "+code+"\r\n\r\n"+
 			"Ye code 5 minute tak chalega. Kisi ko na batayein, Naaksu bhi kabhi nahi poochega.\r\n"+
 			"Agar aap ne nahi manga to is email ko nazar-andaaz kar dein.\r\n")
 }

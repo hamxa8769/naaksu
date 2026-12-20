@@ -51,6 +51,7 @@
   - *Smart mode (opt-in):* uses an online model (Google Gemini or Anthropic Claude) through the server. The user is told which AI is used before turning it on.
 - **Encrypted backup.** Chats, groups and contacts, encrypted on the phone with a password the server never sees; restored when signing in on a new phone.
 - **Block, report and delete account** from inside the app.
+- **Roman Urdu and English.** Chosen on the first screen or in Settings, and switched on the spot.
 - **Push notifications** that only say a message arrived, never what it says.
 - **Ringing with the app closed** (Android): full screen on a locked phone. Google only learns that there is a call; the phone asks the Naaksu server who it is.
 - **Light and dark themes.**

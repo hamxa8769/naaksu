@@ -6,6 +6,7 @@ import '../calls/call_manager.dart';
 import '../data/db.dart';
 import '../data/db_social.dart';
 import '../data/sync.dart';
+import '../l10n.dart';
 
 /// An action the agent wants to take; the user must approve it.
 class AgentAction {
@@ -155,7 +156,7 @@ class AgentTools {
   Future<Object> _send(String chatId, String text, Approve approve) async {
     await _mustExist(chatId);
     final name = await nameOf(chatId);
-    if (!await approve(AgentAction('send_message', '$name ko message', text))) return _declined;
+    if (!await approve(AgentAction('send_message', tr('$name ko message', 'Message to $name'), text))) return _declined;
     await sync.sendText(chatId, text);
     return {'result': 'Sent to $name.'};
   }
@@ -164,7 +165,7 @@ class AgentTools {
     if (SocialDb.isGroupId(chatId)) throw ArgumentError('Group calls are not supported yet; call one person.');
     await _mustExist(chatId);
     final name = await nameOf(chatId);
-    if (!await approve(AgentAction('start_call', '$name ko ${video ? 'video' : 'voice'} call', ''))) return _declined;
+    if (!await approve(AgentAction('start_call', video ? tr('$name ko video call', 'Video call to $name') : tr('$name ko voice call', 'Voice call to $name'), ''))) return _declined;
     await calls.start(chatId, video: video);
     return {'result': 'Calling $name.'};
   }
@@ -175,13 +176,13 @@ class AgentTools {
       if (await db.contact(m) == null) throw ArgumentError('Unknown member id $m. Use find_contact first.');
     }
     final names = [for (final m in members) await nameOf(m)];
-    if (!await approve(AgentAction('create_group', 'Naya group "$name"', names.join(', ')))) return _declined;
+    if (!await approve(AgentAction('create_group', tr('Naya group "$name"', 'New group "$name"'), names.join(', ')))) return _declined;
     final id = await sync.createGroup(name, members);
     return {'result': 'Group created.', 'chat_id': id};
   }
 
   Future<Object> _status(String text, Approve approve) async {
-    if (!await approve(AgentAction('post_status', 'Status lagana', text))) return _declined;
+    if (!await approve(AgentAction('post_status', tr('Status lagana', 'Post a status'), text))) return _declined;
     await sync.postStatus(text: text);
     return {'result': 'Status posted for 24 hours.'};
   }

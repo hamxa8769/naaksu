@@ -6,13 +6,14 @@ import '../data/session.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'chat.dart';
+import '../l10n.dart';
 
 /// Pick contacts (by tapping) — used for new groups and adding members.
 class ContactPicker extends StatefulWidget {
   final String title;
   final Set<String> exclude;
-  final String action;
-  const ContactPicker({super.key, required this.title, this.exclude = const {}, this.action = 'Aage'});
+  final String? action;
+  const ContactPicker({super.key, required this.title, this.exclude = const {}, this.action});
 
   @override
   State<ContactPicker> createState() => _ContactPickerState();
@@ -31,7 +32,7 @@ class _ContactPickerState extends State<ContactPicker> {
           : FloatingActionButton.extended(
               onPressed: () => Navigator.pop(context, _picked.toList()),
               icon: const Icon(Icons.arrow_forward_rounded),
-              label: Text('${widget.action} (${_picked.length})'),
+              label: Text('${widget.action ?? tr("Aage", "Next")} (${_picked.length})'),
             ),
       body: FutureBuilder<List<Contact>>(
         future: s.db.allContacts(),
@@ -39,10 +40,10 @@ class _ContactPickerState extends State<ContactPicker> {
           final list = (snap.data ?? const <Contact>[]).where((c) => !widget.exclude.contains(c.id) && c.id != s.myId).toList()
             ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
           if (snap.hasData && list.isEmpty) {
-            return const EmptyState(
+            return EmptyState(
               icon: Icons.person_search_rounded,
-              title: 'Koi contact nahi',
-              text: 'Pehle Chats mein + se kisi ka number daal kar baat shuru karein.',
+              title: tr('Koi contact nahi', 'No contacts'),
+              text: tr('Pehle Chats mein + se kisi ka number daal kar baat shuru karein.', 'First start a chat with someone using + in Chats.'),
             );
           }
           return ListView(children: [
@@ -65,10 +66,10 @@ class _ContactPickerState extends State<ContactPicker> {
 Future<void> startNewGroup(BuildContext context) async {
   final s = Services.of(context);
   final members = await Navigator.of(context).push<List<String>>(
-    MaterialPageRoute(builder: (_) => const ContactPicker(title: 'Naya group: members chunein')),
+    MaterialPageRoute(builder: (_) => ContactPicker(title: tr('Naya group: members chunein', 'New group: choose members'))),
   );
   if (members == null || members.isEmpty || !context.mounted) return;
-  final name = await askText(context, title: 'Group ka naam', hint: 'Masalan: Ghar wale');
+  final name = await askText(context, title: tr('Group ka naam', 'Group name'), hint: tr('Masalan: Ghar wale', 'For example: Family'));
   if (name == null || name.trim().isEmpty || !context.mounted) return;
   final id = await s.sync.createGroup(name, members);
   if (context.mounted) {
@@ -90,8 +91,8 @@ Future<String?> askText(BuildContext context, {required String title, String hin
         onSubmitted: (v) => Navigator.pop(ctx, v),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, c.text), child: const Text('Theek hai')),
+        TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Rehne dein', 'Cancel'))),
+        FilledButton(onPressed: () => Navigator.pop(ctx, c.text), child: Text(tr('Theek hai', 'OK'))),
       ],
     ),
   );
@@ -127,27 +128,27 @@ class GroupInfoScreen extends StatelessWidget {
                   Center(
                     child: TextButton.icon(
                       onPressed: () async {
-                        final name = await askText(context, title: 'Naya naam', initial: g.name);
+                        final name = await askText(context, title: tr('Naya naam', 'New name'), initial: g.name);
                         if (name != null && name.trim().isNotEmpty) await s.sync.renameGroup(groupId, name);
                       },
                       icon: const Icon(Icons.edit_rounded, size: 18),
-                      label: const Text('Naam badlein'),
+                      label: Text(tr('Naam badlein', 'Change name')),
                     ),
                   ),
                 const SizedBox(height: 8),
-                const ListTile(
+                ListTile(
                   leading: Icon(Icons.lock_rounded, color: Brand.mint),
                   title: Text('End-to-end encrypted'),
-                  subtitle: Text('Har message har member ke liye alag encrypt hota hai. Server ko group ka pata bhi nahi.'),
+                  subtitle: Text(tr('Har message har member ke liye alag encrypt hota hai. Server ko group ka pata bhi nahi.', 'Every message is encrypted separately for every member. The server does not even know about the group.')),
                 ),
                 const Divider(),
                 if (inGroup)
                   ListTile(
                     leading: const CircleAvatar(backgroundColor: Brand.crimson, child: Icon(Icons.person_add_rounded, color: Colors.white)),
-                    title: const Text('Members add karein'),
+                    title: Text(tr('Members add karein', 'Add members')),
                     onTap: () async {
                       final add = await Navigator.of(context).push<List<String>>(MaterialPageRoute(
-                        builder: (_) => ContactPicker(title: 'Members add karein', exclude: members.toSet(), action: 'Add'),
+                        builder: (_) => ContactPicker(title: tr('Members add karein', 'Add members'), exclude: members.toSet(), action: tr('Add karein', 'Add')),
                       ));
                       if (add != null && add.isNotEmpty) await s.sync.addGroupMembers(groupId, add);
                     },
@@ -157,15 +158,15 @@ class GroupInfoScreen extends StatelessWidget {
                 if (inGroup)
                   ListTile(
                     leading: const Icon(Icons.logout_rounded, color: Brand.crimson),
-                    title: const Text('Group chhorein', style: TextStyle(color: Brand.crimson)),
+                    title: Text(tr('Group chhorein', 'Leave group'), style: TextStyle(color: Brand.crimson)),
                     onTap: () async {
                       final ok = await showDialog<bool>(
                         context: context,
                         builder: (ctx) => AlertDialog(
-                          title: Text('"${g.name}" chhorna hai?'),
+                          title: Text(tr('"${g.name}" chhorna hai?', 'Leave "${g.name}"?')),
                           actions: [
-                            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Nahi')),
-                            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Chhorein')),
+                            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Nahi', 'No'))),
+                            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Chhorein', 'Leave'))),
                           ],
                         ),
                       );
@@ -192,7 +193,7 @@ class _MemberTile extends StatelessWidget {
     if (userId == s.myId) {
       return ListTile(
         leading: Avatar(name: s.myName, seed: userId, size: 44),
-        title: const Text('Aap'),
+        title: Text(tr('Aap', 'You')),
         trailing: admin ? const _AdminChip() : null,
       );
     }
@@ -219,7 +220,7 @@ class _AdminChip extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(color: Brand.mint.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(8)),
-        child: const Text('Banane wala', style: TextStyle(color: Brand.mint, fontSize: 12, fontWeight: FontWeight.w600)),
+        child: Text(tr('Banane wala', 'Created by'), style: TextStyle(color: Brand.mint, fontSize: 12, fontWeight: FontWeight.w600)),
       );
 }
 
@@ -248,10 +249,10 @@ class GroupReceiptsSheet extends StatelessWidget {
                     StatusTicks(status: r.status, color: Theme.of(context).hintColor, size: 18),
                     const SizedBox(width: 6),
                     Text(switch (r.status) {
-                      MsgStatus.read => 'Parh liya',
-                      MsgStatus.delivered => 'Mil gaya',
-                      MsgStatus.sent => 'Bheja gaya',
-                      _ => 'Intezar',
+                      MsgStatus.read => tr('Parh liya', 'Read'),
+                      MsgStatus.delivered => tr('Mil gaya', 'Delivered'),
+                      MsgStatus.sent => tr('Bheja gaya', 'Sent'),
+                      _ => tr('Intezar', 'Waiting'),
                     }),
                   ]),
                 ),

@@ -12,6 +12,7 @@ import 'db.dart';
 import 'db_social.dart';
 import 'e2e.dart';
 import 'media.dart';
+import '../l10n.dart';
 
 enum ConnState { offline, connecting, online }
 
@@ -829,7 +830,7 @@ class SyncEngine {
   /// Finds a user by phone number or email and adds them as a contact.
   Future<String> startChatWithPhone(String handle) async {
     final u = await api.lookup(handle);
-    if (u.id == myId) throw ApiException(400, 'Ye aap ka apna account hai');
+    if (u.id == myId) throw ApiException(400, tr('Ye aap ka apna account hai', 'That is your own account'));
     await db.upsertContact(u.id, u.handle, u.name, lastSeen: u.lastSeen, about: u.about, photo: u.photo);
     await db.ensureChat(u.id);
     _write({'type': 'presence_sub', 'users': [u.id]});

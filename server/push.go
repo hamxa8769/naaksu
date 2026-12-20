@@ -107,7 +107,7 @@ func fcmMessage(token string, kind pushKind) map[string]any {
 			"apns": map[string]any{
 				"headers": map[string]string{"apns-priority": "10", "apns-push-type": "alert"},
 				"payload": map[string]any{"aps": map[string]any{
-					"alert": map[string]string{"title": "Naaksu", "body": "Call aa rahi hai"},
+					"alert": map[string]string{"title": "Naaksu", "body": "Incoming call · Call aa rahi hai"},
 					"sound": "default",
 				}},
 			},
@@ -125,7 +125,7 @@ func fcmMessage(token string, kind pushKind) map[string]any {
 	}
 	return map[string]any{
 		"token":        token,
-		"notification": map[string]string{"title": "Naaksu", "body": "Naya message"},
+		"notification": map[string]string{"title": "Naaksu", "body": "New message · Naya message"},
 		"android": map[string]any{
 			"priority":     "high",
 			"collapse_key": "naaksu",

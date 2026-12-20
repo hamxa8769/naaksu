@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../theme.dart';
@@ -8,20 +10,24 @@ import '../theme.dart';
 class NaaksuLogo extends StatelessWidget {
   final double size;
   final bool tile;
-  const NaaksuLogo({super.key, this.size = 96, this.tile = true});
+
+  /// How much of the two rings is drawn, 0 to 1 (for the opening animation).
+  final double drawn;
+  const NaaksuLogo({super.key, this.size = 96, this.tile = true, this.drawn = 1});
 
   @override
   Widget build(BuildContext context) {
     return SizedBox.square(
       dimension: size,
-      child: CustomPaint(painter: _LogoPainter(tile: tile)),
+      child: CustomPaint(painter: _LogoPainter(tile: tile, drawn: drawn)),
     );
   }
 }
 
 class _LogoPainter extends CustomPainter {
   final bool tile;
-  _LogoPainter({required this.tile});
+  final double drawn;
+  _LogoPainter({required this.tile, required this.drawn});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -62,10 +68,12 @@ class _LogoPainter extends CustomPainter {
       ..color = Brand.crimson
       ..style = PaintingStyle.stroke
       ..strokeWidth = 3.5;
-    canvas.drawCircle(const Offset(44, 73), 7, ring);
-    canvas.drawCircle(const Offset(56, 73), 7, ring);
+    // They start at their outer edges and meet in the middle.
+    final sweep = 2 * pi * drawn;
+    canvas.drawArc(Rect.fromCircle(center: const Offset(44, 73), radius: 7), pi, sweep, false, ring);
+    canvas.drawArc(Rect.fromCircle(center: const Offset(56, 73), radius: 7), 0, sweep, false, ring);
   }
 
   @override
-  bool shouldRepaint(_LogoPainter old) => old.tile != tile;
+  bool shouldRepaint(_LogoPainter old) => old.tile != tile || old.drawn != drawn;
 }

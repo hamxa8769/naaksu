@@ -5,6 +5,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../data/api.dart';
 import '../data/session.dart';
+import '../l10n.dart';
 import 'ringer.dart';
 
 /// Handles call pushes while the app is closed or in the background.
@@ -44,6 +45,7 @@ class CallPush {
     if (type != 'call' && type != 'call_end') return;
     final session = await SessionStore.load();
     if (session == null) return;
+    await L10n.load(); // this runs apart from the app
     final api = (server ?? Api())..token = session['token'];
     final r = ringer ?? Ringer.instance;
 

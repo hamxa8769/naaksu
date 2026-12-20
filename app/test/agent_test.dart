@@ -45,6 +45,14 @@ void main() {
       expect((call2.kind, call2.who, call2.video), ('call', 'Ammi', false));
       expect(LocalCommand.parse('Ali ke messages sunao')!.kind, 'read');
       expect(LocalCommand.parse('naye messages')!.kind, 'unread');
+      // The examples the app shows in English.
+      final en = LocalCommand.parse('Message Ali that I will come at 5')!;
+      expect((en.kind, en.who, en.text), ('send', 'Ali', 'I will come at 5'));
+      expect(LocalCommand.parse('Call Ali')!.who, 'Ali');
+      expect(LocalCommand.parse('Video call Ali')!.video, isTrue);
+      expect(LocalCommand.parse('Read messages from Ali')!.who, 'Ali');
+      expect(LocalCommand.parse('New messages')!.kind, 'unread');
+      expect(LocalCommand.parse('Post status: day off today')!.text, 'day off today');
       final st = LocalCommand.parse('Status lagao: aaj chhutti hai')!;
       expect((st.kind, st.text), ('status', 'aaj chhutti hai'));
       expect(LocalCommand.parse('aaj mausam kaisa hai'), isNull);

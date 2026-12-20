@@ -153,7 +153,7 @@ func TestCallLimitsAndBlocking(t *testing.T) {
 func TestCallPushSaysNothingAboutTheCaller(t *testing.T) {
 	raw, _ := json.Marshal(fcmMessage("tok", pushCall))
 	s := string(raw)
-	if !strings.Contains(s, `"type":"call"`) || !strings.Contains(s, `"priority":"high"`) || !strings.Contains(s, `"Call aa rahi hai"`) {
+	if !strings.Contains(s, `"type":"call"`) || !strings.Contains(s, `"priority":"high"`) || !strings.Contains(s, `Call aa rahi hai"`) {
 		t.Fatal(s)
 	}
 	// Data only on Android: a notification block would stop the app ringing.

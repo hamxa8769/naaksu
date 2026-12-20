@@ -9,6 +9,7 @@ import '../data/db_social.dart';
 import '../data/sync.dart';
 import 'call_push.dart';
 import 'ringer.dart';
+import '../l10n.dart';
 
 enum CallPhase { ringingOut, ringingIn, connecting, active, ended }
 
@@ -131,7 +132,7 @@ class CallManager {
     sync.kick();
     _ringTimer?.cancel();
     _ringTimer = Timer(const Duration(seconds: 20), () {
-      if (_answering == c.id && call.value?.id == c.id) _finish('missed', note: 'Call jor nahi saki');
+      if (_answering == c.id && call.value?.id == c.id) _finish('missed', note: tr('Call jor nahi saki', 'Could not connect the call'));
     });
   }
 
@@ -171,18 +172,18 @@ class CallManager {
       final ok = await sync.sendCallSignal(peerId, {'t': 'offer', 'call': id, 'sdp': offer.sdp, 'video': video},
           push: video ? 'video' : 'voice');
       if (!ok) {
-        await _finish('failed', note: 'Aap offline hain');
+        await _finish('failed', note: tr('Aap offline hain', 'You are offline'));
         return;
       }
       _ringTimer = Timer(ringTimeout, () {
         if (call.value?.phase == CallPhase.ringingOut) {
           _send('end');
-          _finish('missed', note: 'Jawab nahi mila');
+          _finish('missed', note: tr('Jawab nahi mila', 'No answer'));
         }
       });
     } catch (e) {
       debugPrint('call: start failed: $e');
-      _finish('failed', note: 'Call shuru nahi ho saki');
+      _finish('failed', note: tr('Call shuru nahi ho saki', 'Could not start the call'));
     }
   }
 
@@ -211,7 +212,7 @@ class CallManager {
     } catch (e) {
       debugPrint('call: accept failed: $e');
       _send('end');
-      _finish('failed', note: 'Call jor nahi saki');
+      _finish('failed', note: tr('Call jor nahi saki', 'Could not connect the call'));
     }
   }
 
@@ -276,7 +277,7 @@ class CallManager {
         call.value = c.copy(phase: CallPhase.active, connectedAt: DateTime.now());
         ringer.connected(c.id);
       } else if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
-        _finish(c.connectedAt != null ? 'answered' : 'failed', note: 'Connection toot gaya');
+        _finish(c.connectedAt != null ? 'answered' : 'failed', note: tr('Connection toot gaya', 'Connection lost'));
       }
     };
 
@@ -294,7 +295,7 @@ class CallManager {
       // receive, so the call is not lost; say so on screen.
       debugPrint('call: no local media: $e');
       final c = call.value;
-      if (c != null) call.value = c.copy(note: video ? 'Camera/mic nahi mila' : 'Mic nahi mila');
+      if (c != null) call.value = c.copy(note: video ? tr('Camera/mic nahi mila', 'No camera or microphone') : tr('Mic nahi mila', 'No microphone'));
       await pc.addTransceiver(
         kind: RTCRtpMediaType.RTCRtpMediaTypeAudio,
         init: RTCRtpTransceiverInit(direction: TransceiverDirection.RecvOnly),
@@ -341,7 +342,7 @@ class CallManager {
       // An offer that waited on the server while we were offline is stale.
       final age = sync.serverNow() - s.serverTs;
       if (age > ringTimeout.inMilliseconds) {
-        if (_answering == callId) return _finish('missed', note: 'Call khatam ho chuki');
+        if (_answering == callId) return _finish('missed', note: tr('Call khatam ho chuki', 'The call has already ended'));
         await _log(callId!, s.from, d['video'] == true, outgoing: false, result: 'missed');
         return;
       }
@@ -395,9 +396,9 @@ class CallManager {
           _pendingIce.add(cand);
         }
       case 'decline':
-        _finish('declined', note: 'Call reject kar di');
+        _finish('declined', note: tr('Call reject kar di', 'Call declined'));
       case 'busy':
-        _finish('missed', note: 'Doosri call par hain');
+        _finish('missed', note: tr('Doosri call par hain', 'On another call'));
       case 'end':
         _finish(c.phase == CallPhase.active ? 'answered' : 'missed');
     }

@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../data/db.dart';
 import '../theme.dart';
 import 'profile_photo.dart';
+import '../l10n.dart';
 
 class Avatar extends StatelessWidget {
   final String name;
@@ -107,7 +108,7 @@ String chatListTime(int ms) {
   final day = DateTime(d.year, d.month, d.day);
   final diff = today.difference(day).inDays;
   if (diff == 0) return DateFormat.jm().format(d);
-  if (diff == 1) return 'Yesterday';
+  if (diff == 1) return tr('Kal', 'Yesterday');
   if (diff < 7) return DateFormat.EEEE().format(d);
   return DateFormat('d/M/yy').format(d);
 }
@@ -117,8 +118,8 @@ String bubbleTime(int ms) => DateFormat.jm().format(DateTime.fromMillisecondsSin
 String dayLabel(DateTime d) {
   final now = DateTime.now();
   final diff = DateTime(now.year, now.month, now.day).difference(DateTime(d.year, d.month, d.day)).inDays;
-  if (diff == 0) return 'Today';
-  if (diff == 1) return 'Yesterday';
+  if (diff == 0) return tr('Aaj', 'Today');
+  if (diff == 1) return tr('Kal', 'Yesterday');
   if (diff < 7) return DateFormat.EEEE().format(d);
   return DateFormat.yMMMd().format(d);
 }
@@ -128,9 +129,9 @@ String lastSeenLabel(int ms) {
   final d = DateTime.fromMillisecondsSinceEpoch(ms);
   final now = DateTime.now();
   final diff = DateTime(now.year, now.month, now.day).difference(DateTime(d.year, d.month, d.day)).inDays;
-  if (diff == 0) return 'last seen today at ${DateFormat.jm().format(d)}';
-  if (diff == 1) return 'last seen yesterday at ${DateFormat.jm().format(d)}';
-  return 'last seen ${DateFormat.MMMd().format(d)}';
+  if (diff == 0) return tr('aakhri dafa aaj ${DateFormat.jm().format(d)} par', 'last seen today at ${DateFormat.jm().format(d)}');
+  if (diff == 1) return tr('aakhri dafa kal ${DateFormat.jm().format(d)} par', 'last seen yesterday at ${DateFormat.jm().format(d)}');
+  return tr('aakhri dafa ${DateFormat.MMMd().format(d)} ko', 'last seen ${DateFormat.MMMd().format(d)}');
 }
 
 /// Soft dotted wallpaper behind the chat, drawn once and cached.

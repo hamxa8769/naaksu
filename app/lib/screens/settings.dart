@@ -11,6 +11,7 @@ import 'backup.dart';
 import '../widgets/legal_links.dart';
 import '../widgets/profile_photo.dart';
 import 'group.dart';
+import '../l10n.dart';
 
 class SettingsScreen extends StatefulWidget {
   final VoidCallback onSignOut;
@@ -121,13 +122,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const SizedBox(height: 16),
         ListTile(
           leading: const Icon(Icons.person_outline_rounded),
-          title: const Text('Naam'),
+          title: Text(tr('Naam', 'Name')),
           subtitle: Text(me?.name ?? s.myName),
           trailing: const Icon(Icons.edit_rounded, size: 20),
           onTap: me == null
               ? null
               : () async {
-                  final v = await askText(context, title: 'Aap ka naam', initial: me.name);
+                  final v = await askText(context, title: tr('Aap ka naam', 'Your name'), initial: me.name);
                   if (v != null && v.trim().isNotEmpty) await _save(name: v.trim());
                 },
         ),
@@ -151,11 +152,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
         if (!_canRing)
           ListTile(
             leading: const Icon(Icons.notifications_active_outlined, color: Brand.crimson),
-            title: const Text('Lock screen par call nahi dikhegi'),
-            subtitle: const Text('Phone ki settings mein Naaksu ko "full screen notifications" ki ijazat dein.'),
+            title: Text(tr('Lock screen par call nahi dikhegi', 'Calls will not show on the lock screen')),
+            subtitle: Text(tr('Phone ki settings mein Naaksu ko "full screen notifications" ki ijazat dein.', 'Allow "full screen notifications" for Naaksu in your phone\'s settings.')),
             trailing: const Icon(Icons.open_in_new_rounded, size: 18),
             onTap: AndroidRinger.askToRingOverLockScreen,
           ),
+        const Divider(),
+        _Header(tr('Zuban', 'Language'), hint),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: SegmentedButton<Lang>(
+            segments: [for (final l in Lang.values) ButtonSegment(value: l, label: Text(l.label))],
+            selected: {L10n.lang.value},
+            onSelectionChanged: (v) => L10n.set(v.first),
+          ),
+        ),
+        const SizedBox(height: 8),
         const Divider(),
         _Header('Theme', hint),
         ValueListenableBuilder<ThemeMode>(
@@ -182,8 +194,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             secondary: const Icon(Icons.auto_awesome_rounded),
             title: const Text('Smart mode'),
             subtitle: Text(mode == 'smart'
-                ? 'On: agent ki parhi hui chats us waqt ${AppPrefs.agentAI.value} ko bheji jati hain'
-                : 'Off: agent sirf phone par chalta hai (seedhe commands)'),
+                ? tr('On: agent ki parhi hui chats us waqt ${AppPrefs.agentAI.value} ko bheji jati hain', 'On: chats the agent reads are sent to ${AppPrefs.agentAI.value} for that request')
+                : tr('Off: agent sirf phone par chalta hai (seedhe commands)', 'Off: the agent runs only on your phone (simple commands)')),
             value: mode == 'smart',
             onChanged: (v) => AppPrefs.setAgentMode(v ? 'smart' : 'private'),
           ),
@@ -192,24 +204,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ListTile(
           leading: const Icon(Icons.cloud_upload_outlined),
           title: const Text('Chat backup'),
-          subtitle: const Text('Encrypted backup, aur naye phone par restore'),
+          subtitle: Text(tr('Encrypted backup, aur naye phone par restore', 'Encrypted backup, and restore on a new phone')),
           trailing: const Icon(Icons.chevron_right_rounded),
           onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BackupScreen())),
         ),
         const Divider(),
         _Header('Privacy', hint),
-        const ListTile(
+        ListTile(
           leading: Icon(Icons.lock_rounded, color: Brand.mint),
           title: Text('End-to-end encryption'),
           subtitle: Text(
-            'Messages, voice notes, photos, status, group details aur call set-up Signal protocol se encrypted. '
-            'Server sirf ye jaanta hai ke kis ne kis ko kab message ya call ki, us mein kya tha ye nahi.',
+            tr('Messages, voice notes, photos, status, group details aur call set-up Signal protocol se encrypted. '
+            'Server sirf ye jaanta hai ke kis ne kis ko kab message ya call ki, us mein kya tha ye nahi.', 'Messages, voice notes, photos, status, group details and call set-up are encrypted with the Signal protocol. The server only knows who messaged or called whom and when, never what was in it.'),
           ),
         ),
-        const ListTile(
+        ListTile(
           leading: Icon(Icons.public_rounded),
-          title: Text('Profile photo, naam aur about'),
-          subtitle: Text('Ye public hain: jis ke paas aap ka number ya email ho woh dekh sakta hai.'),
+          title: Text(tr('Profile photo, naam aur about', 'Profile photo, name and about')),
+          subtitle: Text(tr('Ye public hain: jis ke paas aap ka number ya email ho woh dekh sakta hai.', 'These are public: anyone who has your number or email can see them.')),
         ),
         ListTile(
           leading: const Icon(Icons.policy_outlined),
@@ -219,7 +231,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         ListTile(
           leading: const Icon(Icons.gavel_rounded),
-          title: const Text("Shara'it (Terms)"),
+          title: Text(tr("Shara'it (Terms)", 'Terms of service')),
           trailing: const Icon(Icons.open_in_new_rounded, size: 18),
           onTap: () => openLegalPage(context, 'terms'),
         ),
@@ -227,15 +239,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ListTile(
           leading: const Icon(Icons.logout_rounded, color: Brand.crimson),
           title: const Text('Log out', style: TextStyle(color: Brand.crimson)),
-          subtitle: const Text('Chats is device par mehfooz rahengi'),
+          subtitle: Text(tr('Chats is device par mehfooz rahengi', 'Your chats stay on this device')),
           onTap: () async {
             final ok = await showDialog<bool>(
               context: context,
               builder: (ctx) => AlertDialog(
-                title: const Text('Log out karein?'),
-                content: const Text('Aap ki chats aur keys is device par mehfooz rahengi. Isi account se dobara login karne par sab wapas mil jayega.'),
+                title: Text(tr('Log out karein?', 'Log out?')),
+                content: Text(tr('Aap ki chats aur keys is device par mehfooz rahengi. Isi account se dobara login karne par sab wapas mil jayega.', 'Your chats and keys stay on this device. Log in with the same account again to get everything back.')),
                 actions: [
-                  TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Nahi')),
+                  TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Nahi', 'No'))),
                   FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Log out')),
                 ],
               ),
@@ -248,8 +260,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         ListTile(
           leading: const Icon(Icons.delete_forever_rounded, color: Brand.crimson),
-          title: const Text('Account delete karein', style: TextStyle(color: Brand.crimson)),
-          subtitle: const Text('Account, profile aur is phone ki saari chats hamesha ke liye mit jayengi'),
+          title: Text(tr('Account delete karein', 'Delete account'), style: TextStyle(color: Brand.crimson)),
+          subtitle: Text(tr('Account, profile aur is phone ki saari chats hamesha ke liye mit jayengi', 'Your account, profile and all chats on this phone are deleted forever')),
           onTap: () => _deleteAccount(s),
         ),
         const SizedBox(height: 24),
@@ -266,15 +278,15 @@ extension on _SettingsScreenState {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setState) => AlertDialog(
           icon: const Icon(Icons.warning_amber_rounded, color: Brand.crimson),
-          title: const Text('Account hamesha ke liye delete?'),
+          title: Text(tr('Account hamesha ke liye delete?', 'Delete the account forever?')),
           content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text(
-              'Ye wapas nahi ho sakta:\n'
+            Text(
+              tr('Ye wapas nahi ho sakta:\n'
               '• Aap ka account, naam, photo aur keys server se mit jayenge\n'
               '• Aap ke liye ruke hue messages mit jayenge\n'
               '• Is phone ki saari chats mit jayengi\n\n'
               'Doosron ke phones par aap ki purani chats unke paas rahengi.\n\n'
-              'Tasdeeq ke liye neeche DELETE likhein:',
+              'Tasdeeq ke liye neeche DELETE likhein:', 'This cannot be undone:\n• Your account, name, photo and keys are removed from the server\n• Messages waiting for you are deleted\n• All chats on this phone are deleted\n\nYour old chats stay on other people\'s phones.\n\nType DELETE below to confirm:'),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -286,7 +298,7 @@ extension on _SettingsScreenState {
             ),
           ]),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Nahi')),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Nahi', 'No'))),
             FilledButton(
               style: FilledButton.styleFrom(backgroundColor: Brand.crimson),
               onPressed: typed.text.trim() == 'DELETE' ? () => Navigator.pop(ctx, true) : null,
@@ -304,7 +316,7 @@ extension on _SettingsScreenState {
       await BackupService(s.db, s.api, s.myId).forget();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Delete nahi ho saka: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Delete nahi ho saka: $e', 'Could not delete: $e'))));
       }
       return;
     }

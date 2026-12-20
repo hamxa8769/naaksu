@@ -6,6 +6,7 @@ import 'screens/call_screen.dart';
 import 'screens/home.dart';
 import 'screens/onboarding.dart';
 import 'theme.dart';
+import 'l10n.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -56,8 +57,8 @@ class _NaaksuAppState extends State<NaaksuApp> with WidgetsBindingObserver {
     final s = SessionStore.open(session);
     s.sync.revoked.addListener(() {
       if (!s.sync.revoked.value || !identical(s, _services)) return;
-      _notice = 'Aap is phone par log out ho gaye, kyunki ye account kisi aur phone par khul gaya hai. '
-          'Agar ye aap ne nahi kiya to foran dobara login karein.';
+      _notice = tr('Aap is phone par log out ho gaye, kyunki ye account kisi aur phone par khul gaya hai. '
+          'Agar ye aap ne nahi kiya to foran dobara login karein.', 'You were logged out on this phone because the account was opened on another phone. If that was not you, log in again right away.');
       _signOut();
     });
     return s;

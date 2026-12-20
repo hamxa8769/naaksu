@@ -7,6 +7,7 @@ import '../calls/ringer.dart' show RingCall;
 import '../config.dart';
 import 'e2e.dart' show KeyServer, KeyStatus;
 import 'media.dart' show BlobServer;
+import '../l10n.dart';
 
 class ApiException implements Exception {
   final int status;
@@ -64,11 +65,11 @@ class Api implements KeyServer, BlobServer {
     try {
       r = await req.timeout(timeout);
     } catch (_) {
-      throw ApiException(0, 'Server tak nahi pohanch sakay. Internet ya server check karein.');
+      throw ApiException(0, tr('Server tak nahi pohanch sakay. Internet ya server check karein.', 'Cannot reach the server. Check your internet or the server.'));
     }
     final body = r.body.isEmpty ? <String, dynamic>{} : jsonDecode(r.body) as Map<String, dynamic>;
     if (r.statusCode >= 400) {
-      throw ApiException(r.statusCode, (body['error'] ?? 'Error ${r.statusCode}') as String);
+      throw ApiException(r.statusCode, L10n.known((body['error'] ?? 'Error ${r.statusCode}') as String));
     }
     return body;
   }
@@ -181,9 +182,9 @@ class Api implements KeyServer, BlobServer {
     try {
       r = await _http.get(Config.api('/v1/blobs/$id'), headers: _headersNoJson).timeout(const Duration(seconds: 60));
     } catch (_) {
-      throw ApiException(0, 'Download nahi ho saka. Internet check karein.');
+      throw ApiException(0, tr('Download nahi ho saka. Internet check karein.', 'Could not download. Check your internet.'));
     }
-    if (r.statusCode != 200) throw ApiException(r.statusCode, 'File ab server par nahi (30 din baad mit jati hai).');
+    if (r.statusCode != 200) throw ApiException(r.statusCode, tr('File ab server par nahi (30 din baad mit jati hai).', 'The file is no longer on the server (files are deleted after 30 days).'));
     return r.bodyBytes;
   }
 
@@ -210,9 +211,9 @@ class Api implements KeyServer, BlobServer {
     try {
       r = await _http.get(Config.api('/v1/backup'), headers: _headersNoJson).timeout(const Duration(minutes: 5));
     } catch (_) {
-      throw ApiException(0, 'Backup download nahi ho saka. Internet check karein.');
+      throw ApiException(0, tr('Backup download nahi ho saka. Internet check karein.', 'Could not download the backup. Check your internet.'));
     }
-    if (r.statusCode != 200) throw ApiException(r.statusCode, 'Backup nahi mila.');
+    if (r.statusCode != 200) throw ApiException(r.statusCode, tr('Backup nahi mila.', 'Backup not found.'));
     return r.bodyBytes;
   }
 
@@ -247,10 +248,10 @@ class Api implements KeyServer, BlobServer {
           .post(Config.api('/v1/agent/step'), headers: _headers, body: jsonEncode({'messages': messages}))
           .timeout(const Duration(minutes: 3));
     } catch (_) {
-      throw ApiException(0, 'Server tak nahi pohanch sakay. Internet check karein.');
+      throw ApiException(0, tr('Server tak nahi pohanch sakay. Internet check karein.', 'Cannot reach the server. Check your internet.'));
     }
     final body = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
-    if (r.statusCode >= 400) throw ApiException(r.statusCode, (body['error'] ?? 'Error ${r.statusCode}') as String);
+    if (r.statusCode >= 400) throw ApiException(r.statusCode, L10n.known((body['error'] ?? 'Error ${r.statusCode}') as String));
     return body;
   }
 

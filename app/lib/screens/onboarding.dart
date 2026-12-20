@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
@@ -7,7 +8,9 @@ import 'package:material_ui/material_ui.dart';
 import '../data/api.dart';
 import '../data/backup.dart';
 import '../data/session.dart';
+import '../l10n.dart';
 import '../theme.dart';
+import '../widgets/brand.dart';
 import '../widgets/legal_links.dart';
 import '../widgets/logo.dart';
 
@@ -30,7 +33,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   final _email = TextEditingController();
   final _code = TextEditingController();
   final _name = TextEditingController();
-  final _about = TextEditingController(text: 'Naaksu par hoon');
+  final _about = TextEditingController(text: _aboutHint());
+  static String _aboutHint() => tr('Naaksu par hoon', 'I am on Naaksu');
   _Step _step = _Step.welcome;
   bool _useEmail = false;
   bool _canChoose = true; // false when the server offers only one way
@@ -50,6 +54,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   @override
   void initState() {
     super.initState();
+    L10n.lang.addListener(_languageChanged);
     _api.signInMethods().then((m) {
       if (!mounted || m.phone == m.email) return;
       setState(() {
@@ -59,8 +64,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     });
   }
 
+  void _languageChanged() {
+    // The suggested "about" follows the language until the user edits it.
+    if (const ['Naaksu par hoon', 'I am on Naaksu'].contains(_about.text)) _about.text = _aboutHint();
+    _error = null; // written in the other language
+  }
+
   @override
   void dispose() {
+    L10n.lang.removeListener(_languageChanged);
     _resendTimer?.cancel();
     for (final c in [_phone, _email, _code, _name, _about, _backupPassword]) {
       c.dispose();
@@ -90,7 +102,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   Future<void> _requestCode() async {
     final raw = _useEmail ? _email.text.trim() : _phone.text.replaceAll(RegExp(r'[\s\-()]'), '');
     if (raw.isEmpty || (!_useEmail && raw.length < 9)) {
-      return _setError(_useEmail ? 'Email likhein' : 'Pura number likhein, country code ke saath');
+      return _setError(_useEmail
+          ? tr('Email likhein', 'Enter your email')
+          : tr('Pura number likhein, country code ke saath', 'Enter the full number with the country code'));
     }
     final r = await _run(() => _api.requestOtp(raw));
     if (r == null) return;
@@ -120,7 +134,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     _startResendTimer(r.resendIn);
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Naya code bhej diya'), behavior: SnackBarBehavior.floating),
+        SnackBar(content: Text(tr('Naya code bhej diya', 'New code sent')), behavior: SnackBarBehavior.floating),
       );
     }
   }
@@ -147,13 +161,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final f = await FilePicker.pickFile(type: FileType.image);
     if (f == null) return;
     final bytes = await f.readAsBytes();
-    if (bytes.length > 4 * 1024 * 1024) return _setError('Photo 4 MB se choti honi chahiye');
+    if (bytes.length > 4 * 1024 * 1024) return _setError(tr('Photo 4 MB se choti honi chahiye', 'The photo must be under 4 MB'));
     setState(() => _photo = bytes);
   }
 
   Future<void> _saveProfile() async {
     final name = _name.text.trim();
-    if (name.isEmpty) return _setError('Apna naam likhein');
+    if (name.isEmpty) return _setError(tr('Apna naam likhein', 'Enter your name'));
     final user = await _run(() async {
       _api.token = _token;
       var photo = '';
@@ -207,114 +221,289 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   // ---------------- UI ----------------
 
+  void _back() => setState(() {
+        _error = null;
+        _step = _step == _Step.code ? _Step.handle : _Step.welcome;
+      });
+
+  bool get _canGoBack => !_busy && (_step == _Step.handle || _step == _Step.code);
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 260),
-                  switchInCurve: Curves.easeOutCubic,
-                  transitionBuilder: (child, a) => FadeTransition(
-                    opacity: a,
-                    child: SlideTransition(
-                      position: Tween(begin: const Offset(0.06, 0), end: Offset.zero).animate(a),
-                      child: child,
-                    ),
-                  ),
-                  child: switch (_step) {
-                    _Step.welcome => _welcome(),
-                    _Step.handle => _handleStep(),
-                    _Step.code => _codeStep(),
-                    _Step.profile => _profileStep(),
-                    _Step.restore => _restoreStep(),
-                  },
-                ),
-              ),
-            ),
+    final theme = Theme.of(context);
+    return PopScope(
+      canPop: !_canGoBack,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _canGoBack) _back();
+      },
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light,
+        child: Scaffold(
+          backgroundColor: Brand.charcoal,
+          body: LayoutBuilder(
+            builder: (context, box) => box.maxWidth >= 840 ? _wide(theme) : _narrow(theme, box.maxHeight),
           ),
         ),
       ),
     );
   }
 
-  TextStyle? get _h => Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700);
+  /// Computers and tablets: the brand on the left, the form on the right.
+  Widget _wide(ThemeData theme) => Row(children: [
+        Expanded(
+          flex: 11,
+          child: BrandBackdrop(
+            child: SafeArea(
+              child: Center(
+                child: SingleChildScrollView(padding: const EdgeInsets.all(48), child: _brandStory(logo: 132)),
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          flex: 10,
+          child: ColoredBox(
+            color: theme.scaffoldBackgroundColor,
+            child: SafeArea(
+              child: Column(children: [
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(color: Brand.charcoal, borderRadius: BorderRadius.circular(22)),
+                      child: const LanguagePill(),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: Center(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
+                      child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: _form()),
+                    ),
+                  ),
+                ),
+              ]),
+            ),
+          ),
+        ),
+      ]);
+
+  /// Phones: the brand on top, the form on a sheet that rises from below.
+  Widget _narrow(ThemeData theme, double height) {
+    final welcome = _step == _Step.welcome;
+    const bar = 44.0, gap = 26.0, top = 14.0;
+    final above = MediaQuery.paddingOf(context).top + top + bar + gap;
+    final sheet = Container(
+      width: double.infinity,
+      constraints: BoxConstraints(minHeight: welcome ? 0 : max(0, height - above)),
+      decoration: BoxDecoration(
+        color: theme.scaffoldBackgroundColor,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Align(
+          alignment: Alignment.topCenter,
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: Padding(padding: const EdgeInsets.fromLTRB(24, 28, 24, 24), child: _form()),
+          ),
+        ),
+      ),
+    );
+    return BrandBackdrop(
+      child: SingleChildScrollView(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: height),
+          child: Column(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, top, 20, 0),
+                child: SizedBox(
+                  height: bar,
+                  child: Row(children: [
+                    if (!welcome) ...[const NaaksuLogo(size: 40), const SizedBox(width: 10)],
+                    Expanded(
+                      child: welcome
+                          ? const SizedBox()
+                          : const FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Wordmark(size: 24)),
+                    ),
+                    const SizedBox(width: 8),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 190),
+                      child: const FittedBox(fit: BoxFit.scaleDown, child: LanguagePill()),
+                    ),
+                  ]),
+                ),
+              ),
+            ),
+            if (welcome)
+              Padding(padding: const EdgeInsets.fromLTRB(28, 24, 28, 32), child: _brandStory(logo: 108))
+            else
+              const SizedBox(height: gap),
+            sheet,
+          ]),
+        ),
+      ),
+    );
+  }
+
+  /// Logo, name and what Naaksu stands for.
+  Widget _brandStory({required double logo}) => Column(mainAxisSize: MainAxisSize.min, children: [
+        LinkingLogo(size: logo),
+        const SizedBox(height: 22),
+        Wordmark(size: logo * 0.42),
+        const SizedBox(height: 8),
+        Text(
+          tr('Baatein apnon ki, raaz apne.', 'Your people. Your privacy.'),
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Colors.white.withValues(alpha: 0.82), fontSize: 17, height: 1.35),
+        ),
+        const SizedBox(height: 26),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 340),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _promise(Icons.lock_rounded, tr('Har message aur call end-to-end encrypted', 'Every message and call is end-to-end encrypted')),
+            _promise(Icons.wifi_off_rounded, tr('Internet na ho to bhi likhein, baad mein khud chala jayega', 'Write without internet, it sends itself later')),
+            _promise(Icons.auto_awesome_rounded, tr('Agent jo aap se pooch kar kaam karta hai', 'An agent that always asks before it acts')),
+          ]),
+        ),
+      ]);
+
+  Widget _promise(IconData icon, String text) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(color: Brand.crimson.withValues(alpha: 0.22), borderRadius: BorderRadius.circular(11)),
+            child: Icon(icon, size: 18, color: const Color(0xFFFF8A93)),
+          ),
+          const SizedBox(width: 12),
+          Expanded(child: Text(text, style: TextStyle(color: Colors.white.withValues(alpha: 0.88), fontSize: 14, height: 1.3))),
+        ]),
+      );
+
+  Widget _form() => AnimatedSwitcher(
+        duration: const Duration(milliseconds: 280),
+        switchInCurve: Curves.easeOutCubic,
+        layoutBuilder: (current, previous) => Stack(alignment: Alignment.topCenter, children: [...previous, ?current]),
+        transitionBuilder: (child, a) => FadeTransition(
+          opacity: a,
+          child: SlideTransition(position: Tween(begin: const Offset(0.06, 0), end: Offset.zero).animate(a), child: child),
+        ),
+        child: switch (_step) {
+          _Step.welcome => _welcome(),
+          _Step.handle => _handleStep(),
+          _Step.code => _codeStep(),
+          _Step.profile => _profileStep(),
+          _Step.restore => _restoreStep(),
+        },
+      );
+
+  TextStyle? get _h => Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -0.4);
   TextStyle get _sub => TextStyle(color: Theme.of(context).hintColor, height: 1.4);
+
+  /// Back arrow and how far along we are (1 to 3).
+  Widget _progress(int at) => Padding(
+        padding: const EdgeInsets.only(bottom: 18),
+        child: Row(children: [
+          if (_step != _Step.profile)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: IconButton(
+                tooltip: tr('Wapas', 'Back'),
+                visualDensity: VisualDensity.compact,
+                onPressed: _canGoBack ? _back : null,
+                icon: const Icon(Icons.arrow_back_rounded),
+              ),
+            ),
+          for (var i = 1; i <= 3; i++)
+            Expanded(
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 280),
+                margin: const EdgeInsets.symmetric(horizontal: 3),
+                height: 5,
+                decoration: BoxDecoration(
+                  color: i <= at ? Brand.crimson : Theme.of(context).hintColor.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(3),
+                ),
+              ),
+            ),
+        ]),
+      );
 
   Widget _restoreStep() => Column(
         key: const ValueKey('restore'),
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Purani chats wapas layein', style: _h),
+          Text(tr('Purani chats wapas layein', 'Bring back your chats'), style: _h),
           const SizedBox(height: 8),
-          Text('Is account ka encrypted backup mila hai. Jo password aap ne backup ke waqt rakha tha, woh likhein.', style: _sub),
+          Text(
+            tr('Is account ka encrypted backup mila hai. Jo password aap ne backup ke waqt rakha tha, woh likhein.',
+                'We found an encrypted backup for this account. Enter the password you chose for it.'),
+            style: _sub,
+          ),
           const SizedBox(height: 20),
           TextField(
             controller: _backupPassword,
             obscureText: true,
             onSubmitted: (_) => _restoreBackup(),
-            decoration: InputDecoration(prefixIcon: const Icon(Icons.lock_rounded), hintText: 'Backup ka password', errorText: _error, errorMaxLines: 3),
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.lock_rounded),
+              hintText: tr('Backup ka password', 'Backup password'),
+              errorText: _error,
+              errorMaxLines: 3,
+            ),
           ),
           const SizedBox(height: 16),
-          _primaryButton('Restore karein', _busy ? null : _restoreBackup),
+          _primaryButton(tr('Restore karein', 'Restore'), _busy ? null : _restoreBackup),
           Center(
             child: TextButton(
               onPressed: _busy ? null : () => _finish(_user!),
-              child: const Text('Abhi nahi (baad mein Settings se)'),
+              child: Text(tr('Abhi nahi (baad mein Settings se)', 'Not now (later from Settings)')),
             ),
           ),
         ],
       );
 
-  Widget _welcome() {
-    return Column(
-      key: const ValueKey('welcome'),
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (widget.notice != null)
-          Container(
-            margin: const EdgeInsets.only(bottom: 24),
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(color: Brand.crimson.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(14)),
-            child: Text(widget.notice!, textAlign: TextAlign.center),
-          ),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(34),
-            boxShadow: [BoxShadow(color: Brand.crimson.withValues(alpha: 0.30), blurRadius: 30, offset: const Offset(0, 12))],
-          ),
-          child: const NaaksuLogo(size: 112),
-        ),
-        const SizedBox(height: 28),
-        Text('Naaksu mein khush aamdeed',
+  Widget _welcome() => Column(
+        key: const ValueKey('welcome'),
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (widget.notice != null)
+            Container(
+              margin: const EdgeInsets.only(bottom: 20),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: Brand.crimson.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(14)),
+              child: Text(widget.notice!, textAlign: TextAlign.center),
+            ),
+          Text(tr('Khush aamdeed', 'Welcome'), textAlign: TextAlign.center, style: _h),
+          const SizedBox(height: 6),
+          Text(
+            tr('Ek minute mein account banayein, ya apne purane account se aayein.',
+                'Create an account in a minute, or sign in to the one you have.'),
             textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
-        const SizedBox(height: 10),
-        Text('Tez, private aur offline bhi.\nApne logon se juray rahein.', textAlign: TextAlign.center, style: _sub),
-        const SizedBox(height: 28),
-        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          const Icon(Icons.lock_rounded, size: 15, color: Brand.mint),
-          const SizedBox(width: 6),
-          Flexible(child: Text('Har message end-to-end encrypted', style: _sub.copyWith(fontSize: 13))),
-        ]),
-        const SizedBox(height: 20),
-        Text(
-          '"Agree aur aage" dabane ka matlab hai aap Naaksu ki shara\'it aur privacy policy se mutafiq hain.',
-          textAlign: TextAlign.center,
-          style: _sub.copyWith(fontSize: 12.5),
-        ),
-        const LegalLinks(),
-        const SizedBox(height: 8),
-        _primaryButton('Agree aur aage', () => setState(() => _step = _Step.handle)),
-      ],
-    );
-  }
+            style: _sub,
+          ),
+          const SizedBox(height: 22),
+          _primaryButton(tr('Shuru karein', 'Get started'), () => setState(() => _step = _Step.handle)),
+          const SizedBox(height: 14),
+          Text(
+            tr('Aage barhne ka matlab hai aap Naaksu ki shara\'it aur privacy policy se mutafiq hain.',
+                'By continuing you agree to the Naaksu terms and privacy policy.'),
+            textAlign: TextAlign.center,
+            style: _sub.copyWith(fontSize: 12.5),
+          ),
+          const LegalLinks(),
+        ],
+      );
 
   Widget _handleStep() {
     return Column(
@@ -322,26 +511,29 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(_useEmail ? 'Apna email' : 'Apna phone number', style: _h),
+        _progress(1),
+        Text(_useEmail ? tr('Apna email likhein', 'Enter your email') : tr('Apna phone number likhein', 'Enter your phone number'), style: _h),
         const SizedBox(height: 6),
         Text(
           _useEmail
-              ? 'Hum is email par 6 digit ka code bhejein ge.'
-              : 'Hum is number par 6 digit ka code bhejein ge. Country code ke saath likhein.',
+              ? tr('Hum is email par 6 digit ka code bhejein ge. Koi password yaad nahi rakhna.',
+                  'We will send a 6-digit code to this email. No password to remember.')
+              : tr('Hum is number par 6 digit ka code bhejein ge. Country code ke saath likhein.',
+                  'We will send a 6-digit code to this number. Include the country code.'),
           style: _sub,
         ),
         const SizedBox(height: 20),
         if (_canChoose) ...[
           SegmentedButton<bool>(
-          segments: const [
-            ButtonSegment(value: false, icon: Icon(Icons.phone_rounded), label: Text('Phone')),
-            ButtonSegment(value: true, icon: Icon(Icons.alternate_email_rounded), label: Text('Email')),
-          ],
-          selected: {_useEmail},
-          onSelectionChanged: (v) => setState(() {
-            _useEmail = v.first;
-            _error = null;
-          }),
+            segments: const [
+              ButtonSegment(value: false, icon: Icon(Icons.phone_rounded), label: Text('Phone')),
+              ButtonSegment(value: true, icon: Icon(Icons.alternate_email_rounded), label: Text('Email')),
+            ],
+            selected: {_useEmail},
+            onSelectionChanged: (v) => setState(() {
+              _useEmail = v.first;
+              _error = null;
+            }),
           ),
           const SizedBox(height: 16),
         ],
@@ -352,7 +544,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             autofocus: true,
             keyboardType: TextInputType.emailAddress,
             autofillHints: const [AutofillHints.email],
-            decoration: const InputDecoration(hintText: 'aap@example.com', prefixIcon: Icon(Icons.alternate_email_rounded)),
+            decoration: InputDecoration(
+              hintText: tr('aap@example.com', 'you@example.com'),
+              prefixIcon: const Icon(Icons.alternate_email_rounded),
+            ),
             onSubmitted: (_) => _requestCode(),
           )
         else
@@ -368,7 +563,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ),
         _errorText(),
         const SizedBox(height: 20),
-        _primaryButton('Code bhejein', _busy ? null : _requestCode),
+        _primaryButton(tr('Code bhejein', 'Send code'), _busy ? null : _requestCode),
       ],
     );
   }
@@ -379,12 +574,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Code likhein', style: _h),
+        _progress(2),
+        Text(tr('Code likhein', 'Enter the code'), style: _h),
         const SizedBox(height: 6),
         Text.rich(
           TextSpan(children: [
-            const TextSpan(text: '6 digit ka code bheja gaya: '),
+            TextSpan(text: tr('6 digit ka code bheja gaya: ', 'We sent a 6-digit code to ')),
             TextSpan(text: _handle, style: const TextStyle(fontWeight: FontWeight.w700)),
+            if (_useEmail) TextSpan(text: tr('. Na mile to Spam folder bhi dekhein.', '. If it is not there, check Spam too.')),
           ]),
           style: _sub,
         ),
@@ -413,18 +610,16 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         _CodeBoxes(controller: _code, onComplete: _verify),
         _errorText(),
         const SizedBox(height: 20),
-        _primaryButton('Tasdeeq karein', _busy ? null : _verify),
+        _primaryButton(tr('Tasdeeq karein', 'Verify'), _busy ? null : _verify),
         const SizedBox(height: 8),
-        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          TextButton(
-            onPressed: _busy ? null : () => setState(() => _step = _Step.handle),
-            child: Text(_useEmail ? 'Email badlein' : 'Number badlein'),
-          ),
-          TextButton(
+        Center(
+          child: TextButton(
             onPressed: _busy || _resendIn > 0 ? null : _resend,
-            child: Text(_resendIn > 0 ? 'Dobara bhejein ($_resendIn s)' : 'Dobara bhejein'),
+            child: Text(_resendIn > 0
+                ? tr('Dobara bhejein ($_resendIn s)', 'Send again ($_resendIn s)')
+                : tr('Dobara bhejein', 'Send again')),
           ),
-        ]),
+        ),
       ],
     );
   }
@@ -435,9 +630,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Apni profile', style: _h, textAlign: TextAlign.center),
+        _progress(3),
+        Text(tr('Apni profile', 'Your profile'), style: _h, textAlign: TextAlign.center),
         const SizedBox(height: 6),
-        Text('Naam aur photo aap ke contacts ko dikhenge.', style: _sub, textAlign: TextAlign.center),
+        Text(tr('Naam aur photo aap ke contacts ko dikhenge.', 'Your contacts will see your name and photo.'),
+            style: _sub, textAlign: TextAlign.center),
         const SizedBox(height: 24),
         Center(
           child: InkWell(
@@ -469,7 +666,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           autofocus: true,
           maxLength: 64,
           textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(hintText: 'Aap ka naam', prefixIcon: Icon(Icons.person_outline_rounded)),
+          decoration: InputDecoration(hintText: tr('Aap ka naam', 'Your name'), prefixIcon: const Icon(Icons.person_outline_rounded)),
         ),
         const SizedBox(height: 4),
         TextField(
@@ -480,7 +677,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ),
         _errorText(),
         const SizedBox(height: 12),
-        _primaryButton('Shuru karein', _busy ? null : _saveProfile),
+        _primaryButton(tr('Naaksu kholein', 'Open Naaksu'), _busy ? null : _saveProfile),
       ],
     );
   }
@@ -497,16 +694,17 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   Widget _primaryButton(String label, VoidCallback? onPressed) => SizedBox(
         width: double.infinity,
-        height: 54,
+        height: 56,
         child: FilledButton(
           style: FilledButton.styleFrom(
             backgroundColor: Brand.crimson,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
           ),
           onPressed: onPressed,
           child: _busy
               ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
-              : Text(label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+              : Text(label, style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700)),
         ),
       );
 }

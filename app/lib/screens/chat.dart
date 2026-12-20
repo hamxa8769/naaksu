@@ -17,6 +17,7 @@ import '../widgets/media_widgets.dart';
 import '../widgets/read_path_io.dart' if (dart.library.js_interop) '../widgets/read_path_web.dart';
 import 'group.dart';
 import 'security.dart';
+import '../l10n.dart';
 
 const quickReactions = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
@@ -127,7 +128,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final f = await FilePicker.pickFile(type: FileType.image);
     if (f == null) return;
     final bytes = await f.readAsBytes();
-    if (bytes.length > 15 * 1024 * 1024) return _toast('Photo 15 MB se bari hai');
+    if (bytes.length > 15 * 1024 * 1024) return _toast(tr('Photo 15 MB se bari hai', 'The photo is larger than 15 MB'));
     if (!mounted) return;
     final caption = await showDialog<String>(context: context, builder: (_) => _PhotoPreview(bytes: bytes));
     if (caption == null) return;
@@ -142,7 +143,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _startRecording() async {
     try {
-      if (!await _recorder.hasPermission()) return _toast('Mic ki ijazat nahi mili');
+      if (!await _recorder.hasPermission()) return _toast(tr('Mic ki ijazat nahi mili', 'No microphone permission'));
       final encoder = kIsWeb ? AudioEncoder.opus : AudioEncoder.aacLc;
       final path = await newRecordingPath();
       await _recorder.start(RecordConfig(encoder: encoder, numChannels: 1, bitRate: 32000), path: path);
@@ -152,7 +153,7 @@ class _ChatScreenState extends State<ChatScreen> {
         _s.sync.notifyTyping(widget.peerId, status: 'recording');
       });
     } catch (e) {
-      _toast('Recording shuru nahi ho saki (mic nahi mila?)');
+      _toast(tr('Recording shuru nahi ho saki (mic nahi mila?)', 'Could not start recording (no microphone?)'));
     }
   }
 
@@ -167,7 +168,7 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     final path = await _recorder.stop();
     final ms = DateTime.now().difference(started).inMilliseconds;
-    if (path == null || ms < 700) return _toast('Bohat chhota tha, bheja nahi');
+    if (path == null || ms < 700) return _toast(tr('Bohat chhota tha, bheja nahi', 'Too short, not sent'));
     final bytes = await readRecording(path);
     await _s.sync.sendMedia(
       widget.peerId,
@@ -260,7 +261,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   String _authorName(Message m, Map<String, Contact> contacts) {
-    if (m.fromMe) return 'Aap';
+    if (m.fromMe) return tr('Aap', 'You');
     final id = m.senderId ?? m.chatId;
     final c = contacts[id];
     return (c?.name.isNotEmpty ?? false) ? c!.name : (c?.phone ?? '');
@@ -347,7 +348,7 @@ class _ChatScreenState extends State<ChatScreen> {
           const Divider(),
           ListTile(
             leading: const Icon(Icons.reply_rounded),
-            title: const Text('Reply'),
+            title: Text(tr('Jawab dein', 'Reply')),
             onTap: () {
               Navigator.pop(ctx);
               setState(() => _replyTo = m);
@@ -374,7 +375,7 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
           ListTile(
             leading: const Icon(Icons.delete_outline_rounded),
-            title: const Text('Delete for me'),
+            title: Text(tr('Sirf mere liye delete', 'Delete for me')),
             onTap: () {
               _s.db.deleteMessage(m.id);
               Navigator.pop(ctx);
@@ -383,7 +384,7 @@ class _ChatScreenState extends State<ChatScreen> {
           if (canUnsend)
             ListTile(
               leading: const Icon(Icons.delete_forever_rounded, color: Brand.crimson),
-              title: const Text('Delete for everyone', style: TextStyle(color: Brand.crimson)),
+              title: Text(tr('Sab ke liye delete', 'Delete for everyone'), style: TextStyle(color: Brand.crimson)),
               onTap: () {
                 _s.sync.deleteForEveryone(widget.peerId, m.id);
                 Navigator.pop(ctx);
@@ -431,8 +432,8 @@ class _ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
 
   static void _groupCallsSoon(BuildContext context) => ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(const SnackBar(
-      content: Text('Group calls abhi nahi: pehle 1-to-1 calls. Kisi member ko seedha call karein.'),
+    ..showSnackBar(SnackBar(
+      content: Text(tr('Group calls abhi nahi: pehle 1-to-1 calls. Kisi member ko seedha call karein.', 'No group calls yet. Call a member directly.')),
       behavior: SnackBarBehavior.floating,
     ));
 }
@@ -462,9 +463,9 @@ class _PersonTitle extends StatelessWidget {
               String text;
               Color color = hint;
               if (s.sync.state.value != ConnState.online) {
-                text = 'waiting for network…';
+                text = tr('internet ka intezar…', 'waiting for network…');
               } else if (typing != null) {
-                text = typing == 'recording' ? 'recording audio…' : 'typing…';
+                text = typing == 'recording' ? tr('voice note record ho raha hai…', 'recording audio…') : tr('likh rahe hain…', 'typing…');
                 color = Brand.mint;
               } else if (p?.online ?? false) {
                 text = 'online';
@@ -521,7 +522,7 @@ class _GroupTitle extends StatelessWidget {
     final out = <String>[];
     for (final id in ids) {
       if (id == s.myId) {
-        out.add('Aap');
+        out.add(tr('Aap', 'You'));
         continue;
       }
       final c = await s.db.contact(id);
@@ -672,7 +673,7 @@ class _Bubble extends StatelessWidget {
         content = Row(mainAxisSize: MainAxisSize.min, children: [
           Icon(Icons.block_rounded, size: 16, color: c.meta),
           const SizedBox(width: 6),
-          Flexible(child: textWithMeta(me ? 'Aap ne ye message delete kar diya' : 'Ye message delete kar diya gaya', style: FontStyle.italic, color: c.meta)),
+          Flexible(child: textWithMeta(me ? tr('Aap ne ye message delete kar diya', 'You deleted this message') : tr('Ye message delete kar diya gaya', 'This message was deleted'), style: FontStyle.italic, color: c.meta)),
         ]);
       case 'voice' when media != null:
         content = Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
@@ -849,7 +850,7 @@ class _EmptyChat extends StatelessWidget {
           const SizedBox(width: 8),
           Flexible(
             child: Text(
-              'Messages end-to-end encrypted hain.\nSalam bhej kar baat shuru karein 👋',
+              tr('Messages end-to-end encrypted hain.\nSalam bhej kar baat shuru karein 👋', 'Messages are end-to-end encrypted.\nSay salam to start 👋'),
               textAlign: TextAlign.center,
               style: TextStyle(color: c.meta, height: 1.4),
             ),
@@ -889,11 +890,11 @@ class _E2EBanner extends StatelessWidget {
                   alignment: PlaceholderAlignment.middle,
                   child: Padding(padding: EdgeInsets.only(right: 6), child: Icon(Icons.lock_rounded, size: 14)),
                 ),
-                const TextSpan(
-                  text: 'Messages end-to-end encrypted hain. Is chat ke bahar koi, Naaksu bhi, inhein parh ya sun '
-                      'nahi sakta. ',
+                TextSpan(
+                  text: tr('Messages end-to-end encrypted hain. Is chat ke bahar koi, Naaksu bhi, inhein parh ya sun '
+                      'nahi sakta. ', 'Messages are end-to-end encrypted. Nobody outside this chat, not even Naaksu, can read or listen to them. '),
                 ),
-                if (onTap != null) TextSpan(text: 'Tap karein', style: TextStyle(fontWeight: FontWeight.w600, color: c.meta)),
+                if (onTap != null) TextSpan(text: tr('Tap karein', 'Tap to learn more'), style: TextStyle(fontWeight: FontWeight.w600, color: c.meta)),
               ]),
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12.5, height: 1.35, color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.75)),
@@ -932,7 +933,7 @@ class _Notice extends StatelessWidget {
                 Icon(failed ? Icons.lock_clock_rounded : (security ? Icons.security_rounded : Icons.info_outline_rounded),
                     size: 15, color: c.meta),
                 const SizedBox(width: 6),
-                Flexible(child: Text(m.body, textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, color: c.meta))),
+                Flexible(child: Text(L10n.known(m.body), textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, color: c.meta))),
               ]),
             ),
           ),
@@ -996,7 +997,7 @@ class _RecordingBar extends StatelessWidget {
               decoration: BoxDecoration(color: c.inputBar, borderRadius: BorderRadius.circular(26)),
               child: Row(children: [
                 IconButton(
-                  tooltip: 'Cancel',
+                  tooltip: tr('Rehne dein', 'Cancel'),
                   icon: const Icon(Icons.delete_outline_rounded, color: Brand.crimson),
                   onPressed: onCancel,
                 ),
@@ -1004,7 +1005,7 @@ class _RecordingBar extends StatelessWidget {
                 const SizedBox(width: 8),
                 Text(formatDuration(elapsed), style: const TextStyle(fontSize: 16, fontFeatures: [FontFeature.tabularFigures()])),
                 const SizedBox(width: 12),
-                Expanded(child: Text('Recording ho rahi hai…', style: TextStyle(color: c.meta))),
+                Expanded(child: Text(tr('Recording ho rahi hai…', 'Recording…'), style: TextStyle(color: c.meta))),
               ]),
             ),
           ),
@@ -1151,16 +1152,16 @@ class _PhotoPreviewState extends State<_PhotoPreview> {
           TextField(
             controller: _caption,
             autofocus: true,
-            decoration: const InputDecoration(hintText: 'Caption likhein (zaroori nahi)'),
+            decoration: InputDecoration(hintText: tr('Caption likhein (zaroori nahi)', 'Add a caption (optional)')),
             onSubmitted: (_) => Navigator.pop(context, _caption.text.trim()),
           ),
         ]),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Rehne dein', 'Cancel'))),
           FilledButton.icon(
             onPressed: () => Navigator.pop(context, _caption.text.trim()),
             icon: const Icon(Icons.send_rounded),
-            label: const Text('Bhejein'),
+            label: Text(tr('Bhejein', 'Send')),
           ),
         ],
       );

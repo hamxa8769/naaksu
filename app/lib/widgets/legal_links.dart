@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../config.dart';
+import '../l10n.dart';
 
 /// Opens the server's public Privacy Policy or Terms page in the browser.
 Future<void> openLegalPage(BuildContext context, String page) async {
@@ -23,8 +24,8 @@ class LegalLinks extends StatelessWidget {
       visualDensity: VisualDensity.compact,
       textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
     );
-    return Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-      TextButton(style: style, onPressed: () => openLegalPage(context, 'terms'), child: const Text("Shara'it")),
+    return Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, children: [
+      TextButton(style: style, onPressed: () => openLegalPage(context, 'terms'), child: Text(tr("Shara'it", 'Terms'))),
       const Text('·'),
       TextButton(style: style, onPressed: () => openLegalPage(context, 'privacy'), child: const Text('Privacy policy')),
     ]);

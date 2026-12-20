@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_callkit_incoming/entities/entities.dart';
 import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
+import '../l10n.dart';
 
 /// A call as the phone's own call screen knows it.
 class RingCall {
@@ -63,13 +64,13 @@ class AndroidRinger extends Ringer {
           isShowCallback: false,
           subtitle: 'Missed call',
         ),
-        callingNotification: const NotificationParams(
+        callingNotification: NotificationParams(
           showNotification: true,
           isShowCallback: true,
-          subtitle: 'Call jaari hai',
-          callbackText: 'Khatam',
+          subtitle: tr('Call jaari hai', 'Call in progress'),
+          callbackText: tr('Khatam', 'End'),
         ),
-        android: const AndroidParams(
+        android: AndroidParams(
           isCustomNotification: false,
           isShowLogo: false,
           ringtonePath: 'system_ringtone_default',
@@ -80,7 +81,7 @@ class AndroidRinger extends Ringer {
           missedCallNotificationChannelName: 'Missed calls',
           isShowFullLockedScreen: true,
           isImportant: true,
-          textAccept: 'Uthayein',
+          textAccept: tr('Uthayein', 'Answer'),
           textDecline: 'Reject',
         ),
       );

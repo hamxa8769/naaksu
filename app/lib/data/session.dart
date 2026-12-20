@@ -5,6 +5,7 @@ import '../agent/agent.dart';
 import '../agent/tools.dart';
 import '../calls/call_manager.dart';
 import '../config.dart';
+import '../l10n.dart';
 import 'api.dart';
 import 'backup.dart';
 import 'db.dart';
@@ -46,6 +47,7 @@ class AppPrefs {
   static final agentAI = ValueNotifier('online AI');
 
   static Future<void> load() async {
+    await L10n.load();
     final t = await _storage.read(key: 'naaksu.prefs.theme');
     themeMode.value = ThemeMode.values.firstWhere((m) => m.name == t, orElse: () => ThemeMode.system);
     agentMode.value = await _storage.read(key: 'naaksu.${Config.profile}.agentMode') ?? 'private';

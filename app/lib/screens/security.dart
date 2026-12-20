@@ -5,6 +5,7 @@ import '../data/db.dart';
 import '../data/session.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../l10n.dart';
 
 /// Shows the safety number for one chat. Both people see the same 60 digits;
 /// comparing them in person or on a call proves that the keys are really
@@ -34,12 +35,12 @@ class _SecurityScreenState extends State<SecurityScreen> {
     }
   }
 
-  static const _reasons = {
-    'spam': 'Spam ya fazool messages',
-    'scam': 'Dhoka / fraud',
-    'harassment': 'Tang karna ya dhamki',
-    'inappropriate': 'Ghalat ya fahash content',
-    'other': 'Kuch aur',
+  static Map<String, String> get _reasons => {
+    'spam': tr('Spam ya fazool messages', 'Spam or unwanted messages'),
+    'scam': tr('Dhoka / fraud', 'Scam / fraud'),
+    'harassment': tr('Tang karna ya dhamki', 'Harassment or threats'),
+    'inappropriate': tr('Ghalat ya fahash content', 'Inappropriate or sexual content'),
+    'other': tr('Kuch aur', 'Something else'),
   };
 
   Future<void> _report(String name) async {
@@ -52,7 +53,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setState) => AlertDialog(
-          title: Text('$name ko report karein'),
+          title: Text(tr('$name ko report karein', 'Report $name')),
           content: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               RadioGroup<String>(
@@ -72,27 +73,27 @@ class _SecurityScreenState extends State<SecurityScreen> {
                 controller: note,
                 maxLength: 500,
                 maxLines: 2,
-                decoration: const InputDecoration(hintText: 'Kuch aur batana chahein? (optional)'),
+                decoration: InputDecoration(hintText: tr('Kuch aur batana chahein? (optional)', 'Anything to add? (optional)')),
               ),
               CheckboxListTile(
                 value: includeMessages,
                 onChanged: (v) => setState(() => includeMessages = v ?? false),
                 contentPadding: EdgeInsets.zero,
                 dense: true,
-                title: const Text('Is chat ke aakhri 5 messages saath bhejein'),
-                subtitle: const Text('Naaksu messages khud nahi parh sakta. Sirf aap ki marzi se ye bheje jayenge.'),
+                title: Text(tr('Is chat ke aakhri 5 messages saath bhejein', 'Include the last 5 messages of this chat')),
+                subtitle: Text(tr('Naaksu messages khud nahi parh sakta. Sirf aap ki marzi se ye bheje jayenge.', 'Naaksu cannot read messages by itself. These are sent only if you choose to.')),
               ),
               CheckboxListTile(
                 value: alsoBlock,
                 onChanged: (v) => setState(() => alsoBlock = v ?? false),
                 contentPadding: EdgeInsets.zero,
                 dense: true,
-                title: Text('$name ko block bhi karein'),
+                title: Text(tr('$name ko block bhi karein', 'Also block $name')),
               ),
             ]),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Rehne dein', 'Cancel'))),
             FilledButton(
               style: FilledButton.styleFrom(backgroundColor: Brand.crimson),
               onPressed: () => Navigator.pop(ctx, true),
@@ -116,10 +117,10 @@ class _SecurityScreenState extends State<SecurityScreen> {
       if (!mounted) return;
       if (alsoBlock) setState(() => _blocked = true);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Shukriya, report bhej di gayi. Hum ise dekhenge.')),
+        SnackBar(content: Text(tr('Shukriya, report bhej di gayi. Hum ise dekhenge.', 'Thank you, your report was sent. We will look into it.'))),
       );
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Report nahi gayi: $e')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Report nahi gayi: $e', 'Could not send the report: $e'))));
     }
   }
 
@@ -130,11 +131,11 @@ class _SecurityScreenState extends State<SecurityScreen> {
       final ok = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: Text('$name ko block karein?'),
-          content: const Text('Block karne ke baad in ke messages aur calls aap tak nahi aayenge, '
-              'aur ye aap ka online status nahi dekh sakenge. Inhein pata nahi chalega.'),
+          title: Text(tr('$name ko block karein?', 'Block $name?')),
+          content: Text(tr('Block karne ke baad in ke messages aur calls aap tak nahi aayenge, '
+              'aur ye aap ka online status nahi dekh sakenge. Inhein pata nahi chalega.', 'After blocking, you will not get their messages or calls, and they cannot see when you are online. They are not told.')),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Nahi')),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Nahi', 'No'))),
             FilledButton(
               style: FilledButton.styleFrom(backgroundColor: Brand.crimson),
               onPressed: () => Navigator.pop(ctx, true),
@@ -187,8 +188,8 @@ class _SecurityScreenState extends State<SecurityScreen> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    'Is chat ke messages end-to-end encrypted hain (Signal protocol). '
-                    'Sirf aap aur $name inhein parh sakte hain. Naaksu ka server bhi nahi.',
+                    tr('Is chat ke messages end-to-end encrypted hain (Signal protocol). '
+                    'Sirf aap aur $name inhein parh sakte hain. Naaksu ka server bhi nahi.', 'Messages in this chat are end-to-end encrypted (Signal protocol). Only you and $name can read them. Not even the Naaksu server can.'),
                     style: const TextStyle(height: 1.4),
                   ),
                 ),
@@ -201,16 +202,16 @@ class _SecurityScreenState extends State<SecurityScreen> {
               leading: Icon(_blocked == true ? Icons.check_circle_outline_rounded : Icons.block_rounded,
                   color: _blocked == true ? Brand.mint : Brand.crimson),
               title: Text(
-                _blocked == true ? '$name ko unblock karein' : '$name ko block karein',
+                _blocked == true ? tr('$name ko unblock karein', 'Unblock $name') : tr('$name ko block karein', 'Block $name'),
                 style: TextStyle(color: _blocked == true ? null : Brand.crimson, fontWeight: FontWeight.w600),
               ),
-              subtitle: _blocked == true ? const Text('Abhi blocked: in ke messages aap tak nahi aate') : null,
+              subtitle: _blocked == true ? Text(tr('Abhi blocked: in ke messages aap tak nahi aate', 'Blocked: you do not get their messages')) : null,
               onTap: () => _toggleBlock(name),
             ),
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.flag_outlined, color: Brand.crimson),
-              title: Text('$name ko report karein',
+              title: Text(tr('$name ko report karein', 'Report $name'),
                   style: const TextStyle(color: Brand.crimson, fontWeight: FontWeight.w600)),
               onTap: () => _report(name),
             ),
@@ -230,7 +231,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
                 final n = snap.data;
                 if (n == null) {
                   return Text(
-                    'Pehla message bhejne ya aane ke baad safety number yahan dikhega.',
+                    tr('Pehla message bhejne ya aane ke baad safety number yahan dikhega.', 'The safety number shows here after the first message.'),
                     style: TextStyle(color: c.meta),
                   );
                 }
@@ -239,9 +240,9 @@ class _SecurityScreenState extends State<SecurityScreen> {
             ),
             const SizedBox(height: 16),
             Text(
-              '$name ke saath ye number milayein: saamne baith kar ya call par. Dono taraf '
+              tr('$name ke saath ye number milayein: saamne baith kar ya call par. Dono taraf '
               'same number ho to aap ki baat-cheet mehfooz hai. Number badal jaye to chat mein '
-              'notice aata hai, aur dobara milana behtar hai.',
+              'notice aata hai, aur dobara milana behtar hai.', 'Compare this number with $name, in person or on a call. If both sides see the same number, your conversation is secure. If it ever changes you will see a notice in the chat, and it is best to compare again.'),
               style: TextStyle(color: c.meta, height: 1.4),
             ),
           ]);
@@ -288,7 +289,7 @@ class _NumberGrid extends StatelessWidget {
           onPressed: () {
             Clipboard.setData(ClipboardData(text: groups.join(' ')));
             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Safety number copy ho gaya'), behavior: SnackBarBehavior.floating),
+              SnackBar(content: Text(tr('Safety number copy ho gaya', 'Safety number copied')), behavior: SnackBarBehavior.floating),
             );
           },
           icon: const Icon(Icons.copy_rounded, size: 18),

@@ -12,6 +12,7 @@ import 'agent.dart';
 import 'calls.dart';
 import 'group.dart';
 import 'status.dart';
+import '../l10n.dart';
 
 class HomeScreen extends StatefulWidget {
   final VoidCallback onSignOut;
@@ -34,7 +35,7 @@ class _HomeScreenState extends State<HomeScreen> {
         title: _searching
             ? TextField(
                 autofocus: true,
-                decoration: const InputDecoration(hintText: 'Search…', filled: false, border: InputBorder.none),
+                decoration: InputDecoration(hintText: tr('Talaash karein…', 'Search…'), filled: false, border: InputBorder.none),
                 onChanged: (v) => setState(() => _query = v.toLowerCase()),
               )
             : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -45,7 +46,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     duration: const Duration(milliseconds: 200),
                     child: st == ConnState.online
                         ? const SizedBox.shrink()
-                        : Text(st == ConnState.connecting ? 'Connecting…' : 'Offline · messages will send later',
+                        : Text(st == ConnState.connecting ? tr('Jor rahe hain…', 'Connecting…') : tr('Offline · messages baad mein chale jayenge', 'Offline · messages will send later'),
                             style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: Theme.of(context).hintColor)),
                   ),
                 ),
@@ -69,7 +70,7 @@ class _HomeScreenState extends State<HomeScreen> {
             },
             itemBuilder: (_) => [
               PopupMenuItem(enabled: false, child: Text('${s.myName}\n${s.myPhone}')),
-              const PopupMenuItem(value: 'group', child: Text('Naya group')),
+              PopupMenuItem(value: 'group', child: Text(tr('Naya group', 'New group'))),
               const PopupMenuItem(value: 'settings', child: Text('Settings')),
               const PopupMenuItem(value: 'logout', child: Text('Log out')),
             ],
@@ -84,7 +85,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ]),
       floatingActionButton: switch (_tab) {
         0 => FloatingActionButton(
-            tooltip: 'Nayi chat',
+            tooltip: tr('Nayi chat', 'New chat'),
             onPressed: () => _newMenu(context),
             child: const Icon(Icons.add_comment_rounded),
           ),
@@ -116,8 +117,8 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(
             leading: const CircleAvatar(backgroundColor: Brand.crimson, child: Icon(Icons.person_add_rounded, color: Colors.white)),
-            title: const Text('Nayi chat'),
-            subtitle: const Text('Number se kisi ko dhoondein'),
+            title: Text(tr('Nayi chat', 'New chat')),
+            subtitle: Text(tr('Number ya email se kisi ko dhoondein', 'Find someone by number or email')),
             onTap: () {
               Navigator.pop(ctx);
               _newChat(context);
@@ -125,8 +126,8 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           ListTile(
             leading: const CircleAvatar(backgroundColor: Brand.charcoal, child: Icon(Icons.group_add_rounded, color: Colors.white)),
-            title: const Text('Naya group'),
-            subtitle: const Text('Encrypted group banayein'),
+            title: Text(tr('Naya group', 'New group')),
+            subtitle: Text(tr('Encrypted group banayein', 'Create an encrypted group')),
             onTap: () {
               Navigator.pop(ctx);
               startNewGroup(context);
@@ -162,8 +163,8 @@ class _ChatList extends StatelessWidget {
         if (snap.hasData && rows.isEmpty) {
           return EmptyState(
             icon: Icons.forum_outlined,
-            title: query.isEmpty ? 'Abhi koi chat nahi' : 'Kuch nahi mila',
-            text: query.isEmpty ? 'Neeche + dabayein aur kisi ka number likh kar baat shuru karein.' : '',
+            title: query.isEmpty ? tr('Abhi koi chat nahi', 'No chats yet') : tr('Kuch nahi mila', 'Nothing found'),
+            text: query.isEmpty ? tr('Neeche + dabayein aur kisi ka number ya email likh kar baat shuru karein.', 'Tap + below and enter someone\'s number or email to start.') : '',
           );
         }
         return ValueListenableBuilder(
@@ -227,7 +228,7 @@ class _ChatTile extends StatelessWidget {
                   Padding(padding: const EdgeInsets.only(right: 4), child: StatusTicks(status: row.lastStatus!, color: hint, size: 16)),
                 Expanded(
                   child: Text(
-                    typing != null ? (typing == 'recording' ? 'recording audio…' : 'typing…') : c.lastText,
+                    typing != null ? (typing == 'recording' ? tr('voice note record ho raha hai…', 'recording audio…') : tr('likh rahe hain…', 'typing…')) : L10n.known(c.lastText),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -264,7 +265,7 @@ class _ChatTile extends StatelessWidget {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(
             leading: Icon(row.chat.pinned ? Icons.push_pin_outlined : Icons.push_pin_rounded),
-            title: Text(row.chat.pinned ? 'Unpin chat' : 'Pin chat'),
+            title: Text(row.chat.pinned ? tr('Chat ko upar se hatayein', 'Unpin chat') : tr('Chat ko upar rakhein', 'Pin chat')),
             onTap: () {
               s.db.togglePin(row.chat.peerId, !row.chat.pinned);
               Navigator.pop(context);
@@ -272,7 +273,7 @@ class _ChatTile extends StatelessWidget {
           ),
           ListTile(
             leading: const Icon(Icons.mark_chat_read_outlined),
-            title: const Text('Mark as read'),
+            title: Text(tr('Parha hua mark karein', 'Mark as read')),
             onTap: () {
               s.db.markChatRead(row.chat.peerId);
               Navigator.pop(context);

@@ -9,6 +9,7 @@ import '../data/session.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/media_widgets.dart';
+import '../l10n.dart';
 
 /// Sits above the whole app and shows the call screen whenever a call is
 /// ringing or running, wherever the user is.
@@ -63,11 +64,11 @@ class _CallScreenState extends State<CallScreen> {
   }
 
   String _status(CallInfo c) => switch (c.phase) {
-        CallPhase.ringingOut => 'Ring ho rahi hai…',
-        CallPhase.ringingIn => c.video ? 'Video call aa rahi hai' : 'Voice call aa rahi hai',
-        CallPhase.connecting => 'Jor rahe hain…',
+        CallPhase.ringingOut => tr('Ring ho rahi hai…', 'Ringing…'),
+        CallPhase.ringingIn => c.video ? tr('Video call aa rahi hai', 'Incoming video call') : tr('Voice call aa rahi hai', 'Incoming voice call'),
+        CallPhase.connecting => tr('Jor rahe hain…', 'Connecting…'),
         CallPhase.active => formatDuration(DateTime.now().difference(c.connectedAt ?? DateTime.now())),
-        CallPhase.ended => c.note ?? 'Call khatam',
+        CallPhase.ended => c.note ?? tr('Call khatam', 'Call ended'),
       };
 
   @override
@@ -129,7 +130,7 @@ class _CallScreenState extends State<CallScreen> {
                       _RoundButton(
                         icon: c.video ? Icons.videocam_rounded : Icons.call_rounded,
                         color: Brand.mint,
-                        label: 'Uthayein',
+                        label: tr('Uthayein', 'Answer'),
                         onTap: cm.accept,
                       ),
                     ]),
@@ -155,7 +156,7 @@ class _CallScreenState extends State<CallScreen> {
                         ),
                       if (c.video)
                         _RoundButton(icon: Icons.cameraswitch_rounded, color: Colors.white24, label: 'Switch', onTap: cm.switchCamera),
-                      _RoundButton(icon: Icons.call_end_rounded, color: Brand.crimson, label: 'Khatam', onTap: cm.hangUp),
+                      _RoundButton(icon: Icons.call_end_rounded, color: Brand.crimson, label: tr('Khatam', 'End'), onTap: cm.hangUp),
                     ]),
                   )
                 else

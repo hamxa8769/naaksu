@@ -7,6 +7,7 @@ import '../agent/agent.dart';
 import '../data/session.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../l10n.dart';
 
 /// "Agent" tab: talk or type; the assistant reads chats and, with your tap,
 /// sends messages, calls, makes groups and posts status.
@@ -59,7 +60,7 @@ class _AgentTabState extends State<AgentTab> {
           onError: (_) => setState(() => _listening = false),
         );
     if (!_speechReady) {
-      _toast('Is device par awaaz se likhna dastyab nahi (mic ya ijazat nahi).');
+      _toast(tr('Is device par awaaz se likhna dastyab nahi (mic ya ijazat nahi).', 'Voice typing is not available on this device (no microphone or no permission).'));
       return;
     }
     setState(() {
@@ -86,7 +87,7 @@ class _AgentTabState extends State<AgentTab> {
     for (var i = _spokenUpTo; i < items.length; i++) {
       final it = items[i];
       if (it.role == 'assistant' || it.role == 'approval') {
-        _tts.speak(it.role == 'approval' ? '${it.text}. Ijazat dein?' : it.text);
+        _tts.speak(it.role == 'approval' ? tr('${it.text}. Ijazat dein?', '${it.text}. Do you allow it?') : it.text);
       }
     }
     _spokenUpTo = items.length;
@@ -102,7 +103,7 @@ class _AgentTabState extends State<AgentTab> {
       final name = await services.api.agentName();
       if (!mounted) return;
       if (name == null) {
-        _toast('Smart mode abhi server par dastyab nahi.');
+        _toast(tr('Smart mode abhi server par dastyab nahi.', 'Smart mode is not available on the server right now.'));
         return;
       }
       AppPrefs.agentAI.value = name;
@@ -110,16 +111,16 @@ class _AgentTabState extends State<AgentTab> {
         context: context,
         builder: (ctx) => AlertDialog(
           icon: const Icon(Icons.auto_awesome_rounded, color: Brand.crimson),
-          title: const Text('Smart mode on karein?'),
+          title: Text(tr('Smart mode on karein?', 'Turn on Smart mode?')),
           content: Text(
-            'Smart mode mein agent $name istemal karta hai. Jab aap kuch poochte hain, '
+            tr('Smart mode mein agent $name istemal karta hai. Jab aap kuch poochte hain, '
             'to jo chats agent ko parhni hon woh us waqt $name ko bheji jati hain.\n\n'
             'Private mode mein sab kuch sirf aap ke phone par rehta hai, lekin agent sirf seedhe commands samajhta hai.\n\n'
-            'Message, call, group ya status se pehle agent hamesha aap se poochega.',
+            'Message, call, group ya status se pehle agent hamesha aap se poochega.', 'In Smart mode the agent uses $name. When you ask something, the chats the agent needs to read are sent to $name for that request.\n\nIn Private mode everything stays on your phone, but the agent only understands simple commands.\n\nThe agent always asks you before a message, call, group or status.'),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Private rehne dein')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Smart on')),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Private rehne dein', 'Stay private'))),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Smart on karein', 'Turn on'))),
           ],
         ),
       );
@@ -150,14 +151,14 @@ class _AgentTabState extends State<AgentTab> {
             ),
           ),
           IconButton(
-            tooltip: _speakReplies ? 'Awaaz band' : 'Jawab bol kar sunao',
+            tooltip: _speakReplies ? tr('Awaaz band', 'Voice off') : tr('Jawab bol kar sunao', 'Read answers aloud'),
             icon: Icon(_speakReplies ? Icons.volume_up_rounded : Icons.volume_off_rounded),
             onPressed: () {
               setState(() => _speakReplies = !_speakReplies);
               if (!_speakReplies) _tts.stop();
             },
           ),
-          IconButton(tooltip: 'Nayi baat', icon: const Icon(Icons.refresh_rounded), onPressed: agent.clear),
+          IconButton(tooltip: tr('Nayi baat', 'New conversation'), icon: const Icon(Icons.refresh_rounded), onPressed: agent.clear),
         ]),
       ),
       Expanded(
@@ -198,7 +199,7 @@ class _AgentTabState extends State<AgentTab> {
                   minLines: 1,
                   maxLines: 4,
                   decoration: InputDecoration(
-                    hintText: _listening ? 'Sun raha hoon…' : 'Agent se kahein…',
+                    hintText: _listening ? tr('Sun raha hoon…', 'Listening…') : tr('Agent se kahein…', 'Ask the agent…'),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none),
                   ),
                 ),
@@ -207,12 +208,12 @@ class _AgentTabState extends State<AgentTab> {
             const SizedBox(width: 6),
             FloatingActionButton.small(
               heroTag: null,
-              tooltip: 'Bol kar kahein',
+              tooltip: tr('Bol kar kahein', 'Speak'),
               backgroundColor: _listening ? Brand.crimson : null,
               onPressed: _toggleMic,
               child: Icon(_listening ? Icons.stop_rounded : Icons.mic_rounded, color: _listening ? Colors.white : null),
             ),
-            FloatingActionButton.small(heroTag: null, tooltip: 'Bhejein', onPressed: _send, child: const Icon(Icons.send_rounded)),
+            FloatingActionButton.small(heroTag: null, tooltip: tr('Bhejein', 'Send'), onPressed: _send, child: const Icon(Icons.send_rounded)),
           ]),
         ),
       ),
@@ -226,17 +227,17 @@ class _Intro extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const examples = [
-      'Naye messages',
-      'Ali ko message bhejo ke main 5 baje aaunga',
-      'Ali ko call karo',
-      'Status lagao: aaj chhutti hai',
+    final examples = [
+      tr('Naye messages', 'New messages'),
+      tr('Ali ko message bhejo ke main 5 baje aaunga', 'Message Ali that I will come at 5'),
+      tr('Ali ko call karo', 'Call Ali'),
+      tr('Status lagao: aaj chhutti hai', 'Post status: day off today'),
     ];
     return ListView(padding: const EdgeInsets.all(16), children: [
-      const EmptyState(
+      EmptyState(
         icon: Icons.auto_awesome_rounded,
         title: 'Naaksu Agent',
-        text: 'Likh kar ya bol kar kahein. Message, call, group aur status se pehle main hamesha aap se poochunga.',
+        text: tr('Likh kar ya bol kar kahein. Message, call, group aur status se pehle main hamesha aap se poochunga.', 'Type or speak. I always ask you before a message, call, group or status.'),
       ),
       Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
         for (final e in examples) ActionChip(label: Text(e), onPressed: () => onPick(e)),
@@ -308,16 +309,16 @@ class _ItemView extends StatelessWidget {
               const SizedBox(height: 10),
               if (pending)
                 Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                  TextButton(onPressed: () => onDecide(item, false), child: const Text('Nahi')),
+                  TextButton(onPressed: () => onDecide(item, false), child: Text(tr('Nahi', 'No'))),
                   const SizedBox(width: 8),
                   FilledButton.icon(
                     onPressed: () => onDecide(item, true),
                     icon: const Icon(Icons.check_rounded),
-                    label: const Text('Haan, karo'),
+                    label: Text(tr('Haan, karo', 'Yes, do it')),
                   ),
                 ])
               else
-                Text(item.approved! ? '✅ Ijazat di' : '✖ Mana kar diya', style: TextStyle(color: c.meta)),
+                Text(item.approved! ? tr('✅ Ijazat di', '✅ Allowed') : tr('✖ Mana kar diya', '✖ Declined'), style: TextStyle(color: c.meta)),
             ]),
           ),
         );

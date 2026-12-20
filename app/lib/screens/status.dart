@@ -10,6 +10,7 @@ import '../data/session.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/media_widgets.dart';
+import '../l10n.dart';
 
 const statusColors = [0xFFE63946, 0xFF1A1B24, 0xFF19C39C, 0xFF5B6CFF, 0xFFF08C00, 0xFF9C36B5];
 
@@ -55,24 +56,24 @@ class StatusTab extends StatelessWidget {
                   ),
               ]),
             ),
-            title: const Text('Mera status', style: TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: Text(mine.isEmpty ? 'Update daalne ke liye tap karein' : '${mine.length} update · ${chatListTime(mine.last.ts)}'),
+            title: Text(tr('Mera status', 'My status'), style: TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: Text(mine.isEmpty ? tr('Update daalne ke liye tap karein', 'Tap to add an update') : '${mine.length} update · ${chatListTime(mine.last.ts)}'),
             onTap: () => mine.isEmpty ? composeStatus(context) : _view(context, s.myName, mine),
             trailing: mine.isEmpty
                 ? null
                 : IconButton(icon: const Icon(Icons.add_circle_outline_rounded), onPressed: () => composeStatus(context)),
           ),
-          if (unseen.isNotEmpty) const _Header('Naye updates'),
+          if (unseen.isNotEmpty) _Header(tr('Naye updates', 'New updates')),
           for (final p in unseen) _PersonRow(userId: p.key, items: p.value),
-          if (seen.isNotEmpty) const _Header('Dekhe hue'),
+          if (seen.isNotEmpty) _Header(tr('Dekhe hue', 'Seen')),
           for (final p in seen) _PersonRow(userId: p.key, items: p.value),
           if (people.isEmpty)
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(top: 40),
               child: EmptyState(
                 icon: Icons.blur_circular_rounded,
-                title: 'Abhi koi update nahi',
-                text: 'Contacts ke status 24 ghante ke liye yahan dikhenge. Sab end-to-end encrypted.',
+                title: tr('Abhi koi update nahi', 'No updates yet'),
+                text: tr('Contacts ke status 24 ghante ke liye yahan dikhenge. Sab end-to-end encrypted.', 'Your contacts\' updates show here for 24 hours. All end-to-end encrypted.'),
               ),
             ),
         ]);
@@ -223,7 +224,7 @@ class _TextStatusComposerState extends State<_TextStatusComposer> {
         foregroundColor: Colors.white,
         actions: [
           IconButton(
-            tooltip: 'Rang badlein',
+            tooltip: tr('Rang badlein', 'Change colour'),
             icon: const Icon(Icons.palette_outlined),
             onPressed: () => setState(() => _color = statusColors[(statusColors.indexOf(_color) + 1) % statusColors.length]),
           ),
@@ -253,11 +254,11 @@ class _TextStatusComposerState extends State<_TextStatusComposer> {
             textAlign: TextAlign.center,
             cursorColor: Colors.white,
             style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w600, height: 1.3),
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               filled: false,
               border: InputBorder.none,
               counterStyle: TextStyle(color: Colors.white70),
-              hintText: 'Kuch likhein…',
+              hintText: tr('Kuch likhein…', 'Write something…'),
               hintStyle: TextStyle(color: Colors.white54, fontSize: 30),
             ),
           ),
@@ -368,7 +369,7 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
                   icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
                   onPressed: () => Navigator.pop(context),
                 ),
-                title: Text(mine ? 'Mera status' : widget.name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                title: Text(mine ? tr('Mera status', 'My status') : widget.name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
                 subtitle: Text(chatListTime(st.ts), style: const TextStyle(color: Colors.white70)),
                 trailing: mine
                     ? IconButton(

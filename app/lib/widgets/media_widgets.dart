@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/media.dart';
 import '../data/session.dart';
 import '../theme.dart';
+import '../l10n.dart';
 
 String formatDuration(Duration d) {
   final m = d.inMinutes;
@@ -81,7 +82,7 @@ class _VoiceNoteState extends State<VoiceNote> with _MediaLoader {
       final b = await bytes;
       await _player.play(BytesSource(b, mimeType: widget.media.mime));
     } catch (e) {
-      setState(() => _error = 'Chal nahi saka');
+      setState(() => _error = tr('Chal nahi saka', 'Could not play'));
       _bytes = null;
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -176,7 +177,7 @@ class _EncryptedImageState extends State<EncryptedImage> with _MediaLoader {
       future: bytes,
       builder: (context, snap) {
         if (snap.hasError) {
-          return _placeholder(Icons.broken_image_outlined, 'Photo load nahi hui');
+          return _placeholder(Icons.broken_image_outlined, tr('Photo load nahi hui', 'Photo did not load'));
         }
         if (!snap.hasData) return _placeholder(null, '');
         return GestureDetector(

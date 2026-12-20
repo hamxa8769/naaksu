@@ -9,12 +9,13 @@ import '../config.dart';
 import 'api.dart';
 import 'db.dart';
 import 'media.dart';
+import '../l10n.dart';
 
 /// Wrong password, or a file that was damaged or changed (GCM cannot tell
 /// the two apart).
 class BackupPasswordException implements Exception {
   @override
-  String toString() => 'Password ghalat hai, ya backup kharab ho gaya hai.';
+  String toString() => tr('Password ghalat hai, ya backup kharab ho gaya hai.', 'Wrong password, or the backup is damaged.');
 }
 
 /// A key made from the backup password. Kept on this phone (secure storage)
@@ -69,7 +70,7 @@ class BackupFile {
 
   static Uint8List saltOf(Uint8List file) {
     if (file.length < _header + 16 || !listEquals(file.sublist(0, 4), _magic)) {
-      throw const FormatException('Ye Naaksu ka backup nahi hai.');
+      throw FormatException(tr('Ye Naaksu ka backup nahi hai.', 'This is not a Naaksu backup.'));
     }
     return file.sublist(4, 20);
   }
@@ -86,8 +87,8 @@ class BackupFile {
       throw BackupPasswordException();
     }
     final j = jsonDecode(utf8.decode(GZipDecoder().decodeBytes(zipped))) as Map<String, dynamic>;
-    if (j['v'] != 1) throw const FormatException('Ye backup naye version ka hai. Pehle app update karein.');
-    if (j['user'] != userId) throw const FormatException('Ye backup kisi aur account ka hai.');
+    if (j['v'] != 1) throw FormatException(tr('Ye backup naye version ka hai. Pehle app update karein.', 'This backup is from a newer version. Update the app first.'));
+    if (j['user'] != userId) throw FormatException(tr('Ye backup kisi aur account ka hai.', 'This backup belongs to another account.'));
     final tables = j['tables'] as Map<String, dynamic>;
     var messages = 0;
     await db.transaction(() async {
@@ -146,7 +147,7 @@ class BackupService {
     _running = true;
     try {
       final file = await BackupFile.create(db, userId, k);
-      if (file.length > maxBytes) throw ApiException(413, 'Backup 16 MB se bara hai. Kuch purani chats mitayein.');
+      if (file.length > maxBytes) throw ApiException(413, tr('Backup 16 MB se bara hai. Kuch purani chats mitayein.', 'The backup is over 16 MB. Delete some old chats.'));
       await api.uploadBackup(file);
       await _storage.write(key: '$_p.last', value: '${DateTime.now().millisecondsSinceEpoch}');
     } finally {

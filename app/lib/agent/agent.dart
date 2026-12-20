@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../data/api.dart';
 import 'tools.dart';
+import '../l10n.dart';
 
 /// One line in the agent screen.
 class AgentItem {
@@ -73,7 +74,7 @@ class AgentController {
     } on ApiException catch (e) {
       _add(AgentItem('error', e.message));
     } catch (e) {
-      _add(AgentItem('error', 'Kuch ghalat ho gaya: $e'));
+      _add(AgentItem('error', tr('Kuch ghalat ho gaya: $e', 'Something went wrong: $e')));
     } finally {
       busy.value = false;
     }
@@ -97,11 +98,11 @@ class AgentController {
       }
       final stop = resp['stop_reason'];
       if (stop == 'refusal') {
-        _add(AgentItem('error', 'Ye kaam agent nahi kar sakta.'));
+        _add(AgentItem('error', tr('Ye kaam agent nahi kar sakta.', 'The agent cannot do this.')));
         return;
       }
       if (stop == 'max_tokens') {
-        _add(AgentItem('error', 'Jawab lamba ho gaya aur beech mein ruk gaya.'));
+        _add(AgentItem('error', tr('Jawab lamba ho gaya aur beech mein ruk gaya.', 'The answer was too long and stopped halfway.')));
         return;
       }
       if (stop != 'tool_use') return;
@@ -117,15 +118,15 @@ class AgentController {
       }
       _history.add({'role': 'user', 'content': results});
     }
-    _add(AgentItem('error', 'Bohat qadam ho gaye, yahin rok diya. Dobara thora wazeh likhein.'));
+    _add(AgentItem('error', tr('Bohat qadam ho gaye, yahin rok diya. Dobara thora wazeh likhein.', 'That took too many steps, so it stopped here. Please ask again a little more clearly.')));
   }
 
   static String _toolLabel(String name, Map<String, dynamic> input) => switch (name) {
-        'list_chats' => 'Chats dekh raha hoon…',
-        'find_contact' => '"${input['query']}" dhoond raha hoon…',
-        'read_messages' => 'Messages parh raha hoon…',
-        'search_messages' => '"${input['query']}" talaash kar raha hoon…',
-        'list_statuses' => 'Status dekh raha hoon…',
+        'list_chats' => tr('Chats dekh raha hoon…', 'Looking at your chats…'),
+        'find_contact' => tr('"${input['query']}" dhoond raha hoon…', 'Looking for "${input['query']}"…'),
+        'read_messages' => tr('Messages parh raha hoon…', 'Reading messages…'),
+        'search_messages' => tr('"${input['query']}" talaash kar raha hoon…', 'Searching for "${input['query']}"…'),
+        'list_statuses' => tr('Status dekh raha hoon…', 'Looking at status updates…'),
         _ => '$name…',
       };
 
@@ -136,13 +137,13 @@ class AgentController {
     if (cmd == null) {
       _add(AgentItem(
         'assistant',
-        'Private mode mein main ye kar sakta hoon:\n'
+        tr('Private mode mein main ye kar sakta hoon:\n'
             '• "Ali ko message bhejo ke main 5 baje aaunga"\n'
             '• "Ali ko call karo" / "Ali ko video call karo"\n'
             '• "Ali ke messages sunao"\n'
             '• "Naye messages" (unread)\n'
             '• "Status lagao: aaj chhutti hai"\n'
-            'Mushkil kaam (summary, jawab likhna) ke liye upar Smart mode on karein.',
+            'Mushkil kaam (summary, jawab likhna) ke liye upar Smart mode on karein.', 'In Private mode I can do this:\n• "Message Ali that I will come at 5"\n• "Call Ali" / "Video call Ali"\n• "Read messages from Ali"\n• "New messages" (unread)\n• "Post status: day off today"\nFor harder things (summaries, writing replies) turn on Smart mode above.'),
       ));
       return;
     }
@@ -150,26 +151,26 @@ class AgentController {
     if (cmd.who != null) {
       final found = jsonDecode((await tools.run('find_contact', {'query': cmd.who}, _approve)).$1);
       if (found is! List || found.isEmpty) {
-        _add(AgentItem('assistant', '"${cmd.who}" naam ka koi contact nahi mila.'));
+        _add(AgentItem('assistant', tr('"${cmd.who}" naam ka koi contact nahi mila.', 'I found no contact called "${cmd.who}".')));
         return;
       }
       target = (found.first as Map)['chat_id'] as String;
     }
     switch (cmd.kind) {
       case 'send':
-        await _say(await tools.run('send_message', {'chat_id': target, 'text': cmd.text}, _approve), 'Bhej diya ✅');
+        await _say(await tools.run('send_message', {'chat_id': target, 'text': cmd.text}, _approve), tr('Bhej diya ✅', 'Sent ✅'));
       case 'call':
-        await _say(await tools.run('start_call', {'chat_id': target, 'video': cmd.video}, _approve), 'Call laga raha hoon 📞');
+        await _say(await tools.run('start_call', {'chat_id': target, 'video': cmd.video}, _approve), tr('Call laga raha hoon 📞', 'Calling 📞'));
       case 'status':
-        await _say(await tools.run('post_status', {'text': cmd.text}, _approve), 'Status lag gaya ✅');
+        await _say(await tools.run('post_status', {'text': cmd.text}, _approve), tr('Status lag gaya ✅', 'Status posted ✅'));
       case 'read':
         final r = jsonDecode((await tools.run('read_messages', {'chat_id': target, 'limit': 8}, _approve)).$1) as Map;
         final lines = [for (final m in (r['messages'] as List)) '${m['from']}: ${m['text']}'];
-        _add(AgentItem('assistant', lines.isEmpty ? 'Is chat mein abhi koi message nahi.' : '${r['chat']} ke aakhri messages:\n${lines.join('\n')}'));
+        _add(AgentItem('assistant', lines.isEmpty ? tr('Is chat mein abhi koi message nahi.', 'There are no messages in this chat yet.') : '${tr('${r['chat']} ke aakhri messages', 'Last messages from ${r['chat']}')}:\n${lines.join('\n')}'));
       case 'unread':
         final r = jsonDecode((await tools.run('list_chats', {'limit': 50}, _approve)).$1) as List;
-        final unread = [for (final c in r) if ((c['unread'] as int) > 0) '${c['name']}: ${c['unread']} naye (${c['last_message']})'];
-        _add(AgentItem('assistant', unread.isEmpty ? 'Koi naya message nahi 🎉' : unread.join('\n')));
+        final unread = [for (final c in r) if ((c['unread'] as int) > 0) '${c['name']}: ${c['unread']} ${tr('naye', 'new')} (${L10n.known('${c['last_message']}')})'];
+        _add(AgentItem('assistant', unread.isEmpty ? tr('Koi naya message nahi 🎉', 'No new messages 🎉') : unread.join('\n')));
     }
   }
 
@@ -178,7 +179,7 @@ class AgentController {
     if (r.$2) {
       _add(AgentItem('error', '${j['error']}'));
     } else if ((j['result'] as String?)?.startsWith('The user declined') ?? false) {
-      _add(AgentItem('assistant', 'Theek hai, nahi kiya.'));
+      _add(AgentItem('assistant', tr('Theek hai, nahi kiya.', 'Okay, I did not do it.')));
     } else {
       _add(AgentItem('assistant', ok));
     }

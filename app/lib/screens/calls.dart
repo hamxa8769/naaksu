@@ -6,6 +6,7 @@ import '../data/session.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/media_widgets.dart';
+import '../l10n.dart';
 
 /// "Calls" tab: the call history, with call-back buttons.
 class CallsTab extends StatelessWidget {
@@ -19,10 +20,10 @@ class CallsTab extends StatelessWidget {
       builder: (context, snap) {
         final calls = snap.data ?? const <CallLogData>[];
         if (snap.hasData && calls.isEmpty) {
-          return const EmptyState(
+          return EmptyState(
             icon: Icons.call_rounded,
-            title: 'Abhi koi call nahi',
-            text: 'Kisi chat mein upar 📞 ya 🎥 dabayein. Calls end-to-end encrypted hain.',
+            title: tr('Abhi koi call nahi', 'No calls yet'),
+            text: tr('Kisi chat mein upar 📞 ya 🎥 dabayein. Calls end-to-end encrypted hain.', 'Tap 📞 or 🎥 at the top of a chat. Calls are end-to-end encrypted.'),
           );
         }
         return ListView.builder(
@@ -47,9 +48,9 @@ class _CallTile extends StatelessWidget {
     final color = missed ? Brand.crimson : Brand.mint;
     final detail = switch (c.result) {
       'answered' => formatDuration(Duration(seconds: c.seconds)),
-      'missed' => c.outgoing ? 'Jawab nahi mila' : 'Missed',
-      'declined' => c.outgoing ? 'Reject hui' : 'Aap ne reject ki',
-      _ => 'Nahi lagi',
+      'missed' => c.outgoing ? tr('Jawab nahi mila', 'No answer') : 'Missed',
+      'declined' => c.outgoing ? tr('Reject hui', 'Declined') : tr('Aap ne reject ki', 'You declined'),
+      _ => tr('Nahi lagi', 'Failed'),
     };
     return StreamBuilder<Contact?>(
       stream: s.db.watchContact(c.peerId),
