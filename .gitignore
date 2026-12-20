@@ -42,3 +42,6 @@ app/android/key.properties
 *.jks
 *.keystore
 deploy/fcm.json
+
+# Built installers
+dist/

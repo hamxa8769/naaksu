@@ -34,6 +34,14 @@ flutter build appbundle --release `
 
 iOS ke liye `flutter build ipa --release` wahi `--dart-define` ke saath (Mac par).
 
+**Seedha installers (store ke baghair):** ek command Windows ka `Naaksu-Setup-<version>.exe` aur Android ki `.apk` bana kar `dist/` folder mein rakhti hai:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File app\tool\build_installers.ps1
+```
+
+Sirf ek chahiye to `-Only windows` ya `-Only android`. Doosra server ho to `-Server https://...`. Zaroori tools script ke shuru mein likhe hain (Windows ke liye Visual Studio Build Tools mein C++ ke saath **ATL** bhi).
+
 **Version:** `app/pubspec.yaml` mein `version: 1.0.0+1`. Har naye upload par `+` ke baad wala number badhana zaroori hai (`1.0.1+2`, `1.0.2+3` ...).
 
 ---
