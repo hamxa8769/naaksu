@@ -77,11 +77,11 @@ What it cannot see: message text, voice notes, photos, group names or members, s
 ## Try it on one Windows PC
 
 ```powershell
-.\local-server.bat          # this computer only
-.\local-server.bat -Phone   # phones on the same WiFi too (asks to open the firewall)
+.\local-server.bat           # this computer and phones on the same WiFi
+.\local-server.bat -OnlyPC   # this computer only
 ```
 
-Then long-press the logo on the app's first screen and enter the address it prints. Sign-in codes appear in the app itself. Data stays in `local-data/`; it never touches a production database. Do not expose it to the internet.
+Then long-press the logo on the app's first screen and enter the address it prints: `localhost` on the computer, the number on a phone. The first run asks whether the WiFi is yours and to open the firewall for it. Sign-in codes appear in the app itself. Data stays in `local-data/`; it never touches a production database. Do not expose it to the internet.
 
 ## Repository layout
 

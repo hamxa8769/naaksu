@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
@@ -46,8 +47,13 @@ class _ServerDialogState extends State<_ServerDialog> {
     if (!ok) {
       return setState(() {
         _busy = false;
-        _error = tr('$server par Naaksu ka server nahi mila. Kya woh chal raha hai, aur phone usi WiFi par hai?',
-            'No Naaksu server found at $server. Is it running, and is the phone on the same WiFi?');
+        // On a phone, "localhost" is the phone itself: an easy mistake.
+        final phone = defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS;
+        _error = phone && const ['localhost', '127.0.0.1'].contains(Uri.parse(server).host)
+            ? tr('Phone par localhost nahi chalta. Server wali window mein PHONE ke saamne likha pata likhein, jaise 192.168.1.12:8080',
+                'localhost does not work on a phone. Enter the address shown next to PHONE in the server window, like 192.168.1.12:8080')
+            : tr('$server par Naaksu ka server nahi mila. Kya woh chal raha hai, aur phone usi WiFi par hai?',
+                'No Naaksu server found at $server. Is it running, and is the phone on the same WiFi?');
       });
     }
     await Config.setServer(server);

@@ -1,9 +1,9 @@
 # Naaksu ka server isi computer par chalata hai, testing ke liye.
 #
-#   .\local-server.bat              sirf isi computer par (Windows app, browser)
-#   .\local-server.bat -Phone       isi WiFi ke phones bhi jur sakein
+#   .\local-server.bat              computer aur isi WiFi ke phones, dono ke liye
+#   .\local-server.bat -OnlyPC      sirf isi computer par
 #   .\local-server.bat -Reset       local accounts aur messages mita kar naya shuru
-#   .\local-server.bat -CloseFirewall   -Phone ki di hui ijazat wapas lein
+#   .\local-server.bat -CloseFirewall   phone ke liye di hui ijazat wapas lein
 #
 # Band karna: Ctrl+C, ya window band kar dein.
 #
@@ -11,7 +11,8 @@
 # database ko ye kabhi nahi chhoota. Login ka code app mein khud dikh jata hai,
 # email nahi jati, is liye isay internet par kabhi na kholein.
 param(
-    [switch]$Phone,
+    [switch]$OnlyPC,
+    [switch]$Phone, # older name; phones are included anyway
     [switch]$Reset,
     [switch]$CloseFirewall,
     [int]$Port = 8080
@@ -83,13 +84,29 @@ $fcm = Get-ChildItem (Join-Path (Split-Path $root) 'naaksu-secrets\*firebase-adm
 if ($fcm) { $env:FCM_CREDENTIALS_FILE = $fcm.FullName }
 
 # ---- network ----
+# Phones too, unless something is in the way; then this computer still works.
 $listen = "127.0.0.1:$Port"
 $ip = $null
-if ($Phone) {
-    $listen = ":$Port"
+$why = ''
+
+# Anyone on the same WiFi can sign in as anyone here (the code is shown on
+# screen), so each network is asked about once.
+function Confirm-Network([string]$name) {
+    $file = Join-Path $data 'trusted-wifi.txt'
+    if ((Test-Path $file) -and ((Get-Content $file -Encoding UTF8) -contains $name)) { return $true }
+    Say "WiFi: `"$name`"" 'Yellow'
+    Say 'Is WiFi par jo bhi ho, is test server se jur sakta hai.'
+    $answer = Read-Host '  Kya ye aap ke ghar ka / apna WiFi hai? (haan likhein)'
+    if ($answer -notmatch '^\s*(haan|han|ha|yes|y)\s*$') { return $false }
+    Add-Content $file $name -Encoding UTF8
+    return $true
+}
+
+function Open-ForPhones {
     $net = Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -and $_.NetAdapter.Status -eq 'Up' } | Select-Object -First 1
-    $ip = @($net.IPv4Address)[0].IPAddress
-    if (-not $ip) { Stop-With 'Computer kisi WiFi ya network se jura hua nahi.' }
+    $found = @($net.IPv4Address)[0].IPAddress
+    if (-not $found) { $script:why = 'computer kisi WiFi se jura hua nahi'; return }
+    if (-not (Confirm-Network $net.NetProfile.Name)) { $script:why = 'ye WiFi aap ka apna nahi'; return }
     $have = Get-NetFirewallRule -DisplayName $rule -ErrorAction SilentlyContinue | Get-NetFirewallApplicationFilter | Where-Object { $_.Program -eq $exe }
     if (-not $have) {
         Say 'Windows ijazat mangega, taake phone is server tak pohanch sake. "Yes" dabayein.' 'Yellow'
@@ -97,16 +114,19 @@ if ($Phone) {
         $q = $exe.Replace("'", "''")
         $ok = Invoke-Firewall ("Get-NetFirewallRule -DisplayName '$rule' -ErrorAction SilentlyContinue | Remove-NetFirewallRule; " +
             "New-NetFirewallRule -DisplayName '$rule' -Direction Inbound -Action Allow -Protocol TCP -Program '$q' -RemoteAddress LocalSubnet -Profile Any | Out-Null")
-        if (-not $ok) { Stop-With 'Ijazat nahi mili. Dobara chalayein aur Yes dabayein, ya -Phone ke baghair chalayein.' }
+        if (-not $ok) { $script:why = 'Windows ki ijazat nahi mili (dobara chala kar Yes dabayein)'; return }
     }
+    $script:ip = $found
+    $script:listen = ":$Port"
 }
+if (-not $OnlyPC) { Open-ForPhones }
 
 # ---- run ----
 Write-Host ''
 Say 'App mein server ka pata (pehli screen par logo ko der tak dabayein):'
-Say "   isi computer par:   localhost:$Port" 'Green'
-if ($ip) { Say "   phone par:          ${ip}:$Port   (phone isi WiFi par ho)" 'Green' }
-else { Say '   phone ke liye:      .\local-server.bat -Phone' }
+Say "   COMPUTER par likhein:   localhost:$Port" 'Green'
+if ($ip) { Say "   PHONE par likhein:      ${ip}:$Port   (phone isi WiFi par ho)" 'Green' }
+elseif ($why) { Say "   PHONE abhi nahi jur sakta: $why" 'Yellow' }
 Write-Host ''
 Say ("AI agent (Smart mode): " + $(if ($env:GEMINI_API_KEY) { 'on' } else { 'off (GEMINI_API_KEY nahi mili)' }))
 Say ("Phone par push:        " + $(if ($fcm) { 'on' } else { 'off' }))

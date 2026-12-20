@@ -51,6 +51,10 @@ void main() {
     await t.enterText(find.byType(TextField), 'localhost:8080');
     await t.tap(find.text('Connect'));
     await t.pumpAndSettle();
+    expect(find.textContaining('localhost does not work on a phone'), findsOneWidget);
+    await t.enterText(find.byType(TextField), '192.168.1.12:8080');
+    await t.tap(find.text('Connect'));
+    await t.pumpAndSettle();
     expect(find.textContaining('No Naaksu server found'), findsOneWidget);
     expect(Config.isBuiltInServer, isTrue);
     await t.pumpWidget(const SizedBox());
