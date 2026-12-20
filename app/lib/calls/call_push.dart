@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../config.dart';
 import '../data/api.dart';
 import '../data/session.dart';
 import '../l10n.dart';
@@ -45,7 +46,8 @@ class CallPush {
     if (type != 'call' && type != 'call_end') return;
     final session = await SessionStore.load();
     if (session == null) return;
-    await L10n.load(); // this runs apart from the app
+    await Config.load(); // this runs apart from the app
+    await L10n.load();
     final api = (server ?? Api())..token = session['token'];
     final r = ringer ?? Ringer.instance;
 

@@ -47,6 +47,7 @@ class AppPrefs {
   static final agentAI = ValueNotifier('online AI');
 
   static Future<void> load() async {
+    await Config.load();
     await L10n.load();
     final t = await _storage.read(key: 'naaksu.prefs.theme');
     themeMode.value = ThemeMode.values.firstWhere((m) => m.name == t, orElse: () => ThemeMode.system);

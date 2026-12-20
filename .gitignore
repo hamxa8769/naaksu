@@ -45,3 +45,6 @@ deploy/fcm.json
 
 # Built installers
 dist/
+
+# Local test server: its database, files and binary
+local-data/

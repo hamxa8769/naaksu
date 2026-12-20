@@ -74,6 +74,15 @@
 What the server can see: who is registered, public keys, who sends to whom and when, who calls whom and when, file sizes, and public profile photos.
 What it cannot see: message text, voice notes, photos, group names or members, status content, call content.
 
+## Try it on one Windows PC
+
+```powershell
+.\local-server.bat          # this computer only
+.\local-server.bat -Phone   # phones on the same WiFi too (asks to open the firewall)
+```
+
+Then long-press the logo on the app's first screen and enter the address it prints. Sign-in codes appear in the app itself. Data stays in `local-data/`; it never touches a production database. Do not expose it to the internet.
+
 ## Repository layout
 
 | Path | What it is |

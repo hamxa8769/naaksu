@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../config.dart';
 import '../data/api.dart';
 import '../data/backup.dart';
 import '../data/session.dart';
@@ -13,6 +14,7 @@ import '../theme.dart';
 import '../widgets/brand.dart';
 import '../widgets/legal_links.dart';
 import '../widgets/logo.dart';
+import '../widgets/server_dialog.dart';
 
 /// Sign-up / sign-in, WhatsApp style:
 /// welcome -> phone number or email -> 6-digit code -> profile (new accounts).
@@ -55,13 +57,22 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   void initState() {
     super.initState();
     L10n.lang.addListener(_languageChanged);
-    _api.signInMethods().then((m) {
-      if (!mounted || m.phone == m.email) return;
-      setState(() {
-        _canChoose = false;
-        _useEmail = m.email;
-      });
+    _askSignInMethods();
+  }
+
+  Future<void> _askSignInMethods() async {
+    final m = await _api.signInMethods();
+    if (!mounted) return;
+    setState(() {
+      _canChoose = m.phone == m.email;
+      if (!_canChoose) _useEmail = m.email;
     });
+  }
+
+  Future<void> _changeServer() async {
+    if (!await askServer(context) || !mounted) return;
+    setState(() => _error = null);
+    await _askSignInMethods();
   }
 
   void _languageChanged() {
@@ -354,7 +365,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   /// Logo, name and what Naaksu stands for.
   Widget _brandStory({required double logo}) => Column(mainAxisSize: MainAxisSize.min, children: [
-        LinkingLogo(size: logo),
+        GestureDetector(onLongPress: _changeServer, child: LinkingLogo(size: logo)),
         const SizedBox(height: 22),
         Wordmark(size: logo * 0.42),
         const SizedBox(height: 8),
@@ -502,6 +513,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             style: _sub.copyWith(fontSize: 12.5),
           ),
           const LegalLinks(),
+          if (!Config.isBuiltInServer)
+            TextButton.icon(
+              onPressed: _changeServer,
+              icon: const Icon(Icons.dns_rounded, size: 16),
+              label: Text('Server: ${Uri.parse(Config.server).authority}'),
+            ),
         ],
       );
 
