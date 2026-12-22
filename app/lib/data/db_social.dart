@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 
 import 'db.dart';
+import 'media.dart';
 
 /// Groups, status, calls, reactions, deletes and the control outbox.
 extension SocialDb on AppDb {
@@ -142,6 +143,74 @@ extension SocialDb on AppDb {
             .write(const ChatsCompanion(lastText: Value('🚫 Ye message delete kar diya gaya')));
       }
       return true;
+    });
+  }
+
+  // ---------------- edit, star, pin ----------------
+
+  /// How long after sending a message may still be edited.
+  static const editWindow = Duration(minutes: 15);
+
+  /// Changes a text message (or a photo's caption). Only its sender may, and
+  /// only within [editWindow] (a little longer for edits arriving late).
+  Future<bool> editMessage(String id, String text, {required String by, required String myId, int? now}) {
+    return transaction(() async {
+      final m = await messageById(id);
+      final t = text.trim();
+      if (m == null || t.isEmpty) return false;
+      final sender = m.fromMe ? myId : (m.senderId ?? m.chatId);
+      final age = (now ?? DateTime.now().millisecondsSinceEpoch) - m.ts;
+      final slack = by == myId ? Duration.zero : const Duration(minutes: 5);
+      if (sender != by || age > (editWindow + slack).inMilliseconds) return false;
+      final String body;
+      if (m.kind == 'text') {
+        body = t;
+      } else if (m.kind == 'image' || m.kind == 'video') {
+        final ref = MediaRefs.withCaption(m.body, t);
+        if (ref == null) return false;
+        body = ref;
+      } else {
+        return false;
+      }
+      if (body == m.body) return true;
+      await (update(messages)..where((x) => x.id.equals(id)))
+          .write(MessagesCompanion(body: Value(body), editedAt: Value(DateTime.now().millisecondsSinceEpoch)));
+      final edited = m.copyWith(body: body);
+      await (update(chats)..where((c) => c.lastMessageId.equals(id))).write(ChatsCompanion(lastText: Value(AppDb.previewOf(edited))));
+      return true;
+    });
+  }
+
+  Future<void> setStarred(Iterable<String> ids, bool on) =>
+      (update(messages)..where((m) => m.id.isIn(ids))).write(MessagesCompanion(starred: Value(on)));
+
+  /// Starred messages from all chats, newest first.
+  Stream<List<Message>> watchStarred() => (select(messages)
+        ..where((m) => m.starred.equals(true) & m.kind.isNotIn(const ['deleted', 'system']))
+        ..orderBy([(m) => OrderingTerm.desc(m.ts)]))
+      .watch();
+
+  /// Pins [messageId] above the chat until [until] (ms); null unpins. The
+  /// message must belong to the chat.
+  Future<bool> pinMessage(String chatId, String? messageId, int until) => transaction(() async {
+        if (messageId != null) {
+          final m = await messageById(messageId);
+          if (m == null || m.chatId != chatId || m.kind == 'deleted') return false;
+        }
+        await (update(chats)..where((c) => c.peerId.equals(chatId))).write(
+            ChatsCompanion(pinnedMessage: Value(messageId), pinnedUntil: Value(messageId == null ? 0 : until)));
+        return true;
+      });
+
+  /// The message pinned in a chat, while its pin lasts.
+  Stream<Message?> watchPinned(String chatId) {
+    final q = select(chats).join([leftOuterJoin(messages, messages.id.equalsExp(chats.pinnedMessage))])
+      ..where(chats.peerId.equals(chatId));
+    return q.watchSingleOrNull().map((row) {
+      final c = row?.readTable(chats);
+      final m = row?.readTableOrNull(messages);
+      if (c == null || m == null || m.kind == 'deleted') return null;
+      return c.pinnedUntil > DateTime.now().millisecondsSinceEpoch ? m : null;
     });
   }
 

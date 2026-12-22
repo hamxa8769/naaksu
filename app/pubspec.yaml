@@ -56,6 +56,12 @@ dependencies:
   firebase_messaging: ^17.2.0
   archive: ^4.7.1
   flutter_callkit_incoming: ^3.1.6
+  image_picker: ^1.2.4
+  video_player: ^2.14.1
+  video_player_win: ^3.3.2
+  video_thumbnail: ^0.5.6
+  open_filex: ^5.0.0
+  permission_handler: ^13.1.1
 
 dev_dependencies:
   flutter_test:

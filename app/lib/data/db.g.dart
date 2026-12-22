@@ -495,6 +495,29 @@ class $ChatsTable extends Chats with TableInfo<$ChatsTable, Chat> {
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _pinnedMessageMeta = const VerificationMeta(
+    'pinnedMessage',
+  );
+  @override
+  late final GeneratedColumn<String> pinnedMessage = GeneratedColumn<String>(
+    'pinned_message',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _pinnedUntilMeta = const VerificationMeta(
+    'pinnedUntil',
+  );
+  @override
+  late final GeneratedColumn<int> pinnedUntil = GeneratedColumn<int>(
+    'pinned_until',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     peerId,
@@ -505,6 +528,8 @@ class $ChatsTable extends Chats with TableInfo<$ChatsTable, Chat> {
     unread,
     pinned,
     isGroup,
+    pinnedMessage,
+    pinnedUntil,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -574,6 +599,24 @@ class $ChatsTable extends Chats with TableInfo<$ChatsTable, Chat> {
         isGroup.isAcceptableOrUnknown(data['is_group']!, _isGroupMeta),
       );
     }
+    if (data.containsKey('pinned_message')) {
+      context.handle(
+        _pinnedMessageMeta,
+        pinnedMessage.isAcceptableOrUnknown(
+          data['pinned_message']!,
+          _pinnedMessageMeta,
+        ),
+      );
+    }
+    if (data.containsKey('pinned_until')) {
+      context.handle(
+        _pinnedUntilMeta,
+        pinnedUntil.isAcceptableOrUnknown(
+          data['pinned_until']!,
+          _pinnedUntilMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -615,6 +658,14 @@ class $ChatsTable extends Chats with TableInfo<$ChatsTable, Chat> {
         DriftSqlType.bool,
         data['${effectivePrefix}is_group'],
       )!,
+      pinnedMessage: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}pinned_message'],
+      ),
+      pinnedUntil: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}pinned_until'],
+      )!,
     );
   }
 
@@ -633,6 +684,8 @@ class Chat extends DataClass implements Insertable<Chat> {
   final int unread;
   final bool pinned;
   final bool isGroup;
+  final String? pinnedMessage;
+  final int pinnedUntil;
   const Chat({
     required this.peerId,
     required this.lastText,
@@ -642,6 +695,8 @@ class Chat extends DataClass implements Insertable<Chat> {
     required this.unread,
     required this.pinned,
     required this.isGroup,
+    this.pinnedMessage,
+    required this.pinnedUntil,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -656,6 +711,10 @@ class Chat extends DataClass implements Insertable<Chat> {
     map['unread'] = Variable<int>(unread);
     map['pinned'] = Variable<bool>(pinned);
     map['is_group'] = Variable<bool>(isGroup);
+    if (!nullToAbsent || pinnedMessage != null) {
+      map['pinned_message'] = Variable<String>(pinnedMessage);
+    }
+    map['pinned_until'] = Variable<int>(pinnedUntil);
     return map;
   }
 
@@ -671,6 +730,10 @@ class Chat extends DataClass implements Insertable<Chat> {
       unread: Value(unread),
       pinned: Value(pinned),
       isGroup: Value(isGroup),
+      pinnedMessage: pinnedMessage == null && nullToAbsent
+          ? const Value.absent()
+          : Value(pinnedMessage),
+      pinnedUntil: Value(pinnedUntil),
     );
   }
 
@@ -688,6 +751,8 @@ class Chat extends DataClass implements Insertable<Chat> {
       unread: serializer.fromJson<int>(json['unread']),
       pinned: serializer.fromJson<bool>(json['pinned']),
       isGroup: serializer.fromJson<bool>(json['isGroup']),
+      pinnedMessage: serializer.fromJson<String?>(json['pinnedMessage']),
+      pinnedUntil: serializer.fromJson<int>(json['pinnedUntil']),
     );
   }
   @override
@@ -702,6 +767,8 @@ class Chat extends DataClass implements Insertable<Chat> {
       'unread': serializer.toJson<int>(unread),
       'pinned': serializer.toJson<bool>(pinned),
       'isGroup': serializer.toJson<bool>(isGroup),
+      'pinnedMessage': serializer.toJson<String?>(pinnedMessage),
+      'pinnedUntil': serializer.toJson<int>(pinnedUntil),
     };
   }
 
@@ -714,6 +781,8 @@ class Chat extends DataClass implements Insertable<Chat> {
     int? unread,
     bool? pinned,
     bool? isGroup,
+    Value<String?> pinnedMessage = const Value.absent(),
+    int? pinnedUntil,
   }) => Chat(
     peerId: peerId ?? this.peerId,
     lastText: lastText ?? this.lastText,
@@ -725,6 +794,10 @@ class Chat extends DataClass implements Insertable<Chat> {
     unread: unread ?? this.unread,
     pinned: pinned ?? this.pinned,
     isGroup: isGroup ?? this.isGroup,
+    pinnedMessage: pinnedMessage.present
+        ? pinnedMessage.value
+        : this.pinnedMessage,
+    pinnedUntil: pinnedUntil ?? this.pinnedUntil,
   );
   Chat copyWithCompanion(ChatsCompanion data) {
     return Chat(
@@ -740,6 +813,12 @@ class Chat extends DataClass implements Insertable<Chat> {
       unread: data.unread.present ? data.unread.value : this.unread,
       pinned: data.pinned.present ? data.pinned.value : this.pinned,
       isGroup: data.isGroup.present ? data.isGroup.value : this.isGroup,
+      pinnedMessage: data.pinnedMessage.present
+          ? data.pinnedMessage.value
+          : this.pinnedMessage,
+      pinnedUntil: data.pinnedUntil.present
+          ? data.pinnedUntil.value
+          : this.pinnedUntil,
     );
   }
 
@@ -753,7 +832,9 @@ class Chat extends DataClass implements Insertable<Chat> {
           ..write('lastTs: $lastTs, ')
           ..write('unread: $unread, ')
           ..write('pinned: $pinned, ')
-          ..write('isGroup: $isGroup')
+          ..write('isGroup: $isGroup, ')
+          ..write('pinnedMessage: $pinnedMessage, ')
+          ..write('pinnedUntil: $pinnedUntil')
           ..write(')'))
         .toString();
   }
@@ -768,6 +849,8 @@ class Chat extends DataClass implements Insertable<Chat> {
     unread,
     pinned,
     isGroup,
+    pinnedMessage,
+    pinnedUntil,
   );
   @override
   bool operator ==(Object other) =>
@@ -780,7 +863,9 @@ class Chat extends DataClass implements Insertable<Chat> {
           other.lastTs == this.lastTs &&
           other.unread == this.unread &&
           other.pinned == this.pinned &&
-          other.isGroup == this.isGroup);
+          other.isGroup == this.isGroup &&
+          other.pinnedMessage == this.pinnedMessage &&
+          other.pinnedUntil == this.pinnedUntil);
 }
 
 class ChatsCompanion extends UpdateCompanion<Chat> {
@@ -792,6 +877,8 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
   final Value<int> unread;
   final Value<bool> pinned;
   final Value<bool> isGroup;
+  final Value<String?> pinnedMessage;
+  final Value<int> pinnedUntil;
   final Value<int> rowid;
   const ChatsCompanion({
     this.peerId = const Value.absent(),
@@ -802,6 +889,8 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
     this.unread = const Value.absent(),
     this.pinned = const Value.absent(),
     this.isGroup = const Value.absent(),
+    this.pinnedMessage = const Value.absent(),
+    this.pinnedUntil = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ChatsCompanion.insert({
@@ -813,6 +902,8 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
     this.unread = const Value.absent(),
     this.pinned = const Value.absent(),
     this.isGroup = const Value.absent(),
+    this.pinnedMessage = const Value.absent(),
+    this.pinnedUntil = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : peerId = Value(peerId);
   static Insertable<Chat> custom({
@@ -824,6 +915,8 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
     Expression<int>? unread,
     Expression<bool>? pinned,
     Expression<bool>? isGroup,
+    Expression<String>? pinnedMessage,
+    Expression<int>? pinnedUntil,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -835,6 +928,8 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
       if (unread != null) 'unread': unread,
       if (pinned != null) 'pinned': pinned,
       if (isGroup != null) 'is_group': isGroup,
+      if (pinnedMessage != null) 'pinned_message': pinnedMessage,
+      if (pinnedUntil != null) 'pinned_until': pinnedUntil,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -848,6 +943,8 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
     Value<int>? unread,
     Value<bool>? pinned,
     Value<bool>? isGroup,
+    Value<String?>? pinnedMessage,
+    Value<int>? pinnedUntil,
     Value<int>? rowid,
   }) {
     return ChatsCompanion(
@@ -859,6 +956,8 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
       unread: unread ?? this.unread,
       pinned: pinned ?? this.pinned,
       isGroup: isGroup ?? this.isGroup,
+      pinnedMessage: pinnedMessage ?? this.pinnedMessage,
+      pinnedUntil: pinnedUntil ?? this.pinnedUntil,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -890,6 +989,12 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
     if (isGroup.present) {
       map['is_group'] = Variable<bool>(isGroup.value);
     }
+    if (pinnedMessage.present) {
+      map['pinned_message'] = Variable<String>(pinnedMessage.value);
+    }
+    if (pinnedUntil.present) {
+      map['pinned_until'] = Variable<int>(pinnedUntil.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -907,6 +1012,8 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
           ..write('unread: $unread, ')
           ..write('pinned: $pinned, ')
           ..write('isGroup: $isGroup, ')
+          ..write('pinnedMessage: $pinnedMessage, ')
+          ..write('pinnedUntil: $pinnedUntil, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -1069,6 +1176,48 @@ class $MessagesTable extends Messages with TableInfo<$MessagesTable, Message> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _editedAtMeta = const VerificationMeta(
+    'editedAt',
+  );
+  @override
+  late final GeneratedColumn<int> editedAt = GeneratedColumn<int>(
+    'edited_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _starredMeta = const VerificationMeta(
+    'starred',
+  );
+  @override
+  late final GeneratedColumn<bool> starred = GeneratedColumn<bool>(
+    'starred',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("starred" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _forwardedMeta = const VerificationMeta(
+    'forwarded',
+  );
+  @override
+  late final GeneratedColumn<bool> forwarded = GeneratedColumn<bool>(
+    'forwarded',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("forwarded" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1085,6 +1234,9 @@ class $MessagesTable extends Messages with TableInfo<$MessagesTable, Message> {
     wireKind,
     senderId,
     replyTo,
+    editedAt,
+    starred,
+    forwarded,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1189,6 +1341,24 @@ class $MessagesTable extends Messages with TableInfo<$MessagesTable, Message> {
         replyTo.isAcceptableOrUnknown(data['reply_to']!, _replyToMeta),
       );
     }
+    if (data.containsKey('edited_at')) {
+      context.handle(
+        _editedAtMeta,
+        editedAt.isAcceptableOrUnknown(data['edited_at']!, _editedAtMeta),
+      );
+    }
+    if (data.containsKey('starred')) {
+      context.handle(
+        _starredMeta,
+        starred.isAcceptableOrUnknown(data['starred']!, _starredMeta),
+      );
+    }
+    if (data.containsKey('forwarded')) {
+      context.handle(
+        _forwardedMeta,
+        forwarded.isAcceptableOrUnknown(data['forwarded']!, _forwardedMeta),
+      );
+    }
     return context;
   }
 
@@ -1254,6 +1424,18 @@ class $MessagesTable extends Messages with TableInfo<$MessagesTable, Message> {
         DriftSqlType.string,
         data['${effectivePrefix}reply_to'],
       ),
+      editedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}edited_at'],
+      )!,
+      starred: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}starred'],
+      )!,
+      forwarded: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}forwarded'],
+      )!,
     );
   }
 
@@ -1278,6 +1460,9 @@ class Message extends DataClass implements Insertable<Message> {
   final String? wireKind;
   final String? senderId;
   final String? replyTo;
+  final int editedAt;
+  final bool starred;
+  final bool forwarded;
   const Message({
     required this.id,
     required this.chatId,
@@ -1293,6 +1478,9 @@ class Message extends DataClass implements Insertable<Message> {
     this.wireKind,
     this.senderId,
     this.replyTo,
+    required this.editedAt,
+    required this.starred,
+    required this.forwarded,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1321,6 +1509,9 @@ class Message extends DataClass implements Insertable<Message> {
     if (!nullToAbsent || replyTo != null) {
       map['reply_to'] = Variable<String>(replyTo);
     }
+    map['edited_at'] = Variable<int>(editedAt);
+    map['starred'] = Variable<bool>(starred);
+    map['forwarded'] = Variable<bool>(forwarded);
     return map;
   }
 
@@ -1348,6 +1539,9 @@ class Message extends DataClass implements Insertable<Message> {
       replyTo: replyTo == null && nullToAbsent
           ? const Value.absent()
           : Value(replyTo),
+      editedAt: Value(editedAt),
+      starred: Value(starred),
+      forwarded: Value(forwarded),
     );
   }
 
@@ -1371,6 +1565,9 @@ class Message extends DataClass implements Insertable<Message> {
       wireKind: serializer.fromJson<String?>(json['wireKind']),
       senderId: serializer.fromJson<String?>(json['senderId']),
       replyTo: serializer.fromJson<String?>(json['replyTo']),
+      editedAt: serializer.fromJson<int>(json['editedAt']),
+      starred: serializer.fromJson<bool>(json['starred']),
+      forwarded: serializer.fromJson<bool>(json['forwarded']),
     );
   }
   @override
@@ -1391,6 +1588,9 @@ class Message extends DataClass implements Insertable<Message> {
       'wireKind': serializer.toJson<String?>(wireKind),
       'senderId': serializer.toJson<String?>(senderId),
       'replyTo': serializer.toJson<String?>(replyTo),
+      'editedAt': serializer.toJson<int>(editedAt),
+      'starred': serializer.toJson<bool>(starred),
+      'forwarded': serializer.toJson<bool>(forwarded),
     };
   }
 
@@ -1409,6 +1609,9 @@ class Message extends DataClass implements Insertable<Message> {
     Value<String?> wireKind = const Value.absent(),
     Value<String?> senderId = const Value.absent(),
     Value<String?> replyTo = const Value.absent(),
+    int? editedAt,
+    bool? starred,
+    bool? forwarded,
   }) => Message(
     id: id ?? this.id,
     chatId: chatId ?? this.chatId,
@@ -1424,6 +1627,9 @@ class Message extends DataClass implements Insertable<Message> {
     wireKind: wireKind.present ? wireKind.value : this.wireKind,
     senderId: senderId.present ? senderId.value : this.senderId,
     replyTo: replyTo.present ? replyTo.value : this.replyTo,
+    editedAt: editedAt ?? this.editedAt,
+    starred: starred ?? this.starred,
+    forwarded: forwarded ?? this.forwarded,
   );
   Message copyWithCompanion(MessagesCompanion data) {
     return Message(
@@ -1443,6 +1649,9 @@ class Message extends DataClass implements Insertable<Message> {
       wireKind: data.wireKind.present ? data.wireKind.value : this.wireKind,
       senderId: data.senderId.present ? data.senderId.value : this.senderId,
       replyTo: data.replyTo.present ? data.replyTo.value : this.replyTo,
+      editedAt: data.editedAt.present ? data.editedAt.value : this.editedAt,
+      starred: data.starred.present ? data.starred.value : this.starred,
+      forwarded: data.forwarded.present ? data.forwarded.value : this.forwarded,
     );
   }
 
@@ -1462,7 +1671,10 @@ class Message extends DataClass implements Insertable<Message> {
           ..write('wire: $wire, ')
           ..write('wireKind: $wireKind, ')
           ..write('senderId: $senderId, ')
-          ..write('replyTo: $replyTo')
+          ..write('replyTo: $replyTo, ')
+          ..write('editedAt: $editedAt, ')
+          ..write('starred: $starred, ')
+          ..write('forwarded: $forwarded')
           ..write(')'))
         .toString();
   }
@@ -1483,6 +1695,9 @@ class Message extends DataClass implements Insertable<Message> {
     wireKind,
     senderId,
     replyTo,
+    editedAt,
+    starred,
+    forwarded,
   );
   @override
   bool operator ==(Object other) =>
@@ -1501,7 +1716,10 @@ class Message extends DataClass implements Insertable<Message> {
           other.wire == this.wire &&
           other.wireKind == this.wireKind &&
           other.senderId == this.senderId &&
-          other.replyTo == this.replyTo);
+          other.replyTo == this.replyTo &&
+          other.editedAt == this.editedAt &&
+          other.starred == this.starred &&
+          other.forwarded == this.forwarded);
 }
 
 class MessagesCompanion extends UpdateCompanion<Message> {
@@ -1519,6 +1737,9 @@ class MessagesCompanion extends UpdateCompanion<Message> {
   final Value<String?> wireKind;
   final Value<String?> senderId;
   final Value<String?> replyTo;
+  final Value<int> editedAt;
+  final Value<bool> starred;
+  final Value<bool> forwarded;
   final Value<int> rowid;
   const MessagesCompanion({
     this.id = const Value.absent(),
@@ -1535,6 +1756,9 @@ class MessagesCompanion extends UpdateCompanion<Message> {
     this.wireKind = const Value.absent(),
     this.senderId = const Value.absent(),
     this.replyTo = const Value.absent(),
+    this.editedAt = const Value.absent(),
+    this.starred = const Value.absent(),
+    this.forwarded = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   MessagesCompanion.insert({
@@ -1552,6 +1776,9 @@ class MessagesCompanion extends UpdateCompanion<Message> {
     this.wireKind = const Value.absent(),
     this.senderId = const Value.absent(),
     this.replyTo = const Value.absent(),
+    this.editedAt = const Value.absent(),
+    this.starred = const Value.absent(),
+    this.forwarded = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        chatId = Value(chatId),
@@ -1573,6 +1800,9 @@ class MessagesCompanion extends UpdateCompanion<Message> {
     Expression<String>? wireKind,
     Expression<String>? senderId,
     Expression<String>? replyTo,
+    Expression<int>? editedAt,
+    Expression<bool>? starred,
+    Expression<bool>? forwarded,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1590,6 +1820,9 @@ class MessagesCompanion extends UpdateCompanion<Message> {
       if (wireKind != null) 'wire_kind': wireKind,
       if (senderId != null) 'sender_id': senderId,
       if (replyTo != null) 'reply_to': replyTo,
+      if (editedAt != null) 'edited_at': editedAt,
+      if (starred != null) 'starred': starred,
+      if (forwarded != null) 'forwarded': forwarded,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1609,6 +1842,9 @@ class MessagesCompanion extends UpdateCompanion<Message> {
     Value<String?>? wireKind,
     Value<String?>? senderId,
     Value<String?>? replyTo,
+    Value<int>? editedAt,
+    Value<bool>? starred,
+    Value<bool>? forwarded,
     Value<int>? rowid,
   }) {
     return MessagesCompanion(
@@ -1626,6 +1862,9 @@ class MessagesCompanion extends UpdateCompanion<Message> {
       wireKind: wireKind ?? this.wireKind,
       senderId: senderId ?? this.senderId,
       replyTo: replyTo ?? this.replyTo,
+      editedAt: editedAt ?? this.editedAt,
+      starred: starred ?? this.starred,
+      forwarded: forwarded ?? this.forwarded,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1675,6 +1914,15 @@ class MessagesCompanion extends UpdateCompanion<Message> {
     if (replyTo.present) {
       map['reply_to'] = Variable<String>(replyTo.value);
     }
+    if (editedAt.present) {
+      map['edited_at'] = Variable<int>(editedAt.value);
+    }
+    if (starred.present) {
+      map['starred'] = Variable<bool>(starred.value);
+    }
+    if (forwarded.present) {
+      map['forwarded'] = Variable<bool>(forwarded.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1698,6 +1946,9 @@ class MessagesCompanion extends UpdateCompanion<Message> {
           ..write('wireKind: $wireKind, ')
           ..write('senderId: $senderId, ')
           ..write('replyTo: $replyTo, ')
+          ..write('editedAt: $editedAt, ')
+          ..write('starred: $starred, ')
+          ..write('forwarded: $forwarded, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -5689,6 +5940,8 @@ typedef $$ChatsTableCreateCompanionBuilder = ChatsCompanion Function({
   Value<int> unread,
   Value<bool> pinned,
   Value<bool> isGroup,
+  Value<String?> pinnedMessage,
+  Value<int> pinnedUntil,
   Value<int> rowid,
 });
 typedef $$ChatsTableUpdateCompanionBuilder = ChatsCompanion Function({
@@ -5700,6 +5953,8 @@ typedef $$ChatsTableUpdateCompanionBuilder = ChatsCompanion Function({
   Value<int> unread,
   Value<bool> pinned,
   Value<bool> isGroup,
+  Value<String?> pinnedMessage,
+  Value<int> pinnedUntil,
   Value<int> rowid,
 });
 
@@ -5748,6 +6003,16 @@ class $$ChatsTableFilterComposer extends Composer<_$AppDb, $ChatsTable> {
 
   ColumnFilters<bool> get isGroup => $composableBuilder(
     column: $table.isGroup,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get pinnedMessage => $composableBuilder(
+    column: $table.pinnedMessage,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get pinnedUntil => $composableBuilder(
+    column: $table.pinnedUntil,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -5799,6 +6064,16 @@ class $$ChatsTableOrderingComposer extends Composer<_$AppDb, $ChatsTable> {
     column: $table.isGroup,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get pinnedMessage => $composableBuilder(
+    column: $table.pinnedMessage,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get pinnedUntil => $composableBuilder(
+    column: $table.pinnedUntil,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$ChatsTableAnnotationComposer extends Composer<_$AppDb, $ChatsTable> {
@@ -5836,6 +6111,16 @@ class $$ChatsTableAnnotationComposer extends Composer<_$AppDb, $ChatsTable> {
 
   GeneratedColumn<bool> get isGroup =>
       $composableBuilder(column: $table.isGroup, builder: (column) => column);
+
+  GeneratedColumn<String> get pinnedMessage => $composableBuilder(
+    column: $table.pinnedMessage,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get pinnedUntil => $composableBuilder(
+    column: $table.pinnedUntil,
+    builder: (column) => column,
+  );
 }
 
 class $$ChatsTableTableManager
@@ -5874,6 +6159,8 @@ class $$ChatsTableTableManager
                 Value<int> unread = const Value.absent(),
                 Value<bool> pinned = const Value.absent(),
                 Value<bool> isGroup = const Value.absent(),
+                Value<String?> pinnedMessage = const Value.absent(),
+                Value<int> pinnedUntil = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ChatsCompanion(
                 peerId: peerId,
@@ -5884,6 +6171,8 @@ class $$ChatsTableTableManager
                 unread: unread,
                 pinned: pinned,
                 isGroup: isGroup,
+                pinnedMessage: pinnedMessage,
+                pinnedUntil: pinnedUntil,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -5896,6 +6185,8 @@ class $$ChatsTableTableManager
                 Value<int> unread = const Value.absent(),
                 Value<bool> pinned = const Value.absent(),
                 Value<bool> isGroup = const Value.absent(),
+                Value<String?> pinnedMessage = const Value.absent(),
+                Value<int> pinnedUntil = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ChatsCompanion.insert(
                 peerId: peerId,
@@ -5906,6 +6197,8 @@ class $$ChatsTableTableManager
                 unread: unread,
                 pinned: pinned,
                 isGroup: isGroup,
+                pinnedMessage: pinnedMessage,
+                pinnedUntil: pinnedUntil,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -5950,6 +6243,9 @@ typedef $$MessagesTableCreateCompanionBuilder = MessagesCompanion Function({
   Value<String?> wireKind,
   Value<String?> senderId,
   Value<String?> replyTo,
+  Value<int> editedAt,
+  Value<bool> starred,
+  Value<bool> forwarded,
   Value<int> rowid,
 });
 typedef $$MessagesTableUpdateCompanionBuilder = MessagesCompanion Function({
@@ -5967,6 +6263,9 @@ typedef $$MessagesTableUpdateCompanionBuilder = MessagesCompanion Function({
   Value<String?> wireKind,
   Value<String?> senderId,
   Value<String?> replyTo,
+  Value<int> editedAt,
+  Value<bool> starred,
+  Value<bool> forwarded,
   Value<int> rowid,
 });
 
@@ -6045,6 +6344,21 @@ class $$MessagesTableFilterComposer extends Composer<_$AppDb, $MessagesTable> {
 
   ColumnFilters<String> get replyTo => $composableBuilder(
     column: $table.replyTo,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get editedAt => $composableBuilder(
+    column: $table.editedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get starred => $composableBuilder(
+    column: $table.starred,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get forwarded => $composableBuilder(
+    column: $table.forwarded,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -6127,6 +6441,21 @@ class $$MessagesTableOrderingComposer
     column: $table.replyTo,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get editedAt => $composableBuilder(
+    column: $table.editedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get starred => $composableBuilder(
+    column: $table.starred,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get forwarded => $composableBuilder(
+    column: $table.forwarded,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$MessagesTableAnnotationComposer
@@ -6181,6 +6510,15 @@ class $$MessagesTableAnnotationComposer
 
   GeneratedColumn<String> get replyTo =>
       $composableBuilder(column: $table.replyTo, builder: (column) => column);
+
+  GeneratedColumn<int> get editedAt =>
+      $composableBuilder(column: $table.editedAt, builder: (column) => column);
+
+  GeneratedColumn<bool> get starred =>
+      $composableBuilder(column: $table.starred, builder: (column) => column);
+
+  GeneratedColumn<bool> get forwarded =>
+      $composableBuilder(column: $table.forwarded, builder: (column) => column);
 }
 
 class $$MessagesTableTableManager
@@ -6225,6 +6563,9 @@ class $$MessagesTableTableManager
                 Value<String?> wireKind = const Value.absent(),
                 Value<String?> senderId = const Value.absent(),
                 Value<String?> replyTo = const Value.absent(),
+                Value<int> editedAt = const Value.absent(),
+                Value<bool> starred = const Value.absent(),
+                Value<bool> forwarded = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => MessagesCompanion(
                 id: id,
@@ -6241,6 +6582,9 @@ class $$MessagesTableTableManager
                 wireKind: wireKind,
                 senderId: senderId,
                 replyTo: replyTo,
+                editedAt: editedAt,
+                starred: starred,
+                forwarded: forwarded,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -6259,6 +6603,9 @@ class $$MessagesTableTableManager
                 Value<String?> wireKind = const Value.absent(),
                 Value<String?> senderId = const Value.absent(),
                 Value<String?> replyTo = const Value.absent(),
+                Value<int> editedAt = const Value.absent(),
+                Value<bool> starred = const Value.absent(),
+                Value<bool> forwarded = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => MessagesCompanion.insert(
                 id: id,
@@ -6275,6 +6622,9 @@ class $$MessagesTableTableManager
                 wireKind: wireKind,
                 senderId: senderId,
                 replyTo: replyTo,
+                editedAt: editedAt,
+                starred: starred,
+                forwarded: forwarded,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

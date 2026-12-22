@@ -33,6 +33,18 @@ class MediaCrypto {
   }
 }
 
+extension MediaRefs on MediaRef {
+  /// The same attachment with a new caption, as a message body; null if
+  /// [body] is not an attachment.
+  static String? withCaption(String body, String caption) {
+    final r = MediaRef.tryParse(body);
+    if (r == null) return null;
+    final j = jsonDecode(body) as Map<String, dynamic>;
+    j['caption'] = caption;
+    return jsonEncode(j);
+  }
+}
+
 /// What a media message's body holds (JSON).
 class MediaRef {
   final String? blob; // server blob id, set once uploaded
@@ -40,8 +52,11 @@ class MediaRef {
   final String? local; // cache key while still in the outbox
   final String mime;
   final int size;
-  final int durationMs; // voice notes
+  final int durationMs; // voice notes and videos
   final String caption;
+  final String name; // documents: the file name
+  final String thumb; // videos: a small JPEG preview, base64
+  final String wave; // voice notes: loudness bars, one letter (a-z) each
 
   const MediaRef({
     this.blob,
@@ -51,6 +66,9 @@ class MediaRef {
     required this.size,
     this.durationMs = 0,
     this.caption = '',
+    this.name = '',
+    this.thumb = '',
+    this.wave = '',
   });
 
   bool get uploaded => blob != null && key != null;
@@ -67,6 +85,9 @@ class MediaRef {
         size: (j['size'] ?? 0) as int,
         durationMs: (j['dur'] ?? 0) as int,
         caption: (j['caption'] ?? '') as String,
+        name: (j['name'] ?? '') as String,
+        thumb: (j['thumb'] ?? '') as String,
+        wave: (j['wave'] ?? '') as String,
       );
     } catch (_) {
       return null;
@@ -82,6 +103,9 @@ class MediaRef {
         'size': size,
         if (durationMs > 0) 'dur': durationMs,
         if (caption.isNotEmpty) 'caption': caption,
+        if (name.isNotEmpty) 'name': name,
+        if (thumb.isNotEmpty) 'thumb': thumb,
+        if (wave.isNotEmpty) 'wave': wave,
       });
 
   MediaRef uploadedAs(String blobId, String keyB64) => MediaRef(
@@ -92,6 +116,9 @@ class MediaRef {
         size: size,
         durationMs: durationMs,
         caption: caption,
+        name: name,
+        thumb: thumb,
+        wave: wave,
       );
 }
 

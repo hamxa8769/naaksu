@@ -1,7 +1,11 @@
 import 'dart:async';
 
+import 'dart:convert';
+
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
+import 'package:image_picker/image_picker.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:record/record.dart';
@@ -13,8 +17,10 @@ import '../data/session.dart';
 import '../data/sync.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/files_io.dart' if (dart.library.js_interop) '../widgets/files_web.dart';
 import '../widgets/media_widgets.dart';
 import '../widgets/read_path_io.dart' if (dart.library.js_interop) '../widgets/read_path_web.dart';
+import 'forward.dart';
 import 'group.dart';
 import 'security.dart';
 import '../l10n.dart';
@@ -45,9 +51,20 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _ready = false;
   Message? _replyTo;
 
+  // Messages chosen with a long press (WhatsApp style), and the one being edited.
+  final _selected = <String>{};
+  Map<String, Message> _byId = const {};
+  Message? _editing;
+
   // Voice recording.
   final _recorder = AudioRecorder();
-  DateTime? _recStart;
+  DateTime? _recStart; // recording (also while paused)
+  DateTime? _recResumed; // when the current stretch began; null while paused
+  Duration _recBefore = Duration.zero; // recorded before the last pause
+  bool _recLocked = false; // hands-free: no need to keep holding
+  Offset _recDrag = Offset.zero; // finger movement while holding the mic
+  final _levels = <double>[]; // loudness, 0..1, ten times a second
+  StreamSubscription<Amplitude>? _ampSub;
   Timer? _recTick;
 
   bool get _group => SocialDb.isGroupId(widget.peerId);
@@ -95,6 +112,7 @@ class _ChatScreenState extends State<ChatScreen> {
   void dispose() {
     _s.sync.closeChat(widget.peerId);
     _recTick?.cancel();
+    _ampSub?.cancel();
     _recorder.dispose();
     _input.dispose();
     _scroll.dispose();
@@ -111,6 +129,15 @@ class _ChatScreenState extends State<ChatScreen> {
   void _send() {
     final text = _input.text;
     if (text.trim().isEmpty) return;
+    final editing = _editing;
+    if (editing != null) {
+      _input.clear();
+      setState(() => _editing = null);
+      _s.sync.editText(widget.peerId, editing.id, text).then((ok) {
+        if (!ok) _toast(tr('Edit ka waqt guzar gaya (15 minute)', 'Too late to edit (15 minutes)'));
+      });
+      return;
+    }
     _input.clear();
     _s.sync.sendText(widget.peerId, text, replyTo: _replyTo?.id);
     setState(() => _replyTo = null);
@@ -122,52 +149,265 @@ class _ChatScreenState extends State<ChatScreen> {
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(text), behavior: SnackBarBehavior.floating));
 
-  // ---------------- photo ----------------
+  // ---------------- attachments ----------------
 
-  Future<void> _pickPhoto() async {
-    final f = await FilePicker.pickFile(type: FileType.image);
+  static const maxFile = 48 * 1024 * 1024; // the server's limit
+  static bool get _hasCamera =>
+      !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
+
+  static String mimeOf(String name) {
+    final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
+    return const {
+          'jpg': 'image/jpeg', 'jpeg': 'image/jpeg', 'png': 'image/png', 'webp': 'image/webp', 'gif': 'image/gif', 'heic': 'image/heic',
+          'mp4': 'video/mp4', 'mov': 'video/quicktime', 'm4v': 'video/mp4', 'webm': 'video/webm', '3gp': 'video/3gpp', 'mkv': 'video/x-matroska',
+          'pdf': 'application/pdf', 'txt': 'text/plain', 'csv': 'text/csv', 'zip': 'application/zip',
+          'doc': 'application/msword', 'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          'xls': 'application/vnd.ms-excel', 'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'ppt': 'application/vnd.ms-powerpoint', 'pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+          'mp3': 'audio/mpeg', 'm4a': 'audio/mp4', 'wav': 'audio/wav', 'ogg': 'audio/ogg', 'apk': 'application/vnd.android.package-archive',
+        }[ext] ??
+        'application/octet-stream';
+  }
+
+  Future<void> _attach() async {
+    final pick = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Wrap(alignment: WrapAlignment.spaceEvenly, spacing: 12, runSpacing: 12, children: [
+            for (final (id, icon, color, label) in [
+              ('doc', Icons.insert_drive_file_rounded, const Color(0xFF7F66FF), tr('Document', 'Document')),
+              if (_hasCamera) ('camera', Icons.photo_camera_rounded, const Color(0xFFFF2E74), tr('Camera', 'Camera')),
+              if (_hasCamera) ('record', Icons.videocam_rounded, const Color(0xFFE63946), tr('Video banayein', 'Record video')),
+              ('gallery', Icons.photo_library_rounded, const Color(0xFFC861F9), tr('Gallery', 'Gallery')),
+            ])
+              InkWell(
+                borderRadius: BorderRadius.circular(16),
+                onTap: () => Navigator.pop(ctx, id),
+                child: SizedBox(
+                  width: 84,
+                  child: Column(children: [
+                    CircleAvatar(radius: 28, backgroundColor: color, child: Icon(icon, color: Colors.white)),
+                    const SizedBox(height: 6),
+                    Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5)),
+                  ]),
+                ),
+              ),
+          ]),
+        ),
+      ),
+    );
+    switch (pick) {
+      case 'doc':
+        await _pickDocument();
+      case 'gallery':
+        await _pickGallery();
+      case 'camera':
+        await _camera(video: false);
+      case 'record':
+        await _camera(video: true);
+    }
+  }
+
+  Future<void> _pickPhoto() => _pickGallery();
+
+  Future<void> _pickGallery() async {
+    final f = await FilePicker.pickFile(type: FileType.media);
     if (f == null) return;
+    final mime = mimeOf(f.name);
     final bytes = await f.readAsBytes();
+    if (mime.startsWith('video/')) return _sendVideo(bytes, f.path, mime);
+    await _sendPhoto(bytes, mime);
+  }
+
+  Future<void> _camera({required bool video}) async {
+    final picker = ImagePicker();
+    // Naaksu also uses the camera for calls, so Android asks for it here first.
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      final perms = [Permission.camera, if (video) Permission.microphone];
+      final got = await perms.request();
+      if (got.values.any((s) => !s.isGranted)) return _toast(tr('Camera ki ijazat nahi mili', 'No camera permission'));
+    }
+    try {
+      final x = video
+          ? await picker.pickVideo(source: ImageSource.camera, maxDuration: const Duration(minutes: 3))
+          : await picker.pickImage(source: ImageSource.camera, imageQuality: 85, maxWidth: 2560);
+      if (x == null) return;
+      final bytes = await x.readAsBytes();
+      if (video) return await _sendVideo(bytes, x.path, mimeOf(x.name.contains('.') ? x.name : '${x.name}.mp4'));
+      await _sendPhoto(bytes, 'image/jpeg');
+    } catch (e) {
+      _toast(tr('Camera nahi khula', 'Could not open the camera'));
+    }
+  }
+
+  Future<void> _sendPhoto(Uint8List bytes, String mime) async {
     if (bytes.length > 15 * 1024 * 1024) return _toast(tr('Photo 15 MB se bari hai', 'The photo is larger than 15 MB'));
     if (!mounted) return;
     final caption = await showDialog<String>(context: context, builder: (_) => _PhotoPreview(bytes: bytes));
     if (caption == null) return;
-    final ext = (f.extension ?? 'jpg').toLowerCase();
-    final mime = ext == 'png' ? 'image/png' : (ext == 'webp' ? 'image/webp' : (ext == 'gif' ? 'image/gif' : 'image/jpeg'));
     await _s.sync.sendMedia(widget.peerId, 'image', bytes, mime, caption: caption, replyTo: _replyTo?.id);
     setState(() => _replyTo = null);
     _toBottom();
   }
 
+  Future<void> _sendVideo(Uint8List bytes, String? path, String mime) async {
+    if (bytes.length > maxFile) return _toast(tr('Video 48 MB se bari hai', 'The video is larger than 48 MB'));
+    final (ms, thumb) = path == null ? (0, null) : await videoInfo(path);
+    if (!mounted) return;
+    final caption = await showDialog<String>(
+      context: context,
+      builder: (_) => _CaptionDialog(
+        preview: VideoTile(
+          media: MediaRef(mime: mime, size: bytes.length, durationMs: ms, thumb: thumb == null ? '' : base64Encode(thumb)),
+          onOpen: () {},
+          radius: BorderRadius.circular(12),
+        ),
+      ),
+    );
+    if (caption == null) return;
+    await _s.sync.sendMedia(widget.peerId, 'video', bytes, mime,
+        durationMs: ms, thumb: thumb == null ? '' : base64Encode(thumb), caption: caption, replyTo: _replyTo?.id);
+    setState(() => _replyTo = null);
+    _toBottom();
+  }
+
+  Future<void> _pickDocument() async {
+    final f = await FilePicker.pickFile();
+    if (f == null) return;
+    final bytes = await f.readAsBytes();
+    if (bytes.length > maxFile) return _toast(tr('File 48 MB se bari hai', 'The file is larger than 48 MB'));
+    if (bytes.isEmpty) return _toast(tr('File khali hai', 'The file is empty'));
+    if (!mounted) return;
+    final ok = await showDialog<String>(
+      context: context,
+      builder: (_) => _CaptionDialog(
+        withCaption: false,
+        preview: FileTile(media: MediaRef(mime: mimeOf(f.name), size: bytes.length, name: f.name), meta: Theme.of(context).hintColor),
+      ),
+    );
+    if (ok == null) return;
+    await _s.sync.sendMedia(widget.peerId, 'file', bytes, mimeOf(f.name), name: f.name, replyTo: _replyTo?.id);
+    setState(() => _replyTo = null);
+    _toBottom();
+  }
+
+  /// Opens the viewer on [m], able to swipe through the chat's other photos
+  /// and videos that are loaded.
+  void _openMedia(Message m, Map<String, Contact> contacts) {
+    final list = _byId.values.where((x) => x.kind == 'image' || x.kind == 'video').toList()..sort((a, b) => a.ts.compareTo(b.ts));
+    final items = <(MediaRef, bool, String)>[];
+    var start = 0;
+    for (final x in list) {
+      final ref = MediaRef.tryParse(x.body);
+      if (ref == null) continue;
+      if (x.id == m.id) start = items.length;
+      items.add((ref, x.kind == 'video', '${_authorName(x, contacts)} · ${chatListTime(x.ts)}'));
+    }
+    if (items.isEmpty) return;
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => MediaViewer(items: items, start: start)));
+  }
+
   // ---------------- voice ----------------
 
-  Future<void> _startRecording() async {
+  Duration get _recElapsed => _recBefore + (_recResumed == null ? Duration.zero : DateTime.now().difference(_recResumed!));
+
+  /// Hold the mic to record, or tap it to record hands-free ([locked]).
+  Future<void> _startRecording({bool locked = false}) async {
+    if (_recStart != null) return;
     try {
       if (!await _recorder.hasPermission()) return _toast(tr('Mic ki ijazat nahi mili', 'No microphone permission'));
       final encoder = kIsWeb ? AudioEncoder.opus : AudioEncoder.aacLc;
       final path = await newRecordingPath();
       await _recorder.start(RecordConfig(encoder: encoder, numChannels: 1, bitRate: 32000), path: path);
-      setState(() => _recStart = DateTime.now());
-      _recTick = Timer.periodic(const Duration(milliseconds: 250), (_) {
+      HapticFeedback.mediumImpact();
+      _levels.clear();
+      setState(() {
+        _recStart = _recResumed = DateTime.now();
+        _recBefore = Duration.zero;
+        _recLocked = locked;
+        _recDrag = Offset.zero;
+      });
+      _ampSub = _recorder.onAmplitudeChanged(const Duration(milliseconds: 100)).listen((a) {
+        if (_recResumed == null) return;
+        // dBFS: about -50 is silence, 0 is as loud as it gets.
+        _levels.add(((a.current + 50) / 50).clamp(0.0, 1.0));
+      });
+      _recTick = Timer.periodic(const Duration(milliseconds: 200), (_) {
         if (mounted) setState(() {});
-        _s.sync.notifyTyping(widget.peerId, status: 'recording');
+        if (_recResumed != null) _s.sync.notifyTyping(widget.peerId, status: 'recording');
       });
     } catch (e) {
       _toast(tr('Recording shuru nahi ho saki (mic nahi mila?)', 'Could not start recording (no microphone?)'));
     }
   }
 
+  Future<void> _pauseRecording() async {
+    if (_recStart == null) return;
+    if (_recResumed != null) {
+      await _recorder.pause();
+      setState(() {
+        _recBefore = _recElapsed;
+        _recResumed = null;
+      });
+    } else {
+      await _recorder.resume();
+      setState(() => _recResumed = DateTime.now());
+    }
+  }
+
+  void _holdMoved(Offset delta) {
+    if (_recStart == null || _recLocked) return;
+    setState(() => _recDrag = delta);
+    if (delta.dy < -70) {
+      HapticFeedback.selectionClick();
+      setState(() => _recLocked = true);
+    } else if (delta.dx < -120) {
+      _stopRecording(send: false);
+    }
+  }
+
+  void _holdEnded() {
+    if (_recStart != null && !_recLocked) _stopRecording(send: true);
+  }
+
+  /// 48 bars from the loudness samples, one letter each (a quiet, z loud).
+  static String _waveOf(List<double> levels) {
+    if (levels.isEmpty) return '';
+    const bars = 48;
+    final out = StringBuffer();
+    for (var i = 0; i < bars; i++) {
+      final from = i * levels.length ~/ bars, to = ((i + 1) * levels.length ~/ bars).clamp(from + 1, levels.length);
+      var peak = 0.0;
+      for (var j = from; j < to && j < levels.length; j++) {
+        if (levels[j] > peak) peak = levels[j];
+      }
+      out.writeCharCode(97 + (peak * 25).round());
+    }
+    return out.toString();
+  }
+
   Future<void> _stopRecording({required bool send}) async {
     final started = _recStart;
+    final ms = _recElapsed.inMilliseconds;
     _recTick?.cancel();
-    setState(() => _recStart = null);
+    await _ampSub?.cancel();
+    _ampSub = null;
+    setState(() {
+      _recStart = _recResumed = null;
+      _recLocked = false;
+      _recDrag = Offset.zero;
+    });
     if (started == null) return;
     if (!send) {
+      HapticFeedback.lightImpact();
       await _recorder.cancel();
+      _s.sync.notifyTyping(widget.peerId, status: 'stop');
       return;
     }
     final path = await _recorder.stop();
-    final ms = DateTime.now().difference(started).inMilliseconds;
     if (path == null || ms < 700) return _toast(tr('Bohat chhota tha, bheja nahi', 'Too short, not sent'));
     final bytes = await readRecording(path);
     await _s.sync.sendMedia(
@@ -176,6 +416,7 @@ class _ChatScreenState extends State<ChatScreen> {
       bytes,
       kIsWeb ? 'audio/webm' : 'audio/mp4',
       durationMs: ms,
+      wave: _waveOf(_levels),
       replyTo: _replyTo?.id,
     );
     setState(() => _replyTo = null);
@@ -186,14 +427,23 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: _ChatAppBar(peerId: widget.peerId),
+    final selecting = _selected.isNotEmpty;
+    return PopScope(
+      canPop: !selecting && _editing == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _clearModes();
+      },
+      child: Scaffold(
+      appBar: selecting
+          ? PreferredSize(preferredSize: const Size.fromHeight(64), child: _selectionBar())
+          : _ChatAppBar(peerId: widget.peerId),
       body: ChatWallpaper(
         child: StreamBuilder<Map<String, Contact>>(
           stream: _contacts,
           builder: (context, contactsSnap) {
             final contacts = contactsSnap.data ?? const {};
             return Column(children: [
+              _PinnedBanner(chatId: widget.peerId, author: (m) => _authorName(m, contacts), onUnpin: () => _s.sync.pin(widget.peerId, null)),
               Expanded(
                 child: Stack(children: [
                   StreamBuilder<List<Message>>(
@@ -202,7 +452,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       final msgs = snap.data ?? const <Message>[];
                       _loadedCount = msgs.length;
                       if (snap.hasData && msgs.isEmpty) return const _EmptyChat();
-                      final byId = {for (final m in msgs) m.id: m};
+                      final byId = _byId = {for (final m in msgs) m.id: m};
                       return StreamBuilder<Map<String, List<Reaction>>>(
                         stream: _reactions,
                         builder: (context, rs) => ListView.builder(
@@ -215,6 +465,13 @@ class _ChatScreenState extends State<ChatScreen> {
                       );
                     },
                   ),
+                  if (_selected.length == 1 && _byId[_selected.first] != null)
+                    Positioned(
+                      top: 8,
+                      left: 0,
+                      right: 0,
+                      child: Center(child: _ReactionStrip(onPick: (e) => _react(_byId[_selected.first]!, e), onMore: () => _moreEmoji(_byId[_selected.first]!))),
+                    ),
                   Positioned(
                     right: 12,
                     bottom: 12,
@@ -231,32 +488,51 @@ class _ChatScreenState extends State<ChatScreen> {
                   ),
                 ]),
               ),
-              if (_replyTo != null)
+              if (_editing != null)
+                _ReplyPreview(
+                  m: _editing!,
+                  author: tr('Message edit karein', 'Edit message'),
+                  onClose: () {
+                    _input.clear();
+                    setState(() => _editing = null);
+                  },
+                )
+              else if (_replyTo != null)
                 _ReplyPreview(
                   m: _replyTo!,
                   author: _authorName(_replyTo!, contacts),
                   onClose: () => setState(() => _replyTo = null),
                 ),
-              if (_recStart != null)
-                _RecordingBar(
-                  elapsed: DateTime.now().difference(_recStart!),
-                  onCancel: () => _stopRecording(send: false),
-                  onSend: () => _stopRecording(send: true),
-                )
-              else
                 _InputBar(
+                  recording: _recStart == null
+                      ? null
+                      : _RecordingPanel(
+                          elapsed: _recElapsed,
+                          levels: _levels,
+                          locked: _recLocked,
+                          paused: _recResumed == null,
+                          drag: _recDrag.dx,
+                          onCancel: () => _stopRecording(send: false),
+                          onPause: _pauseRecording,
+                        ),
+                  onMicHold: () => _startRecording(),
+                  onMicMove: _holdMoved,
+                  onMicRelease: _holdEnded,
+                  onRecordedSend: () => _stopRecording(send: true),
                   controller: _input,
                   focus: _focus,
                   hasText: _hasText,
                   onSend: _send,
-                  onMic: _startRecording,
-                  onPhoto: _pickPhoto,
+                  onMic: () => _startRecording(locked: true),
+                  onAttach: _attach,
+                  onCamera: _hasCamera ? () => _camera(video: false) : _pickPhoto,
                   onTyping: () => _s.sync.notifyTyping(widget.peerId),
                 ),
             ]);
           },
         ),
       ),
+    ),
     );
   }
 
@@ -294,9 +570,10 @@ class _ChatScreenState extends State<ChatScreen> {
       );
     } else {
       final quoted = m.replyTo == null ? null : byId[m.replyTo];
-      item = _SwipeToReply(
+      final picked = _selected.contains(m.id);
+      final bubble = _SwipeToReply(
         key: ValueKey(m.id),
-        onReply: m.kind == 'deleted' ? null : () => setState(() => _replyTo = m),
+        onReply: m.kind == 'deleted' || _selected.isNotEmpty ? null : () => setState(() => _replyTo = m),
         child: _Bubble(
           m: m,
           tail: firstInRun,
@@ -305,8 +582,17 @@ class _ChatScreenState extends State<ChatScreen> {
           quoted: quoted,
           quotedAuthor: quoted == null ? null : _authorName(quoted, contacts),
           reactions: reactions[m.id] ?? const [],
-          onLongPress: () => _actions(m),
+          onLongPress: () => _toggle(m),
+          onTap: _selected.isEmpty ? null : () => _toggle(m),
+          onReactions: () => _showReactions(m, reactions[m.id] ?? const [], contacts),
+          onOpenMedia: () => _openMedia(m, contacts),
         ),
+      );
+      item = AnimatedContainer(
+        key: ValueKey('sel-${m.id}'),
+        duration: const Duration(milliseconds: 150),
+        color: picked ? Brand.crimson.withValues(alpha: 0.14) : Colors.transparent,
+        child: bubble,
       );
     }
     if (!newDay) return Padding(padding: EdgeInsets.only(top: firstInRun ? 8 : 2), child: item);
@@ -320,79 +606,211 @@ class _ChatScreenState extends State<ChatScreen> {
 
   static bool _sameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
 
-  // ---------------- long-press menu ----------------
+  // ---------------- choosing messages ----------------
 
-  void _actions(Message m) {
-    if (m.kind == 'deleted') return;
+  void _toggle(Message m) {
+    if (m.kind == 'deleted' && _selected.isEmpty) return;
     HapticFeedback.selectionClick();
-    final canUnsend = m.fromMe && DateTime.now().millisecondsSinceEpoch - m.ts < const Duration(hours: 48).inMilliseconds;
+    setState(() => _selected.contains(m.id) ? _selected.remove(m.id) : _selected.add(m.id));
+  }
+
+  void _clearModes() => setState(() {
+        _selected.clear();
+        if (_editing != null) _input.clear();
+        _editing = null;
+      });
+
+  List<Message> get _picked => [for (final id in _selected) ?_byId[id]]..sort((a, b) => a.ts.compareTo(b.ts));
+
+  void _react(Message m, String emoji) {
+    _s.sync.react(widget.peerId, m.id, emoji);
+    setState(_selected.clear);
+  }
+
+  Future<void> _moreEmoji(Message m) async {
+    final e = await showModalBottomSheet<String>(context: context, showDragHandle: true, builder: (_) => const _EmojiGrid());
+    if (e != null) _react(m, e);
+  }
+
+  /// Who reacted with what. Tapping your own reaction takes it back.
+  void _showReactions(Message m, List<Reaction> rs, Map<String, Contact> contacts) {
     showModalBottomSheet(
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
+        child: ListView(shrinkWrap: true, children: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-              for (final e in quickReactions)
-                InkWell(
-                  borderRadius: BorderRadius.circular(24),
-                  onTap: () {
-                    _s.sync.react(widget.peerId, m.id, e);
-                    Navigator.pop(ctx);
-                  },
-                  child: Padding(padding: const EdgeInsets.all(8), child: Text(e, style: const TextStyle(fontSize: 28))),
-                ),
-            ]),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text(tr('${rs.length} reactions', '${rs.length} reactions'), style: const TextStyle(fontWeight: FontWeight.w700)),
           ),
-          const Divider(),
-          ListTile(
-            leading: const Icon(Icons.reply_rounded),
-            title: Text(tr('Jawab dein', 'Reply')),
-            onTap: () {
-              Navigator.pop(ctx);
-              setState(() => _replyTo = m);
-              _focus.requestFocus();
-            },
-          ),
-          if (m.kind == 'text')
+          for (final r in rs)
             ListTile(
-              leading: const Icon(Icons.copy_rounded),
-              title: const Text('Copy'),
-              onTap: () {
-                Clipboard.setData(ClipboardData(text: m.body));
-                Navigator.pop(ctx);
-              },
-            ),
-          if (_group && m.fromMe)
-            ListTile(
-              leading: const Icon(Icons.info_outline_rounded),
-              title: const Text('Message info'),
-              onTap: () {
-                Navigator.pop(ctx);
-                showModalBottomSheet(context: context, builder: (_) => GroupReceiptsSheet(messageId: m.id));
-              },
-            ),
-          ListTile(
-            leading: const Icon(Icons.delete_outline_rounded),
-            title: Text(tr('Sirf mere liye delete', 'Delete for me')),
-            onTap: () {
-              _s.db.deleteMessage(m.id);
-              Navigator.pop(ctx);
-            },
-          ),
-          if (canUnsend)
-            ListTile(
-              leading: const Icon(Icons.delete_forever_rounded, color: Brand.crimson),
-              title: Text(tr('Sab ke liye delete', 'Delete for everyone'), style: TextStyle(color: Brand.crimson)),
-              onTap: () {
-                _s.sync.deleteForEveryone(widget.peerId, m.id);
-                Navigator.pop(ctx);
-              },
+              leading: Avatar(name: _nameOf(r.userId, contacts), seed: r.userId, size: 40, photo: contacts[r.userId]?.photo ?? ''),
+              title: Text(r.userId == _s.myId ? tr('Aap', 'You') : _nameOf(r.userId, contacts)),
+              subtitle: r.userId == _s.myId ? Text(tr('Hatane ke liye tap karein', 'Tap to remove')) : null,
+              trailing: Text(r.emoji, style: const TextStyle(fontSize: 24)),
+              onTap: r.userId == _s.myId
+                  ? () {
+                      _s.sync.react(widget.peerId, m.id, '');
+                      Navigator.pop(ctx);
+                    }
+                  : null,
             ),
         ]),
       ),
     );
+  }
+
+  String _nameOf(String id, Map<String, Contact> contacts) {
+    final c = contacts[id];
+    return (c?.name.isNotEmpty ?? false) ? c!.name : (c?.phone ?? '');
+  }
+
+  bool _editable(Message m) =>
+      m.fromMe &&
+      (m.kind == 'text' || m.kind == 'image' || m.kind == 'video') &&
+      DateTime.now().millisecondsSinceEpoch - m.ts < SocialDb.editWindow.inMilliseconds;
+
+  Widget _selectionBar() {
+    final msgs = _picked;
+    final one = msgs.length == 1 ? msgs.first : null;
+    final live = msgs.where((m) => m.kind != 'deleted').toList();
+    final allStarred = live.isNotEmpty && live.every((m) => m.starred);
+    final texts = [
+      for (final m in live)
+        if (m.kind == 'text') m.body else if (MediaRef.tryParse(m.body)?.caption.isNotEmpty ?? false) MediaRef.tryParse(m.body)!.caption,
+    ];
+    return AppBar(
+      toolbarHeight: 64,
+      leading: IconButton(tooltip: tr('Band karein', 'Close'), icon: const Icon(Icons.close_rounded), onPressed: _clearModes),
+      title: Text('${msgs.length}'),
+      actions: [
+        if (one != null && one.kind != 'deleted')
+          IconButton(
+            tooltip: tr('Jawab dein', 'Reply'),
+            icon: const Icon(Icons.reply_rounded),
+            onPressed: () {
+              setState(() {
+                _replyTo = one;
+                _selected.clear();
+              });
+              _focus.requestFocus();
+            },
+          ),
+        if (live.isNotEmpty)
+          IconButton(
+            tooltip: allStarred ? tr('Star hatayein', 'Unstar') : tr('Star karein', 'Star'),
+            icon: Icon(allStarred ? Icons.star_border_rounded : Icons.star_rounded),
+            onPressed: () {
+              _s.sync.setStarred(live.map((m) => m.id), !allStarred);
+              setState(_selected.clear);
+            },
+          ),
+        if (texts.isNotEmpty)
+          IconButton(
+            tooltip: 'Copy',
+            icon: const Icon(Icons.copy_rounded),
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: texts.join('\n')));
+              setState(_selected.clear);
+              _toast(tr('Copy ho gaya', 'Copied'));
+            },
+          ),
+        if (live.isNotEmpty)
+          IconButton(
+            tooltip: 'Forward',
+            icon: const Icon(Icons.shortcut_rounded),
+            onPressed: () => _forward(live),
+          ),
+        IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline_rounded), onPressed: () => _delete(msgs)),
+        if (one != null && one.kind != 'deleted')
+          PopupMenuButton<String>(
+            onSelected: (v) => _more(one, v),
+            itemBuilder: (_) => [
+              if (_editable(one)) PopupMenuItem(value: 'edit', child: Text(tr('Edit karein', 'Edit'))),
+              PopupMenuItem(value: 'pin', child: Text(tr('Pin karein', 'Pin'))),
+              if (_group && one.fromMe) const PopupMenuItem(value: 'info', child: Text('Info')),
+            ],
+          ),
+      ],
+    );
+  }
+
+  Future<void> _forward(List<Message> msgs) async {
+    final targets = await pickForwardTargets(context);
+    if (targets == null || targets.isEmpty) return;
+    await _s.sync.forward(msgs, targets);
+    if (!mounted) return;
+    setState(_selected.clear);
+    _toast(tr('Forward ho gaya', 'Forwarded'));
+  }
+
+  Future<void> _delete(List<Message> msgs) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final forAll = msgs.isNotEmpty &&
+        msgs.every((m) => m.fromMe && m.kind != 'deleted' && now - m.ts < const Duration(hours: 48).inMilliseconds);
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(msgs.length == 1 ? tr('Message delete karein?', 'Delete message?') : tr('${msgs.length} messages delete karein?', 'Delete ${msgs.length} messages?')),
+        actionsOverflowDirection: VerticalDirection.up,
+        actionsOverflowButtonSpacing: 4,
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Rehne dein', 'Cancel'))),
+          TextButton(onPressed: () => Navigator.pop(ctx, 'me'), child: Text(tr('Sirf mere liye delete', 'Delete for me'))),
+          if (forAll)
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, 'all'),
+              child: Text(tr('Sab ke liye delete', 'Delete for everyone'), style: const TextStyle(color: Brand.crimson)),
+            ),
+        ],
+      ),
+    );
+    if (choice == null) return;
+    for (final m in msgs) {
+      if (choice == 'all') {
+        await _s.sync.deleteForEveryone(widget.peerId, m.id);
+      } else {
+        await _s.db.deleteMessage(m.id);
+      }
+    }
+    if (mounted) setState(_selected.clear);
+  }
+
+  Future<void> _more(Message m, String action) async {
+    switch (action) {
+      case 'edit':
+        final text = m.kind == 'text' ? m.body : (MediaRef.tryParse(m.body)?.caption ?? '');
+        setState(() {
+          _selected.clear();
+          _replyTo = null;
+          _editing = m;
+        });
+        _input.text = text;
+        _input.selection = TextSelection.collapsed(offset: text.length);
+        _focus.requestFocus();
+      case 'pin':
+        final lasts = await showDialog<Duration>(
+          context: context,
+          builder: (ctx) => SimpleDialog(
+            title: Text(tr('Kitni der pin rahe?', 'Keep it pinned for')),
+            children: [
+              for (final (d, l) in [
+                (const Duration(hours: 24), tr('24 ghante', '24 hours')),
+                (const Duration(days: 7), tr('7 din', '7 days')),
+                (const Duration(days: 30), tr('30 din', '30 days')),
+              ])
+                SimpleDialogOption(onPressed: () => Navigator.pop(ctx, d), child: Text(l)),
+            ],
+          ),
+        );
+        if (lasts == null) return;
+        await _s.sync.pin(widget.peerId, m.id, lasts: lasts);
+        if (mounted) setState(_selected.clear);
+      case 'info':
+        setState(_selected.clear);
+        showModalBottomSheet(context: context, builder: (_) => GroupReceiptsSheet(messageId: m.id));
+    }
   }
 }
 
@@ -613,6 +1031,9 @@ class _Bubble extends StatelessWidget {
   final String? quotedAuthor;
   final List<Reaction> reactions;
   final VoidCallback onLongPress;
+  final VoidCallback? onTap;
+  final VoidCallback onReactions;
+  final VoidCallback onOpenMedia;
   const _Bubble({
     required this.m,
     required this.tail,
@@ -622,6 +1043,9 @@ class _Bubble extends StatelessWidget {
     required this.quotedAuthor,
     required this.reactions,
     required this.onLongPress,
+    required this.onReactions,
+    required this.onOpenMedia,
+    this.onTap,
   });
 
   @override
@@ -640,18 +1064,20 @@ class _Bubble extends StatelessWidget {
     );
     final maxW = MediaQuery.sizeOf(context).width * 0.78;
 
+    final edited = m.editedAt > 0 && m.kind != 'deleted' ? '${tr('edit hua', 'edited')} ' : '';
     final meta = Row(mainAxisSize: MainAxisSize.min, children: [
-      Text(bubbleTime(m.ts), style: TextStyle(fontSize: 11, color: c.meta)),
+      if (m.starred) ...[Icon(Icons.star_rounded, size: 12, color: c.meta), const SizedBox(width: 2)],
+      Text('$edited${bubbleTime(m.ts)}', style: TextStyle(fontSize: 11, color: c.meta)),
       if (me) ...[const SizedBox(width: 3), StatusTicks(status: m.status, color: c.meta, size: 15)],
     ]);
     // Measured, not spaces: spaces at a line end collapse and would let the
     // text run under the time.
     final timePainter = TextPainter(
-      text: TextSpan(text: bubbleTime(m.ts), style: const TextStyle(fontSize: 11)),
+      text: TextSpan(text: '$edited${bubbleTime(m.ts)}', style: const TextStyle(fontSize: 11)),
       textDirection: TextDirection.ltr,
       textScaler: MediaQuery.textScalerOf(context),
     )..layout();
-    final metaWidth = timePainter.width + (me ? 18 : 0) + 8;
+    final metaWidth = timePainter.width + (me ? 18 : 0) + (m.starred ? 14 : 0) + 8;
     timePainter.dispose();
 
     Widget textWithMeta(String text, {FontStyle? style, Color? color}) => Stack(children: [
@@ -665,7 +1091,7 @@ class _Bubble extends StatelessWidget {
           Positioned(right: 0, bottom: 0, child: meta),
         ]);
 
-    final media = (m.kind == 'voice' || m.kind == 'image') ? MediaRef.tryParse(m.body) : null;
+    final media = const {'voice', 'image', 'video', 'file'}.contains(m.kind) ? MediaRef.tryParse(m.body) : null;
     Widget content;
     var pad = const EdgeInsets.fromLTRB(12, 7, 10, 6);
     switch (m.kind) {
@@ -681,11 +1107,21 @@ class _Bubble extends StatelessWidget {
           meta,
         ]);
         pad = const EdgeInsets.fromLTRB(6, 6, 10, 6);
-      case 'image' when media != null:
+      case 'file' when media != null:
+        pad = const EdgeInsets.fromLTRB(5, 5, 8, 5);
+        content = Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
+          FileTile(media: media, meta: c.meta),
+          const SizedBox(height: 3),
+          meta,
+        ]);
+      case 'image' || 'video' when media != null:
         pad = const EdgeInsets.all(4);
         content = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           Stack(children: [
-            EncryptedImage(media: media, radius: BorderRadius.circular(14)),
+            if (m.kind == 'video')
+              VideoTile(media: media, radius: BorderRadius.circular(14), onOpen: onTap ?? onOpenMedia)
+            else
+              EncryptedImage(media: media, radius: BorderRadius.circular(14), onOpen: onTap ?? onOpenMedia),
             if (media.caption.isEmpty)
               Positioned(
                 right: 6,
@@ -725,6 +1161,15 @@ class _Bubble extends StatelessWidget {
               child: Text(sender!,
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: senderColor(m.senderId ?? ''))),
             ),
+          if (m.forwarded && m.kind != 'deleted')
+            Padding(
+              padding: EdgeInsets.only(bottom: 3, left: pad.left < 8 ? 6 : 0, top: pad.top < 6 ? 3 : 0),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.shortcut_rounded, size: 14, color: c.meta),
+                const SizedBox(width: 3),
+                Text(tr('Forwarded', 'Forwarded'), style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: c.meta)),
+              ]),
+            ),
           if (quoted != null) _Quote(m: quoted!, author: quotedAuthor ?? '', me: me),
           content,
         ]),
@@ -734,6 +1179,7 @@ class _Bubble extends StatelessWidget {
     return Align(
       alignment: me ? Alignment.centerRight : Alignment.centerLeft,
       child: GestureDetector(
+        onTap: onTap,
         onLongPress: onLongPress,
         onSecondaryTap: onLongPress, // right-click on desktop and web
         child: ConstrainedBox(
@@ -743,7 +1189,7 @@ class _Bubble extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               bubble,
-              if (reactions.isNotEmpty) _ReactionChips(reactions: reactions),
+              if (reactions.isNotEmpty) GestureDetector(onTap: onReactions, child: _ReactionChips(reactions: reactions)),
             ],
           ),
         ),
@@ -810,6 +1256,115 @@ class _ReactionChips extends StatelessWidget {
           style: const TextStyle(fontSize: 13),
         ),
       ),
+    );
+  }
+}
+
+/// Six quick reactions and a + for any emoji, over the chosen message.
+class _ReactionStrip extends StatelessWidget {
+  final void Function(String) onPick;
+  final VoidCallback onMore;
+  const _ReactionStrip({required this.onPick, required this.onMore});
+
+  @override
+  Widget build(BuildContext context) => Material(
+        elevation: 6,
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(30),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            for (final e in quickReactions)
+              InkWell(
+                borderRadius: BorderRadius.circular(22),
+                onTap: () => onPick(e),
+                child: Padding(padding: const EdgeInsets.all(7), child: Text(e, style: const TextStyle(fontSize: 26))),
+              ),
+            IconButton(tooltip: tr('Aur emoji', 'More emoji'), onPressed: onMore, icon: const Icon(Icons.add_rounded)),
+          ]),
+        ),
+      );
+}
+
+/// A full set of emoji to react with.
+class _EmojiGrid extends StatelessWidget {
+  const _EmojiGrid();
+
+  static const all = '😀😃😄😁😆😅🤣😂🙂😉😊😇🥰😍🤩😘😗😚😋😛😜🤪😝🤗🤭🤫🤔🤐🤨😐😑😶😏😒🙄😬😮‍💨🤥😌😔😪🤤😴😷🤒🤕🤢🤮🥵🥶🥴😵🤯🤠🥳😎🤓🧐😕😟🙁😮😯😲😳🥺😦😧😨😰😥😢😭😱😖😣😞😓😩😫🥱😤😡😠🤬😈💀💩🤡👻👽🤖😺😸😹😻😼😽🙀😿😾🙈🙉🙊💋💌💘💝💖💗💓💞💕💟❣️💔❤️🧡💛💚💙💜🤎🖤🤍💯💢💥💫💦💨🕳️💬💭💤👋🤚🖐️✋🖖👌🤌🤏✌️🤞🤟🤘🤙👈👉👆🖕👇☝️👍👎✊👊🤛🤜👏🙌👐🤲🤝🙏✍️💪🦾🫶🌹🌸🌺🌻🌷🍀🍁🔥⭐🌟✨⚡🌈☀️🌙🎉🎊🎈🎁🏆⚽🏏🎵🎶☕🍵🍕🍔🍟🍰🎂🍫🍎🍉🇵🇰✅❌❓❗';
+
+  @override
+  Widget build(BuildContext context) {
+    final emoji = all.characters.toList();
+    return SafeArea(
+      child: SizedBox(
+        height: 320,
+        child: GridView.builder(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 48),
+          itemCount: emoji.length,
+          itemBuilder: (_, i) => InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => Navigator.pop(context, emoji[i]),
+            child: Center(child: Text(emoji[i], style: const TextStyle(fontSize: 26))),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The message pinned in this chat, above the conversation.
+class _PinnedBanner extends StatelessWidget {
+  final String chatId;
+  final String Function(Message) author;
+  final VoidCallback onUnpin;
+  const _PinnedBanner({required this.chatId, required this.author, required this.onUnpin});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Services.of(context);
+    final c = Theme.of(context).extension<ChatColors>()!;
+    return StreamBuilder<Message?>(
+      stream: s.db.watchPinned(chatId),
+      builder: (context, snap) {
+        final m = snap.data;
+        if (m == null) return const SizedBox.shrink();
+        return Material(
+          color: c.inputBar,
+          child: InkWell(
+            onTap: () => showDialog(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                title: Text(author(m)),
+                content: Text(AppDb.previewOf(m)),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Theek hai', 'OK'))),
+                  TextButton(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      onUnpin();
+                    },
+                    child: Text(tr('Unpin karein', 'Unpin')),
+                  ),
+                ],
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+              child: Row(children: [
+                Icon(Icons.push_pin_rounded, size: 18, color: c.meta),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(author(m), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Brand.crimson)),
+                    Text(AppDb.previewOf(m), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, color: c.meta)),
+                  ]),
+                ),
+              ]),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -977,46 +1532,74 @@ class _ReplyPreview extends StatelessWidget {
   }
 }
 
-class _RecordingBar extends StatelessWidget {
+/// Timer, live loudness and, depending on the mode, how to cancel or lock
+/// (while holding) or pause and delete (hands-free).
+class _RecordingPanel extends StatelessWidget {
   final Duration elapsed;
+  final List<double> levels;
+  final bool locked;
+  final bool paused;
+  final double drag;
   final VoidCallback onCancel;
-  final VoidCallback onSend;
-  const _RecordingBar({required this.elapsed, required this.onCancel, required this.onSend});
+  final VoidCallback onPause;
+  const _RecordingPanel({
+    required this.elapsed,
+    required this.levels,
+    required this.locked,
+    required this.paused,
+    required this.drag,
+    required this.onCancel,
+    required this.onPause,
+  });
 
   @override
   Widget build(BuildContext context) {
     final c = Theme.of(context).extension<ChatColors>()!;
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-        child: Row(children: [
-          Expanded(
-            child: Container(
-              height: 50,
-              decoration: BoxDecoration(color: c.inputBar, borderRadius: BorderRadius.circular(26)),
-              child: Row(children: [
-                IconButton(
-                  tooltip: tr('Rehne dein', 'Cancel'),
-                  icon: const Icon(Icons.delete_outline_rounded, color: Brand.crimson),
-                  onPressed: onCancel,
+    final recent = levels.length > 40 ? levels.sublist(levels.length - 40) : levels;
+    return Container(
+      height: 50,
+      decoration: BoxDecoration(color: c.inputBar, borderRadius: BorderRadius.circular(26)),
+      child: Row(children: [
+        if (locked)
+          IconButton(tooltip: tr('Mitayein', 'Delete'), icon: const Icon(Icons.delete_outline_rounded, color: Brand.crimson), onPressed: onCancel)
+        else
+          const SizedBox(width: 14),
+        paused ? Icon(Icons.pause_rounded, size: 14, color: c.meta) : const _BlinkDot(),
+        const SizedBox(width: 8),
+        Text(formatDuration(elapsed), style: const TextStyle(fontSize: 16, fontFeatures: [FontFeature.tabularFigures()])),
+        const SizedBox(width: 10),
+        Expanded(
+          child: locked
+              ? Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+                  for (final l in recent)
+                    Expanded(
+                      child: Center(
+                        child: Container(
+                          width: 2.4,
+                          height: 3 + l * 22,
+                          decoration: BoxDecoration(color: Brand.crimson.withValues(alpha: paused ? 0.4 : 0.85), borderRadius: BorderRadius.circular(2)),
+                        ),
+                      ),
+                    ),
+                ])
+              : Opacity(
+                  opacity: (1 + drag / 120).clamp(0.2, 1.0),
+                  child: Row(children: [
+                    Icon(Icons.chevron_left_rounded, color: c.meta),
+                    Flexible(child: Text(tr('Cancel ke liye ghaseetein', 'Slide to cancel'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.meta))),
+                    const SizedBox(width: 6),
+                    Icon(Icons.lock_outline_rounded, size: 16, color: c.meta),
+                    Icon(Icons.keyboard_arrow_up_rounded, size: 18, color: c.meta),
+                  ]),
                 ),
-                const _BlinkDot(),
-                const SizedBox(width: 8),
-                Text(formatDuration(elapsed), style: const TextStyle(fontSize: 16, fontFeatures: [FontFeature.tabularFigures()])),
-                const SizedBox(width: 12),
-                Expanded(child: Text(tr('Recording ho rahi hai…', 'Recording…'), style: TextStyle(color: c.meta))),
-              ]),
-            ),
+        ),
+        if (locked)
+          IconButton(
+            tooltip: paused ? tr('Phir shuru', 'Resume') : tr('Rokein', 'Pause'),
+            icon: Icon(paused ? Icons.mic_rounded : Icons.pause_circle_outline_rounded, color: Brand.crimson),
+            onPressed: onPause,
           ),
-          const SizedBox(width: 6),
-          SizedBox(
-            width: 50,
-            height: 50,
-            child: FloatingActionButton(heroTag: null, elevation: 0, onPressed: onSend, child: const Icon(Icons.send_rounded)),
-          ),
-        ]),
-      ),
+      ]),
     );
   }
 }
@@ -1050,16 +1633,28 @@ class _InputBar extends StatelessWidget {
   final bool hasText;
   final VoidCallback onSend;
   final VoidCallback onMic;
-  final VoidCallback onPhoto;
+  final VoidCallback onAttach;
+  final VoidCallback onCamera;
   final VoidCallback onTyping;
+  final Widget? recording; // in place of the text field while recording
+  final VoidCallback onMicHold;
+  final void Function(Offset) onMicMove;
+  final VoidCallback onMicRelease;
+  final VoidCallback onRecordedSend;
   const _InputBar({
     required this.controller,
     required this.focus,
     required this.hasText,
     required this.onSend,
     required this.onMic,
-    required this.onPhoto,
+    required this.onAttach,
+    required this.onCamera,
     required this.onTyping,
+    required this.onMicHold,
+    required this.onMicMove,
+    required this.onMicRelease,
+    required this.onRecordedSend,
+    this.recording,
   });
 
   @override
@@ -1072,7 +1667,7 @@ class _InputBar extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
         child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
           Expanded(
-            child: Container(
+            child: recording ?? Container(
               decoration: BoxDecoration(color: c.inputBar, borderRadius: BorderRadius.circular(26)),
               child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
                 IconButton(icon: Icon(Icons.emoji_emotions_outlined, color: hint), onPressed: () => focus.requestFocus()),
@@ -1097,23 +1692,36 @@ class _InputBar extends StatelessWidget {
                     ),
                   ),
                 ),
-                IconButton(tooltip: 'Photo', icon: Icon(Icons.image_outlined, color: hint), onPressed: onPhoto),
+                IconButton(tooltip: tr('Attach karein', 'Attach'), icon: Icon(Icons.attach_file_rounded, color: hint), onPressed: onAttach),
+                IconButton(tooltip: tr('Camera', 'Camera'), icon: Icon(Icons.photo_camera_outlined, color: hint), onPressed: onCamera),
               ]),
             ),
           ),
           const SizedBox(width: 6),
-          SizedBox(
-            width: 50,
-            height: 50,
-            child: FloatingActionButton(
-              heroTag: null,
-              elevation: 0,
-              tooltip: hasText ? 'Send' : 'Voice note',
-              onPressed: hasText ? onSend : onMic,
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 150),
-                transitionBuilder: (child, a) => ScaleTransition(scale: a, child: child),
-                child: Icon(hasText ? Icons.send_rounded : Icons.mic_rounded, key: ValueKey(hasText)),
+          // The same button throughout: a finger holding it keeps its gesture
+          // while the text field turns into the recording panel.
+          GestureDetector(
+            onLongPressStart: hasText || recording != null ? null : (_) => onMicHold(),
+            onLongPressMoveUpdate: (d) => onMicMove(d.offsetFromOrigin),
+            onLongPressEnd: (_) => onMicRelease(),
+            child: AnimatedScale(
+              scale: recording != null && !(recording as _RecordingPanel).locked ? 1.35 : 1,
+              duration: const Duration(milliseconds: 150),
+              child: SizedBox(
+                width: 50,
+                height: 50,
+                child: FloatingActionButton(
+                  heroTag: null,
+                  elevation: 0,
+                  tooltip: hasText || recording != null ? 'Send' : tr('Voice note (daba kar rakhein)', 'Voice note (hold)'),
+                  onPressed: recording != null ? onRecordedSend : (hasText ? onSend : onMic),
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 150),
+                    transitionBuilder: (child, a) => ScaleTransition(scale: a, child: child),
+                    child: Icon(hasText || recording != null ? Icons.send_rounded : Icons.mic_rounded,
+                        key: ValueKey(hasText || recording != null)),
+                  ),
+                ),
               ),
             ),
           ),
@@ -1121,6 +1729,49 @@ class _InputBar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Shows what is about to be sent, with an optional caption. Returns the
+/// caption (maybe empty), or null when cancelled.
+class _CaptionDialog extends StatefulWidget {
+  final Widget preview;
+  final bool withCaption;
+  const _CaptionDialog({required this.preview, this.withCaption = true});
+
+  @override
+  State<_CaptionDialog> createState() => _CaptionDialogState();
+}
+
+class _CaptionDialogState extends State<_CaptionDialog> {
+  final _c = TextEditingController();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          widget.preview,
+          if (widget.withCaption) ...[
+            const SizedBox(height: 12),
+            TextField(
+              controller: _c,
+              autofocus: true,
+              maxLines: 3,
+              minLines: 1,
+              onSubmitted: (v) => Navigator.pop(context, v.trim()),
+              decoration: InputDecoration(hintText: tr('Caption likhein (zaroori nahi)', 'Add a caption (optional)')),
+            ),
+          ],
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Rehne dein', 'Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(context, _c.text.trim()), child: Text(tr('Bhejein', 'Send'))),
+        ],
+      );
 }
 
 class _PhotoPreview extends StatefulWidget {

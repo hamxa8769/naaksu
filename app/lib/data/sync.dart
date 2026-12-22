@@ -31,7 +31,7 @@ class CallSignal {
 }
 
 /// Kinds that are shown as chat messages. Everything else is control traffic.
-const _chatKinds = {'text', 'voice', 'image'};
+const _chatKinds = {'text', 'voice', 'image', 'video', 'file'};
 
 /// Opens the WebSocket, keeps it alive with backoff, and keeps the local
 /// database and the server in step. The app always writes to the local
@@ -214,9 +214,10 @@ class SyncEngine {
 
   /// Voice note or photo. The bytes stay on this phone until the upload.
   Future<void> sendMedia(String chatId, String kind, Uint8List bytes, String mime,
-      {int durationMs = 0, String caption = '', String? replyTo}) async {
+      {int durationMs = 0, String caption = '', String name = '', String thumb = '', String wave = '', String? replyTo}) async {
     final local = await media.keepLocal(bytes, mime);
-    final ref = MediaRef(local: local, mime: mime, size: bytes.length, durationMs: durationMs, caption: caption);
+    final ref = MediaRef(
+        local: local, mime: mime, size: bytes.length, durationMs: durationMs, caption: caption, name: name, thumb: thumb, wave: wave);
     await _addAndSend(chatId, kind, ref.encode(), replyTo: replyTo);
   }
 
@@ -263,7 +264,7 @@ class SyncEngine {
 
   /// Media must be uploaded before the message can be encrypted.
   Future<Message> _ensureUploaded(Message m) async {
-    if (m.kind != 'voice' && m.kind != 'image') return m;
+    if (m.kind != 'voice' && m.kind != 'image' && m.kind != 'video' && m.kind != 'file') return m;
     final ref = MediaRef.tryParse(m.body);
     if (ref == null || ref.uploaded) return m;
     final up = await media.upload(ref);
@@ -281,7 +282,7 @@ class SyncEngine {
     if (isGroup(m.chatId)) {
       // One encrypted copy per member still waiting. Copy ids are
       // "<message id>~<member id>" so acks and receipts find their way back.
-      final extra = {'g': m.chatId, 'id': m.id, if (m.replyTo != null) 'r': m.replyTo};
+      final extra = {'g': m.chatId, 'id': m.id, if (m.replyTo != null) 'r': m.replyTo, if (m.forwarded) 'fw': true};
       for (final member in await db.pendingCopies(m.id)) {
         final (kind, wire) = await e2e.encrypt(member, Plain(m.kind, body, extra));
         _write({'type': 'send', 'id': '${m.id}~$member', 'to': member, 'body': wire, 'kind': kind, 'ts': m.ts});
@@ -293,7 +294,7 @@ class SyncEngine {
     if (wire == null || kind == null) {
       // Encrypt once and keep the result, so a resend after a dropped
       // connection sends the same ciphertext.
-      final extra = {if (m.replyTo != null) 'r': m.replyTo};
+      final extra = {if (m.replyTo != null) 'r': m.replyTo, if (m.forwarded) 'fw': true};
       (kind, wire) = await e2e.encrypt(m.chatId, Plain(m.kind, body, extra));
       await db.setWire(m.id, wire, kind);
     }
@@ -424,6 +425,42 @@ class SyncEngine {
   Future<void> react(String chatId, String messageId, String emoji) async {
     await db.setReaction(messageId, myId, emoji);
     await _controlToChat(chatId, 'reaction', {'m': messageId, 'e': emoji});
+  }
+
+  /// Changes my text message (or a caption) for everyone, within 15 minutes.
+  Future<bool> editText(String chatId, String messageId, String text) async {
+    if (!await db.editMessage(messageId, text, by: myId, myId: myId)) return false;
+    await _controlToChat(chatId, 'edit', {'m': messageId, 't': text.trim()});
+    return true;
+  }
+
+  /// Pins a message above the chat for everyone in it; null unpins.
+  Future<void> pin(String chatId, String? messageId, {Duration lasts = const Duration(days: 7)}) async {
+    final until = DateTime.now().add(lasts).millisecondsSinceEpoch;
+    if (!await db.pinMessage(chatId, messageId, until)) return;
+    await _controlToChat(chatId, 'pin', {'m': messageId, 'u': messageId == null ? 0 : until});
+  }
+
+  Future<void> setStarred(Iterable<String> ids, bool on) => db.setStarred(ids, on);
+
+  /// Sends copies of [msgs] to each of [chatIds], marked as forwarded.
+  /// Attachments are not uploaded again: the copy points at the same
+  /// encrypted file, with the same key.
+  Future<void> forward(List<Message> msgs, List<String> chatIds) async {
+    for (final chatId in chatIds) {
+      for (final m in msgs) {
+        if (!_chatKinds.contains(m.kind)) continue;
+        final saved = await db.addOutgoing(
+          id: _uuid.v4(),
+          chatId: chatId,
+          kind: m.kind,
+          body: m.body,
+          forwarded: true,
+          groupMembers: isGroup(chatId) ? await _othersIn(chatId) : const [],
+        );
+        _queue(() => _sendMessage(saved.id));
+      }
+    }
   }
 
   Future<void> deleteForEveryone(String chatId, String messageId) async {
@@ -642,6 +679,9 @@ class SyncEngine {
               status: MsgStatus.delivered,
               readByMe: activeChat == from,
               readReceiptSent: false,
+              editedAt: 0,
+              starred: false,
+              forwarded: false,
             ),
             chatOpen: activeChat == from,
           );
@@ -674,8 +714,11 @@ class SyncEngine {
         status: MsgStatus.delivered,
         readByMe: open,
         readReceiptSent: false,
+        editedAt: 0,
+        starred: false,
         senderId: groupId != null ? from : null,
         replyTo: p.extra['r'] as String?,
+        forwarded: p.extra['fw'] == true,
       );
       if (waiting != null) {
         await db.fillPlaceholder(m);
@@ -791,6 +834,15 @@ class SyncEngine {
         await db.setReaction(r['m'] as String, from, (r['e'] ?? '') as String);
       case 'delete':
         await db.deleteForEveryone(j()['m'] as String, by: from, myId: myId);
+      case 'edit':
+        final e = j();
+        await db.editMessage(e['m'] as String, (e['t'] ?? '') as String, by: from, myId: myId);
+      case 'pin':
+        final e = j();
+        final chatId = (p.extra['g'] as String?) ?? from;
+        // Only someone in that group may pin in it.
+        if (isGroup(chatId) && !(await db.groupMemberIds(chatId)).contains(from)) return;
+        await db.pinMessage(chatId, e['m'] as String?, (e['u'] ?? 0) as int);
       case 'retry':
         await _resend(from, j()['m'] as String);
       case 'retry_none':

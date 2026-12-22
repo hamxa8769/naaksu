@@ -8,6 +8,7 @@ import '../widgets/common.dart';
 import 'chat.dart';
 import 'new_chat.dart';
 import 'settings.dart';
+import 'starred.dart';
 import 'agent.dart';
 import 'calls.dart';
 import 'group.dart';
@@ -64,6 +65,7 @@ class _HomeScreenState extends State<HomeScreen> {
             onSelected: (v) {
               if (v == 'logout') widget.onSignOut();
               if (v == 'group') startNewGroup(context);
+              if (v == 'starred') Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StarredScreen()));
               if (v == 'settings') {
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => SettingsScreen(onSignOut: widget.onSignOut)));
               }
@@ -71,6 +73,7 @@ class _HomeScreenState extends State<HomeScreen> {
             itemBuilder: (_) => [
               PopupMenuItem(enabled: false, child: Text('${s.myName}\n${s.myPhone}')),
               PopupMenuItem(value: 'group', child: Text(tr('Naya group', 'New group'))),
+              PopupMenuItem(value: 'starred', child: Text(tr('Starred messages', 'Starred messages'))),
               const PopupMenuItem(value: 'settings', child: Text('Settings')),
               const PopupMenuItem(value: 'logout', child: Text('Log out')),
             ],

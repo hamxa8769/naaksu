@@ -14,6 +14,9 @@ Message incoming(String id, String chat, int ts) => Message(
       status: MsgStatus.delivered,
       readByMe: false,
       readReceiptSent: false,
+      editedAt: 0,
+      starred: false,
+      forwarded: false,
     );
 
 void main() {

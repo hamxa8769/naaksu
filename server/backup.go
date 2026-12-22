@@ -20,7 +20,7 @@ type BackupInfo struct {
 }
 
 func (s *Server) putBackup(w http.ResponseWriter, r *http.Request, u *User) {
-	if r.ContentLength > maxBlobBytes {
+	if r.ContentLength > maxBackupBytes {
 		writeErr(w, http.StatusRequestEntityTooLarge, "backup bohat bara hai (max 16 MB)")
 		return
 	}
@@ -28,6 +28,7 @@ func (s *Server) putBackup(w http.ResponseWriter, r *http.Request, u *User) {
 		tooMany(w)
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxBackupBytes)
 	id, size, err := s.blobs.Put(r.Body)
 	if err != nil {
 		log.Printf("backup upload: %v", err)

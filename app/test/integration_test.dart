@@ -243,4 +243,57 @@ void main() {
     await waitFor(() async => (await msgs(fresh, bob.id)).any((m) => m.body == 'abhi bhi theek'), what: 'still fine');
     await waitFor(() async => (await bob.db.pendingControls()).isEmpty && (await bob.db.outbox()).isEmpty, what: 'outbox empty');
   }, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('edit, pin, forward, a document and a video reach the other phone', () async {
+    if (!reachable) {
+      markTestSkipped('no server at ${Config.server}');
+      return;
+    }
+    final n = Random().nextInt(9000000) + 1000000;
+    final alice = await signUp('Alice', '+92306$n');
+    final bob = await signUp('Bob', '+92307$n');
+    final carol = await signUp('Carol', '+92308$n');
+    final all = [alice, bob, carol];
+    addTearDown(() async {
+      for (final p in all) {
+        await p.sync.stop();
+        await p.db.close();
+      }
+    });
+    for (final p in all) {
+      await waitFor(() async => p.sync.isOnline, what: '${p.name} online');
+      for (final o in all) {
+        if (o != p) await p.db.upsertContact(o.id, '', o.name);
+      }
+    }
+
+    await alice.sync.sendText(bob.id, 'kal 4 baje');
+    final m = await waitFor(() async => (await msgs(bob, alice.id)).where((m) => m.body == 'kal 4 baje').firstOrNull, what: 'first');
+    // Edit
+    final mine = (await msgs(alice, bob.id)).firstWhere((x) => x.id == m.id);
+    expect(await alice.sync.editText(bob.id, mine.id, 'kal 5 baje'), isTrue);
+    await waitFor(() async => (await bob.db.messageById(m.id))?.body == 'kal 5 baje', what: 'edit arrives');
+    expect((await bob.db.messageById(m.id))!.editedAt, greaterThan(0));
+    // Bob cannot edit Alice's message on her phone
+    await bob.sync.editText(alice.id, m.id, 'hacked');
+    await Future<void>.delayed(const Duration(seconds: 1));
+    expect((await alice.db.messageById(m.id))!.body, 'kal 5 baje');
+    // Pin
+    await bob.sync.pin(alice.id, m.id);
+    await waitFor(() async => (await alice.db.watchPinned(bob.id).first)?.id == m.id, what: 'pin arrives');
+    // A document and a video
+    await alice.sync.sendMedia(bob.id, 'file', Uint8List.fromList(List.filled(3000, 7)), 'application/pdf', name: 'bill.pdf');
+    await alice.sync.sendMedia(bob.id, 'video', Uint8List.fromList(List.filled(5000, 9)), 'video/mp4', durationMs: 4200, thumb: 'AAAA');
+    final doc = await waitFor(() async => (await msgs(bob, alice.id)).where((m) => m.kind == 'file').firstOrNull, what: 'document');
+    final vid = await waitFor(() async => (await msgs(bob, alice.id)).where((m) => m.kind == 'video').firstOrNull, what: 'video');
+    final docRef = MediaRef.tryParse(doc.body)!;
+    expect((docRef.name, docRef.size), ('bill.pdf', 3000));
+    expect((await bob.sync.media.bytes(docRef)).length, 3000, reason: 'downloads and decrypts');
+    expect(MediaRef.tryParse(vid.body)!.durationMs, 4200);
+    // Forward the document to Carol: same file, marked forwarded
+    await bob.sync.forward([doc], [carol.id]);
+    final fw = await waitFor(() async => (await msgs(carol, bob.id)).where((m) => m.kind == 'file').firstOrNull, what: 'forward');
+    expect(fw.forwarded, isTrue);
+    expect((await carol.sync.media.bytes(MediaRef.tryParse(fw.body)!)).first, 7);
+  }, timeout: const Timeout(Duration(minutes: 3)));
 }

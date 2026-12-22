@@ -27,8 +27,9 @@ import (
 // (production). The database records who uploaded what and when it expires.
 
 const (
-	maxBlobBytes = 16 << 20
-	blobTTL      = 30 * 24 * time.Hour
+	maxBlobBytes   = 48 << 20 // Supabase's free plan stores files up to 50 MB
+	maxBackupBytes = 16 << 20
+	blobTTL        = 30 * 24 * time.Hour
 )
 
 var blobIDRe = regexp.MustCompile(`^[0-9a-f]{32}$`)
@@ -239,7 +240,7 @@ func (s *supabaseBlobs) Delete(ids []string) error {
 
 func (s *Server) putBlob(w http.ResponseWriter, r *http.Request, u *User) {
 	if r.ContentLength > maxBlobBytes {
-		writeErr(w, http.StatusRequestEntityTooLarge, "file too large (max 16 MB)")
+		writeErr(w, http.StatusRequestEntityTooLarge, "file too large (max 48 MB)")
 		return
 	}
 	id, size, err := s.blobs.Put(r.Body)

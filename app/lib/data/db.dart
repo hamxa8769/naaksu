@@ -1,4 +1,6 @@
 import 'package:drift/drift.dart';
+
+import 'media.dart';
 import 'connect_native.dart' if (dart.library.js_interop) 'connect_web.dart';
 
 part 'db.g.dart';
@@ -32,6 +34,8 @@ class Chats extends Table {
   IntColumn get unread => integer().withDefault(const Constant(0))();
   BoolColumn get pinned => boolean().withDefault(const Constant(false))();
   BoolColumn get isGroup => boolean().withDefault(const Constant(false))();
+  TextColumn get pinnedMessage => text().nullable()(); // shown above the chat, for everyone in it
+  IntColumn get pinnedUntil => integer().withDefault(const Constant(0))();
 
   @override
   Set<Column> get primaryKey => {peerId};
@@ -58,6 +62,11 @@ class Messages extends Table {
   TextColumn get senderId => text().nullable()();
   // Id of the message this one replies to.
   TextColumn get replyTo => text().nullable()();
+
+  // Phase 2 of the WhatsApp plan.
+  IntColumn get editedAt => integer().withDefault(const Constant(0))(); // 0 = never edited
+  BoolColumn get starred => boolean().withDefault(const Constant(false))(); // only on this phone
+  BoolColumn get forwarded => boolean().withDefault(const Constant(false))();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -223,7 +232,7 @@ class AppDb extends _$AppDb {
   AppDb.forTesting(super.e);
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   /// The newest [n] messages of a chat, oldest first.
   Future<List<Message>> lastMessages(String chatId, int n) async {
@@ -269,6 +278,14 @@ class AppDb extends _$AppDb {
             for (final TableInfo t in [mediaCache, groups, groupMembers, groupReceipts, statuses, callLog, reactions, controlOutbox]) {
               await m.createTable(t);
             }
+          }
+          if (from < 4) {
+            // Editing, starring, forwarding and pinning messages.
+            await m.addColumn(messages, messages.editedAt);
+            await m.addColumn(messages, messages.starred);
+            await m.addColumn(messages, messages.forwarded);
+            await m.addColumn(chats, chats.pinnedMessage);
+            await m.addColumn(chats, chats.pinnedUntil);
           }
         },
       );
@@ -359,7 +376,7 @@ class AppDb extends _$AppDb {
         'undecryptable' => '⏳ Message ka intezar hai',
         'image' => '📷 Photo',
         'video' => '🎥 Video',
-        'file' => '📎 File',
+        'file' => '📄 ${MediaRef.tryParse(m.body)?.name ?? 'File'}',
         'deleted' => '🚫 Ye message delete kar diya gaya',
         _ => m.body,
       };
@@ -372,6 +389,7 @@ class AppDb extends _$AppDb {
     required String body,
     String kind = 'text',
     String? replyTo,
+    bool forwarded = false,
     List<String> groupMembers = const [],
   }) {
     return transaction(() async {
@@ -382,11 +400,14 @@ class AppDb extends _$AppDb {
         body: body,
         kind: kind,
         replyTo: replyTo,
+        forwarded: forwarded,
         ts: DateTime.now().millisecondsSinceEpoch,
         serverTs: null,
         status: MsgStatus.pending,
         readByMe: true,
         readReceiptSent: true,
+        editedAt: 0,
+        starred: false,
       );
       await into(messages).insert(m);
       for (final u in groupMembers) {
