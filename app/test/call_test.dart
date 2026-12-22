@@ -61,6 +61,8 @@ class FakeRinger extends Ringer {
   Future<void> missed(RingCall c) async => log.add('missed ${c.name}');
   @override
   Future<void> overLockScreen(bool on) async => log.add('lock $on');
+  @override
+  Future<void> nearEar(bool on) async {}
 }
 
 const ali = RingCall(id: 'c1', peerId: 'bob', name: 'Bob', video: false);
@@ -120,6 +122,52 @@ void main() {
     api.now = null;
     await push('call_end');
     expect(ringer.log, isEmpty);
+  });
+
+  test('a second call while talking waits for a choice instead of a busy tone', () async {
+    calls.debugSetCall(const CallInfo(id: 'c1', peerId: 'bob', video: false, outgoing: true, phase: CallPhase.active));
+    sync.signals.add(CallSignal('eve', {'t': 'offer', 'call': 'c2', 'sdp': 'v=0', 'video': true}, sync.serverNow()));
+    sync.signals.add(CallSignal('eve', {'t': 'ice', 'call': 'c2', 'c': {'candidate': 'x', 'sdpMid': '0', 'sdpMLineIndex': 0}}, 0));
+    await settle();
+    final w = calls.call.value!.waiting!;
+    expect((w.id, w.peerId, w.video), ('c2', 'eve', true));
+    expect(sync.sent, isEmpty, reason: 'eve hears ringing, not busy');
+    // A third caller gets busy.
+    sync.signals.add(CallSignal('zed', {'t': 'offer', 'call': 'c3', 'sdp': 'v=0'}, sync.serverNow()));
+    await settle();
+    expect(sync.sent, [('busy', 'none')]);
+    calls.declineWaiting();
+    await settle();
+    expect(calls.call.value!.waiting, isNull);
+    expect(sync.sent.last, ('decline', 'done'));
+    expect(calls.call.value!.phase, CallPhase.active, reason: 'the first call goes on');
+  });
+
+  test('the waiting caller giving up clears the banner', () async {
+    calls.debugSetCall(const CallInfo(id: 'c1', peerId: 'bob', video: false, outgoing: true, phase: CallPhase.active));
+    sync.signals.add(CallSignal('eve', {'t': 'offer', 'call': 'c2', 'sdp': 'v=0'}, sync.serverNow()));
+    sync.signals.add(CallSignal('eve', {'t': 'end', 'call': 'c2'}, 0));
+    await settle();
+    expect(calls.call.value!.waiting, isNull);
+    expect((await db.watchCalls().first).single.result, 'missed');
+  });
+
+  test('their camera going on and off shows on screen', () async {
+    calls.debugSetCall(const CallInfo(id: 'c1', peerId: 'bob', video: false, outgoing: true, phase: CallPhase.active));
+    expect(calls.call.value!.showsVideo, isFalse);
+    sync.signals.add(CallSignal('bob', {'t': 'cam', 'call': 'c1', 'on': true}, 0));
+    await settle();
+    expect(calls.call.value!.remoteVideo, isTrue);
+    sync.signals.add(CallSignal('eve', {'t': 'cam', 'call': 'c1', 'on': false}, 0));
+    await settle();
+    expect(calls.call.value!.remoteVideo, isTrue, reason: 'only bob can say so');
+  });
+
+  test('signal bars from round-trip time and lost packets', () {
+    expect(CallManager.qualityOf(0.08, 0), CallQuality.good);
+    expect(CallManager.qualityOf(0.4, 0.01), CallQuality.weak);
+    expect(CallManager.qualityOf(0.1, 0.05), CallQuality.weak);
+    expect(CallManager.qualityOf(0.9, 0), CallQuality.bad);
   });
 
   test('the caller giving up stops the ring', () async {

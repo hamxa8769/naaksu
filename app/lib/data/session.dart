@@ -52,11 +52,18 @@ class AppPrefs {
     final t = await _storage.read(key: 'naaksu.prefs.theme');
     themeMode.value = ThemeMode.values.firstWhere((m) => m.name == t, orElse: () => ThemeMode.system);
     agentMode.value = await _storage.read(key: 'naaksu.${Config.profile}.agentMode') ?? 'private';
+    CallManager.noiseSuppression = await _storage.read(key: 'naaksu.prefs.noise') != 'off';
   }
 
   static Future<void> setTheme(ThemeMode m) async {
     themeMode.value = m;
     await _storage.write(key: 'naaksu.prefs.theme', value: m.name);
+  }
+
+  /// Settings → Calls: background noise suppression, from the next call on.
+  static Future<void> setNoiseSuppression(bool on) async {
+    CallManager.noiseSuppression = on;
+    await _storage.write(key: 'naaksu.prefs.noise', value: on ? 'on' : 'off');
   }
 
   static Future<void> setAgentMode(String m) async {

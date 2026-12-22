@@ -43,6 +43,9 @@ class Ringer {
 
   /// Shows the app above the lock screen, only while a call is on.
   Future<void> overLockScreen(bool on) async {}
+
+  /// Turns the screen off while the phone is held to the ear.
+  Future<void> nearEar(bool on) async {}
 }
 
 class AndroidRinger extends Ringer {
@@ -184,6 +187,18 @@ class AndroidRinger extends Ringer {
 
   @override
   Future<void> overLockScreen(bool on) => _try('window', () => _window.invokeMethod('overLockScreen', on));
+
+  bool _nearEar = false;
+  @override
+  Future<void> nearEar(bool on) async {
+    if (on == _nearEar) return;
+    _nearEar = on;
+    try {
+      await _window.invokeMethod('nearEar', on);
+    } catch (e) {
+      debugPrint('ringer: nearEar: $e');
+    }
+  }
 
   /// Android 14+ lets the user turn off full-screen calls on the lock screen.
   static Future<bool> canRingOverLockScreen() async {

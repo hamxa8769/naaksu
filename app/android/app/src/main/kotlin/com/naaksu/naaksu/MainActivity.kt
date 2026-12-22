@@ -1,6 +1,8 @@
 package com.naaksu.naaksu
 
+import android.content.Context
 import android.os.Build
+import android.os.PowerManager
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -11,13 +13,31 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "naaksu/window")
             .setMethodCallHandler { call, result ->
-                if (call.method == "overLockScreen") {
-                    overLockScreen(call.arguments as Boolean)
-                    result.success(null)
-                } else {
-                    result.notImplemented()
+                when (call.method) {
+                    "overLockScreen" -> overLockScreen(call.arguments as Boolean)
+                    "nearEar" -> nearEar(call.arguments as Boolean)
+                    else -> return@setMethodCallHandler result.notImplemented()
                 }
+                result.success(null)
             }
+    }
+
+    // Screen off when the phone is at the ear (voice calls through the earpiece).
+    private var proximity: PowerManager.WakeLock? = null
+
+    private fun nearEar(on: Boolean) {
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        if (on && proximity == null && pm.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
+            proximity = pm.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "naaksu:call").also { it.acquire(4 * 60 * 60 * 1000L) }
+        } else if (!on) {
+            proximity?.let { if (it.isHeld) it.release() }
+            proximity = null
+        }
+    }
+
+    override fun onDestroy() {
+        nearEar(false)
+        super.onDestroy()
     }
 
     // On only while a call is on screen, so that chats are never shown on a

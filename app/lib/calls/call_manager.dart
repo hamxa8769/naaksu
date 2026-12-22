@@ -1,27 +1,50 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:uuid/uuid.dart';
 
 import '../data/db.dart';
 import '../data/db_social.dart';
 import '../data/sync.dart';
+import '../l10n.dart';
+import 'call_audio.dart';
 import 'call_push.dart';
 import 'ringer.dart';
-import '../l10n.dart';
 
 enum CallPhase { ringingOut, ringingIn, connecting, active, ended }
+
+/// How well the connection carries the call right now.
+enum CallQuality { good, weak, bad }
+
+/// Someone else calling while a call is on.
+class WaitingCall {
+  final String id;
+  final String peerId;
+  final bool video;
+  const WaitingCall(this.id, this.peerId, this.video);
+}
 
 class CallInfo {
   final String id;
   final String peerId;
+
+  /// Started as a video call (decides the ringtone text and the log entry).
   final bool video;
   final bool outgoing;
   final CallPhase phase;
   final DateTime? connectedAt;
   final bool muted;
-  final bool cameraOff;
+
+  /// My camera is sending.
+  final bool camOn;
+
+  /// Their camera is sending.
+  final bool remoteVideo;
+  final bool reconnecting;
+  final CallQuality quality;
+  final WaitingCall? waiting;
   final String? note; // shown under the name: "No mic found", "Busy" ...
 
   const CallInfo({
@@ -32,11 +55,30 @@ class CallInfo {
     required this.phase,
     this.connectedAt,
     this.muted = false,
-    this.cameraOff = false,
+    bool? camOn,
+    bool? remoteVideo,
+    this.reconnecting = false,
+    this.quality = CallQuality.good,
+    this.waiting,
     this.note,
-  });
+  })  : camOn = camOn ?? video,
+        remoteVideo = remoteVideo ?? video;
 
-  CallInfo copy({CallPhase? phase, DateTime? connectedAt, bool? muted, bool? cameraOff, String? note}) => CallInfo(
+  /// Either side shows video: the screen is a video call.
+  bool get showsVideo => camOn || remoteVideo;
+
+  CallInfo copy({
+    CallPhase? phase,
+    DateTime? connectedAt,
+    bool? muted,
+    bool? camOn,
+    bool? remoteVideo,
+    bool? reconnecting,
+    CallQuality? quality,
+    Object? waiting = _keep,
+    Object? note = _keep,
+  }) =>
+      CallInfo(
         id: id,
         peerId: peerId,
         video: video,
@@ -44,9 +86,15 @@ class CallInfo {
         phase: phase ?? this.phase,
         connectedAt: connectedAt ?? this.connectedAt,
         muted: muted ?? this.muted,
-        cameraOff: cameraOff ?? this.cameraOff,
-        note: note ?? this.note,
+        camOn: camOn ?? this.camOn,
+        remoteVideo: remoteVideo ?? this.remoteVideo,
+        reconnecting: reconnecting ?? this.reconnecting,
+        quality: quality ?? this.quality,
+        waiting: identical(waiting, _keep) ? this.waiting : waiting as WaitingCall?,
+        note: identical(note, _keep) ? this.note : note as String?,
       );
+
+  static const _keep = Object();
 }
 
 /// One-to-one voice and video calls with WebRTC.
@@ -55,16 +103,27 @@ class CallInfo {
 /// and is encrypted by WebRTC itself (DTLS-SRTP). The set-up messages (offer,
 /// answer, network candidates) travel through Naaksu end-to-end encrypted,
 /// so the server cannot swap in its own keys and listen in.
+///
+/// Signals, all inside the encrypted channel:
+///   offer / answer / ice      set up the call
+///   reoffer / reanswer        change it while it runs (camera added, network
+///                             changed and the connection is restarted)
+///   cam {on}                  camera turned on or off
+///   decline / busy / end      the call is over
 class CallManager {
   final SyncEngine sync;
   final AppDb db;
   final Ringer ringer;
-  CallManager(this.sync, this.db, {Ringer? ringer}) : ringer = ringer ?? Ringer.instance {
+  final CallAudio audio;
+  CallManager(this.sync, this.db, {Ringer? ringer, CallAudio? audio})
+      : ringer = ringer ?? Ringer.instance,
+        audio = audio ?? CallAudio() {
     _sub = sync.callSignals.listen((s) {
       // One after another: candidates must not overtake their offer.
       _signals = _signals.then((_) => _onSignal(s)).catchError((Object e) => debugPrint('call: signal: $e'));
     });
     _actions = this.ringer.actions.listen(_onRingAction);
+    this.audio.route.addListener(_updateProximity);
   }
 
   /// STUN finds our public address. A TURN relay (needed behind some
@@ -82,7 +141,16 @@ class CallManager {
 
   static const ringTimeout = Duration(seconds: 45);
 
+  /// How long a broken connection may try to come back before the call ends.
+  static const reconnectFor = Duration(seconds: 30);
+
+  /// Settings → Calls: background noise suppression for the microphone.
+  static bool noiseSuppression = true;
+
   final call = ValueNotifier<CallInfo?>(null);
+
+  /// The call shown as a small bubble while the user does something else.
+  final minimized = ValueNotifier(false);
   final localRenderer = RTCVideoRenderer();
   final remoteRenderer = RTCVideoRenderer();
   bool _renderersReady = false;
@@ -93,12 +161,38 @@ class CallManager {
   String? _answering; // accepted on the notification, set-up still on its way
   RTCPeerConnection? _pc;
   MediaStream? _local;
+  MediaStreamTrack? _camTrack;
   Map<String, dynamic>? _pendingOffer;
   final _pendingIce = <Map<String, dynamic>>[];
   bool _remoteSet = false;
   Timer? _ringTimer;
 
+  // changing the call while it runs
+  bool _makingOffer = false;
+  bool _renegotiateAgain = false;
+  bool _restartIce = false;
+
+  // connection health
+  Timer? _reconnectTimer;
+  Timer? _giveUpTimer;
+  Timer? _statsTimer;
+  int _lostBefore = 0, _gotBefore = 0;
+
+  // someone else calling meanwhile
+  Map<String, dynamic>? _waitingOffer;
+  final _waitingIce = <Map<String, dynamic>>[];
+  Timer? _waitingTimer;
+  Timer? _waitingBuzz;
+
   bool get busy => call.value != null && call.value!.phase != CallPhase.ended;
+
+  void _set(CallInfo Function(CallInfo c) change) {
+    final c = call.value;
+    if (c != null) call.value = change(c);
+  }
+
+  @visibleForTesting
+  void debugSetCall(CallInfo c) => call.value = c;
 
   Future<void> _initRenderers() async {
     if (_renderersReady) return;
@@ -160,6 +254,7 @@ class CallManager {
   Future<void> start(String peerId, {required bool video}) async {
     if (busy) return;
     final id = const Uuid().v4();
+    minimized.value = false;
     call.value = CallInfo(id: id, peerId: peerId, video: video, outgoing: true, phase: CallPhase.ringingOut);
     try {
       await _initRenderers();
@@ -229,6 +324,61 @@ class CallManager {
     await _finish(c.phase == CallPhase.active ? 'answered' : (c.outgoing ? 'missed' : 'declined'));
   }
 
+  // ---------------- someone else calls meanwhile ----------------
+
+  /// Rejects the second call and keeps talking.
+  void declineWaiting() {
+    final w = call.value?.waiting;
+    if (w == null) return;
+    sync.sendCallSignal(w.peerId, {'t': 'decline', 'call': w.id}, push: 'done');
+    _log(w.id, w.peerId, w.video, outgoing: false, result: 'declined');
+    _clearWaiting();
+  }
+
+  /// Ends this call and answers the one waiting.
+  Future<void> answerWaiting() async {
+    final c = call.value;
+    final w = c?.waiting;
+    final offer = _waitingOffer;
+    if (c == null || w == null || offer == null) return;
+    final ice = List.of(_waitingIce);
+    _clearWaiting();
+    _send('end');
+    await _finish(c.phase == CallPhase.active ? 'answered' : 'missed', linger: false);
+    _pendingOffer = offer;
+    _pendingIce
+      ..clear()
+      ..addAll(ice);
+    minimized.value = false;
+    call.value = CallInfo(id: w.id, peerId: w.peerId, video: w.video, outgoing: false, phase: CallPhase.ringingIn);
+    await accept();
+  }
+
+  void _clearWaiting() {
+    _waitingTimer?.cancel();
+    _waitingBuzz?.cancel();
+    _waitingOffer = null;
+    _waitingIce.clear();
+    _set((c) => c.copy(waiting: null));
+  }
+
+  void _startWaiting(CallSignal s) {
+    final d = s.data;
+    final w = WaitingCall(d['call'] as String, s.from, d['video'] == true);
+    _waitingOffer = d;
+    _waitingIce.clear();
+    _set((c) => c.copy(waiting: w));
+    // A short buzz now and then, like call waiting on a phone.
+    HapticFeedback.mediumImpact();
+    _waitingBuzz = Timer.periodic(const Duration(seconds: 3), (_) => HapticFeedback.mediumImpact());
+    _waitingTimer = Timer(ringTimeout, () {
+      if (call.value?.waiting?.id != w.id) return;
+      sync.sendCallSignal(w.peerId, {'t': 'busy', 'call': w.id});
+      _log(w.id, w.peerId, w.video, outgoing: false, result: 'missed');
+      _clearWaiting();
+    });
+  }
+
   // ---------------- controls ----------------
 
   void toggleMute() {
@@ -240,18 +390,76 @@ class CallManager {
     call.value = c.copy(muted: !c.muted);
   }
 
-  void toggleCamera() {
+  /// Camera on or off at any time: a voice call becomes a video call and back.
+  Future<void> toggleCamera() async {
     final c = call.value;
-    if (c == null || !c.video) return;
-    for (final t in _local?.getVideoTracks() ?? <MediaStreamTrack>[]) {
-      t.enabled = c.cameraOff;
+    if (c == null || c.phase == CallPhase.ended) return;
+    final on = !c.camOn;
+    call.value = c.copy(camOn: on);
+    try {
+      if (on) {
+        await _cameraOn();
+      } else {
+        await _cameraOff();
+      }
+      _send('cam', {'on': on});
+      await audio.setVideo(call.value?.showsVideo ?? false);
+      _updateProximity();
+    } catch (e) {
+      debugPrint('call: camera: $e');
+      _set((c) => c.copy(camOn: false, note: tr('Camera nahi khula', 'Could not open the camera')));
     }
-    call.value = c.copy(cameraOff: !c.cameraOff);
   }
 
   Future<void> switchCamera() async {
-    final tracks = _local?.getVideoTracks() ?? [];
-    if (tracks.isNotEmpty) await Helper.switchCamera(tracks.first);
+    final t = _camTrack;
+    if (t != null) await Helper.switchCamera(t);
+  }
+
+  Future<void> chooseAudio(AudioRoute r) => audio.choose(r);
+  Future<void> toggleSpeaker() => audio.toggleSpeaker();
+
+  Future<MediaStreamTrack> _openCamera() async {
+    final s = await navigator.mediaDevices.getUserMedia({
+      'audio': false,
+      'video': {'facingMode': 'user', 'width': 640, 'height': 480},
+    });
+    return s.getVideoTracks().first;
+  }
+
+  Future<void> _cameraOn() async {
+    final pc = _pc;
+    if (pc == null) return;
+    final track = await _openCamera();
+    _camTrack = track;
+    await _local?.addTrack(track);
+    localRenderer.srcObject = _local;
+    // Reuse the video line if the call already has one; otherwise add it and
+    // agree on the change with the other phone.
+    for (final t in await pc.getTransceivers()) {
+      if (t.receiver.track?.kind == 'video' || t.sender.track?.kind == 'video') {
+        await t.sender.replaceTrack(track);
+        final dir = await t.getCurrentDirection();
+        if (dir != TransceiverDirection.SendRecv && dir != TransceiverDirection.SendOnly) {
+          await t.setDirection(TransceiverDirection.SendRecv);
+          await _renegotiate();
+        }
+        return;
+      }
+    }
+    await pc.addTrack(track, _local!);
+    await _renegotiate();
+  }
+
+  Future<void> _cameraOff() async {
+    final track = _camTrack;
+    _camTrack = null;
+    if (track == null) return;
+    for (final s in await _pc?.getSenders() ?? <RTCRtpSender>[]) {
+      if (s.track?.id == track.id) await s.replaceTrack(null);
+    }
+    await _local?.removeTrack(track);
+    await track.stop();
   }
 
   // ---------------- plumbing ----------------
@@ -276,16 +484,19 @@ class CallManager {
         _ringTimer?.cancel();
         call.value = c.copy(phase: CallPhase.active, connectedAt: DateTime.now());
         ringer.connected(c.id);
-      } else if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
-        _finish(c.connectedAt != null ? 'answered' : 'failed', note: tr('Connection toot gaya', 'Connection lost'));
+        _startStats();
+        _updateProximity();
       }
     };
+    pc.onIceConnectionState = _onIceState;
 
     try {
       _local = await navigator.mediaDevices.getUserMedia({
-        'audio': true,
+        'audio': {'echoCancellation': true, 'noiseSuppression': noiseSuppression, 'autoGainControl': true},
         'video': video ? {'facingMode': 'user', 'width': 640, 'height': 480} : false,
       });
+      final cams = _local!.getVideoTracks();
+      _camTrack = cams.isEmpty ? null : cams.first;
       localRenderer.srcObject = _local;
       for (final t in _local!.getTracks()) {
         await pc.addTrack(t, _local!);
@@ -294,8 +505,8 @@ class CallManager {
       // No microphone/camera (or permission denied): still connect and
       // receive, so the call is not lost; say so on screen.
       debugPrint('call: no local media: $e');
-      final c = call.value;
-      if (c != null) call.value = c.copy(note: video ? tr('Camera/mic nahi mila', 'No camera or microphone') : tr('Mic nahi mila', 'No microphone'));
+      _set((c) => c.copy(camOn: false, note: video ? tr('Camera/mic nahi mila', 'No camera or microphone') : tr('Mic nahi mila', 'No microphone')));
+      _local ??= await createLocalMediaStream('local');
       await pc.addTransceiver(
         kind: RTCRtpMediaType.RTCRtpMediaTypeAudio,
         init: RTCRtpTransceiverInit(direction: TransceiverDirection.RecvOnly),
@@ -307,6 +518,149 @@ class CallManager {
         );
       }
     }
+    await audio.start(video: video);
+  }
+
+  /// Sends a new offer that describes the call as it is now. Two phones that
+  /// change their call at the same moment are sorted out by [_onReoffer].
+  Future<void> _renegotiate({bool restartIce = false}) async {
+    final pc = _pc;
+    final c = call.value;
+    if (pc == null || c == null || c.phase == CallPhase.ended) return;
+    _restartIce |= restartIce;
+    if (_makingOffer || pc.signalingState != RTCSignalingState.RTCSignalingStateStable) {
+      _renegotiateAgain = true;
+      return;
+    }
+    _makingOffer = true;
+    try {
+      final offer = await pc.createOffer({if (_restartIce) 'iceRestart': true});
+      _restartIce = false;
+      await pc.setLocalDescription(offer);
+      _send('reoffer', {'sdp': offer.sdp});
+    } catch (e) {
+      debugPrint('call: renegotiate: $e');
+    } finally {
+      _makingOffer = false;
+    }
+  }
+
+  Future<void> _onReoffer(String sdp) async {
+    final pc = _pc;
+    final c = call.value;
+    if (pc == null || c == null) return;
+    final collision = _makingOffer || pc.signalingState != RTCSignalingState.RTCSignalingStateStable;
+    if (collision) {
+      // Both changed the call at once. The one who answered it gives way,
+      // the caller's offer wins; the loser sends its change again afterwards.
+      if (c.outgoing) return;
+      await pc.setLocalDescription(RTCSessionDescription('', 'rollback'));
+      _renegotiateAgain = true;
+    }
+    await pc.setRemoteDescription(RTCSessionDescription(sdp, 'offer'));
+    _remoteSet = true;
+    await _flushIce();
+    final answer = await pc.createAnswer({});
+    await pc.setLocalDescription(answer);
+    _send('reanswer', {'sdp': answer.sdp});
+    if (_renegotiateAgain) {
+      _renegotiateAgain = false;
+      await _renegotiate();
+    }
+  }
+
+  Future<void> _onReanswer(String sdp) async {
+    final pc = _pc;
+    if (pc == null || pc.signalingState != RTCSignalingState.RTCSignalingStateHaveLocalOffer) return;
+    await pc.setRemoteDescription(RTCSessionDescription(sdp, 'answer'));
+    if (_renegotiateAgain) {
+      _renegotiateAgain = false;
+      await _renegotiate();
+    }
+  }
+
+  /// Networks change (WiFi to mobile data, a lift, a tunnel). Instead of
+  /// ending the call, show "Reconnecting…" and let the caller restart the
+  /// connection; give up only after [reconnectFor].
+  void _onIceState(RTCIceConnectionState s) {
+    final c = call.value;
+    if (c == null || c.phase == CallPhase.ended) return;
+    switch (s) {
+      case RTCIceConnectionState.RTCIceConnectionStateConnected || RTCIceConnectionState.RTCIceConnectionStateCompleted:
+        _reconnectTimer?.cancel();
+        _giveUpTimer?.cancel();
+        _giveUpTimer = null;
+        if (c.reconnecting) call.value = c.copy(reconnecting: false);
+      case RTCIceConnectionState.RTCIceConnectionStateDisconnected || RTCIceConnectionState.RTCIceConnectionStateFailed:
+        if (c.phase != CallPhase.active) {
+          if (s == RTCIceConnectionState.RTCIceConnectionStateFailed) {
+            _finish('failed', note: tr('Connection nahi ban saka', 'Could not connect'));
+          }
+          return;
+        }
+        if (!c.reconnecting) call.value = c.copy(reconnecting: true);
+        final failed = s == RTCIceConnectionState.RTCIceConnectionStateFailed;
+        _reconnectTimer?.cancel();
+        _reconnectTimer = Timer(failed ? Duration.zero : const Duration(seconds: 3), () {
+          if (call.value?.reconnecting == true && call.value!.outgoing) {
+            sync.kick(); // our signalling connection may have died too
+            _renegotiate(restartIce: true);
+          }
+        });
+        _giveUpTimer ??= Timer(reconnectFor, () {
+          if (call.value?.reconnecting == true) {
+            _send('end');
+            _finish('answered', note: tr('Connection toot gaya', 'Connection lost'));
+          }
+        });
+      default:
+    }
+  }
+
+  /// Round-trip time and lost packets, every two seconds, for the signal bars.
+  void _startStats() {
+    _statsTimer?.cancel();
+    _lostBefore = 0;
+    _gotBefore = 0;
+    _statsTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
+      final pc = _pc;
+      if (pc == null || call.value?.phase != CallPhase.active) return;
+      try {
+        var rtt = 0.0;
+        var lost = 0, got = 0;
+        for (final r in await pc.getStats()) {
+          final v = r.values;
+          if (r.type == 'candidate-pair' && (v['nominated'] == true || v['state'] == 'succeeded')) {
+            rtt = (v['currentRoundTripTime'] as num?)?.toDouble() ?? rtt;
+          } else if (r.type == 'inbound-rtp' && v['kind'] == 'audio') {
+            lost = (v['packetsLost'] as num?)?.toInt() ?? 0;
+            got = (v['packetsReceived'] as num?)?.toInt() ?? 0;
+          }
+        }
+        final dLost = lost - _lostBefore, dGot = got - _gotBefore;
+        _lostBefore = lost;
+        _gotBefore = got;
+        final loss = dLost + dGot <= 0 ? 0.0 : dLost / (dLost + dGot);
+        final q = qualityOf(rtt, loss);
+        if (call.value?.quality != q) _set((c) => c.copy(quality: q));
+      } catch (_) {}
+    });
+  }
+
+  @visibleForTesting
+  static CallQuality qualityOf(double rttSeconds, double loss) => rttSeconds > 0.6 || loss > 0.10
+      ? CallQuality.bad
+      : (rttSeconds > 0.3 || loss > 0.03 ? CallQuality.weak : CallQuality.good);
+
+  /// Screen off at the ear: on a voice call through the earpiece.
+  void _updateProximity() {
+    final c = call.value;
+    final on = c != null &&
+        c.phase != CallPhase.ended &&
+        c.phase != CallPhase.ringingIn &&
+        !c.showsVideo &&
+        audio.route.value == AudioRoute.earpiece;
+    ringer.nearEar(on);
   }
 
   void _send(String type, [Map<String, dynamic> extra = const {}]) {
@@ -318,7 +672,6 @@ class CallManager {
       'answer' || 'decline' => 'done',
       _ => 'none',
     });
-
   }
 
   Future<void> _flushIce() async {
@@ -360,12 +713,17 @@ class CallManager {
         return;
       }
       if (busy) {
+        // Talking already: let the user choose. While ringing or dialling,
+        // or with a second call already waiting, say busy.
+        final talking = c!.phase == CallPhase.active || (c.phase == CallPhase.connecting && _answering == null);
+        if (talking && c.waiting == null && c.peerId != s.from && c.id != callId) return _startWaiting(s);
         sync.sendCallSignal(s.from, {'t': 'busy', 'call': callId});
         await _log(callId, s.from, d['video'] == true, outgoing: false, result: 'missed');
         return;
       }
       _pendingOffer = d;
       _pendingIce.clear();
+      minimized.value = false;
       call.value = CallInfo(
         id: callId,
         peerId: s.from,
@@ -380,6 +738,17 @@ class CallManager {
       return;
     }
 
+    // Signals for the call that is waiting.
+    final w = c?.waiting;
+    if (w != null && w.id == callId && w.peerId == s.from) {
+      if (type == 'ice') _waitingIce.add((d['c'] as Map).cast<String, dynamic>());
+      if (type == 'end') {
+        await _log(w.id, w.peerId, w.video, outgoing: false, result: 'missed');
+        _clearWaiting();
+      }
+      return;
+    }
+
     // Everything else must belong to the current call, from the right person.
     if (c == null || c.id != callId || c.peerId != s.from) return;
     switch (type) {
@@ -388,6 +757,14 @@ class CallManager {
         _remoteSet = true;
         await _flushIce();
         if (call.value?.phase == CallPhase.ringingOut) call.value = call.value!.copy(phase: CallPhase.connecting);
+      case 'reoffer':
+        await _onReoffer(d['sdp'] as String);
+      case 'reanswer':
+        await _onReanswer(d['sdp'] as String);
+      case 'cam':
+        _set((c) => c.copy(remoteVideo: d['on'] == true));
+        await audio.setVideo(call.value?.showsVideo ?? false);
+        _updateProximity();
       case 'ice':
         final cand = (d['c'] as Map).cast<String, dynamic>();
         if (_pc != null && _remoteSet) {
@@ -406,37 +783,58 @@ class CallManager {
 
   /// Lets go of microphone, camera and connection.
   Future<void> _release() async {
+    _statsTimer?.cancel();
+    _reconnectTimer?.cancel();
+    _giveUpTimer?.cancel();
+    _giveUpTimer = null;
+    _makingOffer = _renegotiateAgain = _restartIce = false;
     try {
       for (final t in _local?.getTracks() ?? <MediaStreamTrack>[]) {
         await t.stop();
       }
+      await _camTrack?.stop();
       await _local?.dispose();
       await _pc?.close();
     } catch (_) {}
     _local = null;
+    _camTrack = null;
     _pc = null;
+    await audio.stop();
     if (_renderersReady) {
       localRenderer.srcObject = null;
       remoteRenderer.srcObject = null;
     }
   }
 
-  Future<void> _finish(String result, {String? note}) async {
+  Future<void> _finish(String result, {String? note, bool linger = true}) async {
     final c = call.value;
     _ringTimer?.cancel();
     _pendingOffer = null;
     _answering = null;
     _pendingIce.clear();
+    if (c?.waiting != null && linger) {
+      // The call they were waiting for is over; theirs can still be answered.
+      sync.sendCallSignal(c!.waiting!.peerId, {'t': 'busy', 'call': c.waiting!.id});
+      _clearWaiting();
+    }
     ringer.overLockScreen(false);
+    ringer.nearEar(false);
     if (c != null) unawaited(ringer.stop(c.id));
     await _release();
     if (c == null) return;
-    call.value = c.copy(phase: CallPhase.ended, note: note);
+    call.value = c.copy(phase: CallPhase.ended, note: note, reconnecting: false, waiting: null);
     final seconds = c.connectedAt == null ? 0 : DateTime.now().difference(c.connectedAt!).inSeconds;
-    await _log(c.id, c.peerId, c.video, outgoing: c.outgoing, result: result, seconds: seconds);
+    await _log(c.id, c.peerId, c.video || c.camOn, outgoing: c.outgoing, result: result, seconds: seconds);
+    if (!linger) {
+      call.value = null;
+      return;
+    }
     // Leave "Call ended" on screen briefly, then clear.
     Timer(const Duration(milliseconds: 1500), () {
-      if (call.value?.id == c.id && call.value?.phase == CallPhase.ended) call.value = null;
+      if (call.value?.id == c.id && call.value?.phase == CallPhase.ended) {
+        call.value = null;
+        minimized.value = false;
+      }
     });
   }
 
@@ -455,6 +853,9 @@ class CallManager {
   Future<void> dispose() async {
     await _sub.cancel();
     await _actions.cancel();
+    audio.route.removeListener(_updateProximity);
+    _waitingTimer?.cancel();
+    _waitingBuzz?.cancel();
     await hangUp();
     if (_renderersReady) {
       await localRenderer.dispose();

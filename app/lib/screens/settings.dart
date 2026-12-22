@@ -1,6 +1,7 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../calls/call_manager.dart';
 import '../calls/ringer.dart';
 import '../data/api.dart';
 import '../data/backup.dart';
@@ -168,6 +169,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
         const SizedBox(height: 8),
+        const Divider(),
+        _Header(tr('Calls', 'Calls'), hint),
+        StatefulBuilder(
+          builder: (context, setState) => SwitchListTile(
+            secondary: const Icon(Icons.graphic_eq_rounded),
+            title: Text(tr('Shor kam karein', 'Noise suppression')),
+            subtitle: Text(tr('Call mein aas paas ka shor kam karta hai (agli call se)', 'Reduces background noise in calls (from the next call)')),
+            value: CallManager.noiseSuppression,
+            onChanged: (v) async {
+              await AppPrefs.setNoiseSuppression(v);
+              setState(() {});
+            },
+          ),
+        ),
         const Divider(),
         _Header('Theme', hint),
         ValueListenableBuilder<ThemeMode>(
