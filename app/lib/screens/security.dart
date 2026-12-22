@@ -6,6 +6,7 @@ import '../data/session.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../l10n.dart';
+import 'chat_settings.dart';
 
 /// Shows the safety number for one chat. Both people see the same 60 digits;
 /// comparing them in person or on a call proves that the keys are really
@@ -196,6 +197,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
               ]),
             ),
             const SizedBox(height: 8),
+            ChatSettingsSection(chatId: widget.peerId, title: name, padding: EdgeInsets.zero),
             ListTile(
               contentPadding: EdgeInsets.zero,
               enabled: _blocked != null && !_busy,

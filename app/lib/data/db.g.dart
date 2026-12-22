@@ -518,6 +518,122 @@ class $ChatsTable extends Chats with TableInfo<$ChatsTable, Chat> {
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _archivedMeta = const VerificationMeta(
+    'archived',
+  );
+  @override
+  late final GeneratedColumn<bool> archived = GeneratedColumn<bool>(
+    'archived',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("archived" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _mutedUntilMeta = const VerificationMeta(
+    'mutedUntil',
+  );
+  @override
+  late final GeneratedColumn<int> mutedUntil = GeneratedColumn<int>(
+    'muted_until',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _favoriteMeta = const VerificationMeta(
+    'favorite',
+  );
+  @override
+  late final GeneratedColumn<bool> favorite = GeneratedColumn<bool>(
+    'favorite',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("favorite" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _markedUnreadMeta = const VerificationMeta(
+    'markedUnread',
+  );
+  @override
+  late final GeneratedColumn<bool> markedUnread = GeneratedColumn<bool>(
+    'marked_unread',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("marked_unread" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _timerMeta = const VerificationMeta('timer');
+  @override
+  late final GeneratedColumn<int> timer = GeneratedColumn<int>(
+    'timer',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _wallpaperMeta = const VerificationMeta(
+    'wallpaper',
+  );
+  @override
+  late final GeneratedColumn<String> wallpaper = GeneratedColumn<String>(
+    'wallpaper',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _lockedMeta = const VerificationMeta('locked');
+  @override
+  late final GeneratedColumn<bool> locked = GeneratedColumn<bool>(
+    'locked',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("locked" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _liveKeyMeta = const VerificationMeta(
+    'liveKey',
+  );
+  @override
+  late final GeneratedColumn<String> liveKey = GeneratedColumn<String>(
+    'live_key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _peerLiveKeyMeta = const VerificationMeta(
+    'peerLiveKey',
+  );
+  @override
+  late final GeneratedColumn<String> peerLiveKey = GeneratedColumn<String>(
+    'peer_live_key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     peerId,
@@ -530,6 +646,15 @@ class $ChatsTable extends Chats with TableInfo<$ChatsTable, Chat> {
     isGroup,
     pinnedMessage,
     pinnedUntil,
+    archived,
+    mutedUntil,
+    favorite,
+    markedUnread,
+    timer,
+    wallpaper,
+    locked,
+    liveKey,
+    peerLiveKey,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -617,6 +742,66 @@ class $ChatsTable extends Chats with TableInfo<$ChatsTable, Chat> {
         ),
       );
     }
+    if (data.containsKey('archived')) {
+      context.handle(
+        _archivedMeta,
+        archived.isAcceptableOrUnknown(data['archived']!, _archivedMeta),
+      );
+    }
+    if (data.containsKey('muted_until')) {
+      context.handle(
+        _mutedUntilMeta,
+        mutedUntil.isAcceptableOrUnknown(data['muted_until']!, _mutedUntilMeta),
+      );
+    }
+    if (data.containsKey('favorite')) {
+      context.handle(
+        _favoriteMeta,
+        favorite.isAcceptableOrUnknown(data['favorite']!, _favoriteMeta),
+      );
+    }
+    if (data.containsKey('marked_unread')) {
+      context.handle(
+        _markedUnreadMeta,
+        markedUnread.isAcceptableOrUnknown(
+          data['marked_unread']!,
+          _markedUnreadMeta,
+        ),
+      );
+    }
+    if (data.containsKey('timer')) {
+      context.handle(
+        _timerMeta,
+        timer.isAcceptableOrUnknown(data['timer']!, _timerMeta),
+      );
+    }
+    if (data.containsKey('wallpaper')) {
+      context.handle(
+        _wallpaperMeta,
+        wallpaper.isAcceptableOrUnknown(data['wallpaper']!, _wallpaperMeta),
+      );
+    }
+    if (data.containsKey('locked')) {
+      context.handle(
+        _lockedMeta,
+        locked.isAcceptableOrUnknown(data['locked']!, _lockedMeta),
+      );
+    }
+    if (data.containsKey('live_key')) {
+      context.handle(
+        _liveKeyMeta,
+        liveKey.isAcceptableOrUnknown(data['live_key']!, _liveKeyMeta),
+      );
+    }
+    if (data.containsKey('peer_live_key')) {
+      context.handle(
+        _peerLiveKeyMeta,
+        peerLiveKey.isAcceptableOrUnknown(
+          data['peer_live_key']!,
+          _peerLiveKeyMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -666,6 +851,42 @@ class $ChatsTable extends Chats with TableInfo<$ChatsTable, Chat> {
         DriftSqlType.int,
         data['${effectivePrefix}pinned_until'],
       )!,
+      archived: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}archived'],
+      )!,
+      mutedUntil: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}muted_until'],
+      )!,
+      favorite: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}favorite'],
+      )!,
+      markedUnread: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}marked_unread'],
+      )!,
+      timer: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}timer'],
+      )!,
+      wallpaper: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}wallpaper'],
+      )!,
+      locked: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}locked'],
+      )!,
+      liveKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}live_key'],
+      )!,
+      peerLiveKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}peer_live_key'],
+      )!,
     );
   }
 
@@ -686,6 +907,15 @@ class Chat extends DataClass implements Insertable<Chat> {
   final bool isGroup;
   final String? pinnedMessage;
   final int pinnedUntil;
+  final bool archived;
+  final int mutedUntil;
+  final bool favorite;
+  final bool markedUnread;
+  final int timer;
+  final String wallpaper;
+  final bool locked;
+  final String liveKey;
+  final String peerLiveKey;
   const Chat({
     required this.peerId,
     required this.lastText,
@@ -697,6 +927,15 @@ class Chat extends DataClass implements Insertable<Chat> {
     required this.isGroup,
     this.pinnedMessage,
     required this.pinnedUntil,
+    required this.archived,
+    required this.mutedUntil,
+    required this.favorite,
+    required this.markedUnread,
+    required this.timer,
+    required this.wallpaper,
+    required this.locked,
+    required this.liveKey,
+    required this.peerLiveKey,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -715,6 +954,15 @@ class Chat extends DataClass implements Insertable<Chat> {
       map['pinned_message'] = Variable<String>(pinnedMessage);
     }
     map['pinned_until'] = Variable<int>(pinnedUntil);
+    map['archived'] = Variable<bool>(archived);
+    map['muted_until'] = Variable<int>(mutedUntil);
+    map['favorite'] = Variable<bool>(favorite);
+    map['marked_unread'] = Variable<bool>(markedUnread);
+    map['timer'] = Variable<int>(timer);
+    map['wallpaper'] = Variable<String>(wallpaper);
+    map['locked'] = Variable<bool>(locked);
+    map['live_key'] = Variable<String>(liveKey);
+    map['peer_live_key'] = Variable<String>(peerLiveKey);
     return map;
   }
 
@@ -734,6 +982,15 @@ class Chat extends DataClass implements Insertable<Chat> {
           ? const Value.absent()
           : Value(pinnedMessage),
       pinnedUntil: Value(pinnedUntil),
+      archived: Value(archived),
+      mutedUntil: Value(mutedUntil),
+      favorite: Value(favorite),
+      markedUnread: Value(markedUnread),
+      timer: Value(timer),
+      wallpaper: Value(wallpaper),
+      locked: Value(locked),
+      liveKey: Value(liveKey),
+      peerLiveKey: Value(peerLiveKey),
     );
   }
 
@@ -753,6 +1010,15 @@ class Chat extends DataClass implements Insertable<Chat> {
       isGroup: serializer.fromJson<bool>(json['isGroup']),
       pinnedMessage: serializer.fromJson<String?>(json['pinnedMessage']),
       pinnedUntil: serializer.fromJson<int>(json['pinnedUntil']),
+      archived: serializer.fromJson<bool>(json['archived']),
+      mutedUntil: serializer.fromJson<int>(json['mutedUntil']),
+      favorite: serializer.fromJson<bool>(json['favorite']),
+      markedUnread: serializer.fromJson<bool>(json['markedUnread']),
+      timer: serializer.fromJson<int>(json['timer']),
+      wallpaper: serializer.fromJson<String>(json['wallpaper']),
+      locked: serializer.fromJson<bool>(json['locked']),
+      liveKey: serializer.fromJson<String>(json['liveKey']),
+      peerLiveKey: serializer.fromJson<String>(json['peerLiveKey']),
     );
   }
   @override
@@ -769,6 +1035,15 @@ class Chat extends DataClass implements Insertable<Chat> {
       'isGroup': serializer.toJson<bool>(isGroup),
       'pinnedMessage': serializer.toJson<String?>(pinnedMessage),
       'pinnedUntil': serializer.toJson<int>(pinnedUntil),
+      'archived': serializer.toJson<bool>(archived),
+      'mutedUntil': serializer.toJson<int>(mutedUntil),
+      'favorite': serializer.toJson<bool>(favorite),
+      'markedUnread': serializer.toJson<bool>(markedUnread),
+      'timer': serializer.toJson<int>(timer),
+      'wallpaper': serializer.toJson<String>(wallpaper),
+      'locked': serializer.toJson<bool>(locked),
+      'liveKey': serializer.toJson<String>(liveKey),
+      'peerLiveKey': serializer.toJson<String>(peerLiveKey),
     };
   }
 
@@ -783,6 +1058,15 @@ class Chat extends DataClass implements Insertable<Chat> {
     bool? isGroup,
     Value<String?> pinnedMessage = const Value.absent(),
     int? pinnedUntil,
+    bool? archived,
+    int? mutedUntil,
+    bool? favorite,
+    bool? markedUnread,
+    int? timer,
+    String? wallpaper,
+    bool? locked,
+    String? liveKey,
+    String? peerLiveKey,
   }) => Chat(
     peerId: peerId ?? this.peerId,
     lastText: lastText ?? this.lastText,
@@ -798,6 +1082,15 @@ class Chat extends DataClass implements Insertable<Chat> {
         ? pinnedMessage.value
         : this.pinnedMessage,
     pinnedUntil: pinnedUntil ?? this.pinnedUntil,
+    archived: archived ?? this.archived,
+    mutedUntil: mutedUntil ?? this.mutedUntil,
+    favorite: favorite ?? this.favorite,
+    markedUnread: markedUnread ?? this.markedUnread,
+    timer: timer ?? this.timer,
+    wallpaper: wallpaper ?? this.wallpaper,
+    locked: locked ?? this.locked,
+    liveKey: liveKey ?? this.liveKey,
+    peerLiveKey: peerLiveKey ?? this.peerLiveKey,
   );
   Chat copyWithCompanion(ChatsCompanion data) {
     return Chat(
@@ -819,6 +1112,21 @@ class Chat extends DataClass implements Insertable<Chat> {
       pinnedUntil: data.pinnedUntil.present
           ? data.pinnedUntil.value
           : this.pinnedUntil,
+      archived: data.archived.present ? data.archived.value : this.archived,
+      mutedUntil: data.mutedUntil.present
+          ? data.mutedUntil.value
+          : this.mutedUntil,
+      favorite: data.favorite.present ? data.favorite.value : this.favorite,
+      markedUnread: data.markedUnread.present
+          ? data.markedUnread.value
+          : this.markedUnread,
+      timer: data.timer.present ? data.timer.value : this.timer,
+      wallpaper: data.wallpaper.present ? data.wallpaper.value : this.wallpaper,
+      locked: data.locked.present ? data.locked.value : this.locked,
+      liveKey: data.liveKey.present ? data.liveKey.value : this.liveKey,
+      peerLiveKey: data.peerLiveKey.present
+          ? data.peerLiveKey.value
+          : this.peerLiveKey,
     );
   }
 
@@ -834,7 +1142,16 @@ class Chat extends DataClass implements Insertable<Chat> {
           ..write('pinned: $pinned, ')
           ..write('isGroup: $isGroup, ')
           ..write('pinnedMessage: $pinnedMessage, ')
-          ..write('pinnedUntil: $pinnedUntil')
+          ..write('pinnedUntil: $pinnedUntil, ')
+          ..write('archived: $archived, ')
+          ..write('mutedUntil: $mutedUntil, ')
+          ..write('favorite: $favorite, ')
+          ..write('markedUnread: $markedUnread, ')
+          ..write('timer: $timer, ')
+          ..write('wallpaper: $wallpaper, ')
+          ..write('locked: $locked, ')
+          ..write('liveKey: $liveKey, ')
+          ..write('peerLiveKey: $peerLiveKey')
           ..write(')'))
         .toString();
   }
@@ -851,6 +1168,15 @@ class Chat extends DataClass implements Insertable<Chat> {
     isGroup,
     pinnedMessage,
     pinnedUntil,
+    archived,
+    mutedUntil,
+    favorite,
+    markedUnread,
+    timer,
+    wallpaper,
+    locked,
+    liveKey,
+    peerLiveKey,
   );
   @override
   bool operator ==(Object other) =>
@@ -865,7 +1191,16 @@ class Chat extends DataClass implements Insertable<Chat> {
           other.pinned == this.pinned &&
           other.isGroup == this.isGroup &&
           other.pinnedMessage == this.pinnedMessage &&
-          other.pinnedUntil == this.pinnedUntil);
+          other.pinnedUntil == this.pinnedUntil &&
+          other.archived == this.archived &&
+          other.mutedUntil == this.mutedUntil &&
+          other.favorite == this.favorite &&
+          other.markedUnread == this.markedUnread &&
+          other.timer == this.timer &&
+          other.wallpaper == this.wallpaper &&
+          other.locked == this.locked &&
+          other.liveKey == this.liveKey &&
+          other.peerLiveKey == this.peerLiveKey);
 }
 
 class ChatsCompanion extends UpdateCompanion<Chat> {
@@ -879,6 +1214,15 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
   final Value<bool> isGroup;
   final Value<String?> pinnedMessage;
   final Value<int> pinnedUntil;
+  final Value<bool> archived;
+  final Value<int> mutedUntil;
+  final Value<bool> favorite;
+  final Value<bool> markedUnread;
+  final Value<int> timer;
+  final Value<String> wallpaper;
+  final Value<bool> locked;
+  final Value<String> liveKey;
+  final Value<String> peerLiveKey;
   final Value<int> rowid;
   const ChatsCompanion({
     this.peerId = const Value.absent(),
@@ -891,6 +1235,15 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
     this.isGroup = const Value.absent(),
     this.pinnedMessage = const Value.absent(),
     this.pinnedUntil = const Value.absent(),
+    this.archived = const Value.absent(),
+    this.mutedUntil = const Value.absent(),
+    this.favorite = const Value.absent(),
+    this.markedUnread = const Value.absent(),
+    this.timer = const Value.absent(),
+    this.wallpaper = const Value.absent(),
+    this.locked = const Value.absent(),
+    this.liveKey = const Value.absent(),
+    this.peerLiveKey = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ChatsCompanion.insert({
@@ -904,6 +1257,15 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
     this.isGroup = const Value.absent(),
     this.pinnedMessage = const Value.absent(),
     this.pinnedUntil = const Value.absent(),
+    this.archived = const Value.absent(),
+    this.mutedUntil = const Value.absent(),
+    this.favorite = const Value.absent(),
+    this.markedUnread = const Value.absent(),
+    this.timer = const Value.absent(),
+    this.wallpaper = const Value.absent(),
+    this.locked = const Value.absent(),
+    this.liveKey = const Value.absent(),
+    this.peerLiveKey = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : peerId = Value(peerId);
   static Insertable<Chat> custom({
@@ -917,6 +1279,15 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
     Expression<bool>? isGroup,
     Expression<String>? pinnedMessage,
     Expression<int>? pinnedUntil,
+    Expression<bool>? archived,
+    Expression<int>? mutedUntil,
+    Expression<bool>? favorite,
+    Expression<bool>? markedUnread,
+    Expression<int>? timer,
+    Expression<String>? wallpaper,
+    Expression<bool>? locked,
+    Expression<String>? liveKey,
+    Expression<String>? peerLiveKey,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -930,6 +1301,15 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
       if (isGroup != null) 'is_group': isGroup,
       if (pinnedMessage != null) 'pinned_message': pinnedMessage,
       if (pinnedUntil != null) 'pinned_until': pinnedUntil,
+      if (archived != null) 'archived': archived,
+      if (mutedUntil != null) 'muted_until': mutedUntil,
+      if (favorite != null) 'favorite': favorite,
+      if (markedUnread != null) 'marked_unread': markedUnread,
+      if (timer != null) 'timer': timer,
+      if (wallpaper != null) 'wallpaper': wallpaper,
+      if (locked != null) 'locked': locked,
+      if (liveKey != null) 'live_key': liveKey,
+      if (peerLiveKey != null) 'peer_live_key': peerLiveKey,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -945,6 +1325,15 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
     Value<bool>? isGroup,
     Value<String?>? pinnedMessage,
     Value<int>? pinnedUntil,
+    Value<bool>? archived,
+    Value<int>? mutedUntil,
+    Value<bool>? favorite,
+    Value<bool>? markedUnread,
+    Value<int>? timer,
+    Value<String>? wallpaper,
+    Value<bool>? locked,
+    Value<String>? liveKey,
+    Value<String>? peerLiveKey,
     Value<int>? rowid,
   }) {
     return ChatsCompanion(
@@ -958,6 +1347,15 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
       isGroup: isGroup ?? this.isGroup,
       pinnedMessage: pinnedMessage ?? this.pinnedMessage,
       pinnedUntil: pinnedUntil ?? this.pinnedUntil,
+      archived: archived ?? this.archived,
+      mutedUntil: mutedUntil ?? this.mutedUntil,
+      favorite: favorite ?? this.favorite,
+      markedUnread: markedUnread ?? this.markedUnread,
+      timer: timer ?? this.timer,
+      wallpaper: wallpaper ?? this.wallpaper,
+      locked: locked ?? this.locked,
+      liveKey: liveKey ?? this.liveKey,
+      peerLiveKey: peerLiveKey ?? this.peerLiveKey,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -995,6 +1393,33 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
     if (pinnedUntil.present) {
       map['pinned_until'] = Variable<int>(pinnedUntil.value);
     }
+    if (archived.present) {
+      map['archived'] = Variable<bool>(archived.value);
+    }
+    if (mutedUntil.present) {
+      map['muted_until'] = Variable<int>(mutedUntil.value);
+    }
+    if (favorite.present) {
+      map['favorite'] = Variable<bool>(favorite.value);
+    }
+    if (markedUnread.present) {
+      map['marked_unread'] = Variable<bool>(markedUnread.value);
+    }
+    if (timer.present) {
+      map['timer'] = Variable<int>(timer.value);
+    }
+    if (wallpaper.present) {
+      map['wallpaper'] = Variable<String>(wallpaper.value);
+    }
+    if (locked.present) {
+      map['locked'] = Variable<bool>(locked.value);
+    }
+    if (liveKey.present) {
+      map['live_key'] = Variable<String>(liveKey.value);
+    }
+    if (peerLiveKey.present) {
+      map['peer_live_key'] = Variable<String>(peerLiveKey.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1014,6 +1439,15 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
           ..write('isGroup: $isGroup, ')
           ..write('pinnedMessage: $pinnedMessage, ')
           ..write('pinnedUntil: $pinnedUntil, ')
+          ..write('archived: $archived, ')
+          ..write('mutedUntil: $mutedUntil, ')
+          ..write('favorite: $favorite, ')
+          ..write('markedUnread: $markedUnread, ')
+          ..write('timer: $timer, ')
+          ..write('wallpaper: $wallpaper, ')
+          ..write('locked: $locked, ')
+          ..write('liveKey: $liveKey, ')
+          ..write('peerLiveKey: $peerLiveKey, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -1218,6 +1652,18 @@ class $MessagesTable extends Messages with TableInfo<$MessagesTable, Message> {
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _expiresAtMeta = const VerificationMeta(
+    'expiresAt',
+  );
+  @override
+  late final GeneratedColumn<int> expiresAt = GeneratedColumn<int>(
+    'expires_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1237,6 +1683,7 @@ class $MessagesTable extends Messages with TableInfo<$MessagesTable, Message> {
     editedAt,
     starred,
     forwarded,
+    expiresAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1359,6 +1806,12 @@ class $MessagesTable extends Messages with TableInfo<$MessagesTable, Message> {
         forwarded.isAcceptableOrUnknown(data['forwarded']!, _forwardedMeta),
       );
     }
+    if (data.containsKey('expires_at')) {
+      context.handle(
+        _expiresAtMeta,
+        expiresAt.isAcceptableOrUnknown(data['expires_at']!, _expiresAtMeta),
+      );
+    }
     return context;
   }
 
@@ -1436,6 +1889,10 @@ class $MessagesTable extends Messages with TableInfo<$MessagesTable, Message> {
         DriftSqlType.bool,
         data['${effectivePrefix}forwarded'],
       )!,
+      expiresAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}expires_at'],
+      )!,
     );
   }
 
@@ -1463,6 +1920,7 @@ class Message extends DataClass implements Insertable<Message> {
   final int editedAt;
   final bool starred;
   final bool forwarded;
+  final int expiresAt;
   const Message({
     required this.id,
     required this.chatId,
@@ -1481,6 +1939,7 @@ class Message extends DataClass implements Insertable<Message> {
     required this.editedAt,
     required this.starred,
     required this.forwarded,
+    required this.expiresAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1512,6 +1971,7 @@ class Message extends DataClass implements Insertable<Message> {
     map['edited_at'] = Variable<int>(editedAt);
     map['starred'] = Variable<bool>(starred);
     map['forwarded'] = Variable<bool>(forwarded);
+    map['expires_at'] = Variable<int>(expiresAt);
     return map;
   }
 
@@ -1542,6 +2002,7 @@ class Message extends DataClass implements Insertable<Message> {
       editedAt: Value(editedAt),
       starred: Value(starred),
       forwarded: Value(forwarded),
+      expiresAt: Value(expiresAt),
     );
   }
 
@@ -1568,6 +2029,7 @@ class Message extends DataClass implements Insertable<Message> {
       editedAt: serializer.fromJson<int>(json['editedAt']),
       starred: serializer.fromJson<bool>(json['starred']),
       forwarded: serializer.fromJson<bool>(json['forwarded']),
+      expiresAt: serializer.fromJson<int>(json['expiresAt']),
     );
   }
   @override
@@ -1591,6 +2053,7 @@ class Message extends DataClass implements Insertable<Message> {
       'editedAt': serializer.toJson<int>(editedAt),
       'starred': serializer.toJson<bool>(starred),
       'forwarded': serializer.toJson<bool>(forwarded),
+      'expiresAt': serializer.toJson<int>(expiresAt),
     };
   }
 
@@ -1612,6 +2075,7 @@ class Message extends DataClass implements Insertable<Message> {
     int? editedAt,
     bool? starred,
     bool? forwarded,
+    int? expiresAt,
   }) => Message(
     id: id ?? this.id,
     chatId: chatId ?? this.chatId,
@@ -1630,6 +2094,7 @@ class Message extends DataClass implements Insertable<Message> {
     editedAt: editedAt ?? this.editedAt,
     starred: starred ?? this.starred,
     forwarded: forwarded ?? this.forwarded,
+    expiresAt: expiresAt ?? this.expiresAt,
   );
   Message copyWithCompanion(MessagesCompanion data) {
     return Message(
@@ -1652,6 +2117,7 @@ class Message extends DataClass implements Insertable<Message> {
       editedAt: data.editedAt.present ? data.editedAt.value : this.editedAt,
       starred: data.starred.present ? data.starred.value : this.starred,
       forwarded: data.forwarded.present ? data.forwarded.value : this.forwarded,
+      expiresAt: data.expiresAt.present ? data.expiresAt.value : this.expiresAt,
     );
   }
 
@@ -1674,7 +2140,8 @@ class Message extends DataClass implements Insertable<Message> {
           ..write('replyTo: $replyTo, ')
           ..write('editedAt: $editedAt, ')
           ..write('starred: $starred, ')
-          ..write('forwarded: $forwarded')
+          ..write('forwarded: $forwarded, ')
+          ..write('expiresAt: $expiresAt')
           ..write(')'))
         .toString();
   }
@@ -1698,6 +2165,7 @@ class Message extends DataClass implements Insertable<Message> {
     editedAt,
     starred,
     forwarded,
+    expiresAt,
   );
   @override
   bool operator ==(Object other) =>
@@ -1719,7 +2187,8 @@ class Message extends DataClass implements Insertable<Message> {
           other.replyTo == this.replyTo &&
           other.editedAt == this.editedAt &&
           other.starred == this.starred &&
-          other.forwarded == this.forwarded);
+          other.forwarded == this.forwarded &&
+          other.expiresAt == this.expiresAt);
 }
 
 class MessagesCompanion extends UpdateCompanion<Message> {
@@ -1740,6 +2209,7 @@ class MessagesCompanion extends UpdateCompanion<Message> {
   final Value<int> editedAt;
   final Value<bool> starred;
   final Value<bool> forwarded;
+  final Value<int> expiresAt;
   final Value<int> rowid;
   const MessagesCompanion({
     this.id = const Value.absent(),
@@ -1759,6 +2229,7 @@ class MessagesCompanion extends UpdateCompanion<Message> {
     this.editedAt = const Value.absent(),
     this.starred = const Value.absent(),
     this.forwarded = const Value.absent(),
+    this.expiresAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   MessagesCompanion.insert({
@@ -1779,6 +2250,7 @@ class MessagesCompanion extends UpdateCompanion<Message> {
     this.editedAt = const Value.absent(),
     this.starred = const Value.absent(),
     this.forwarded = const Value.absent(),
+    this.expiresAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        chatId = Value(chatId),
@@ -1803,6 +2275,7 @@ class MessagesCompanion extends UpdateCompanion<Message> {
     Expression<int>? editedAt,
     Expression<bool>? starred,
     Expression<bool>? forwarded,
+    Expression<int>? expiresAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1823,6 +2296,7 @@ class MessagesCompanion extends UpdateCompanion<Message> {
       if (editedAt != null) 'edited_at': editedAt,
       if (starred != null) 'starred': starred,
       if (forwarded != null) 'forwarded': forwarded,
+      if (expiresAt != null) 'expires_at': expiresAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1845,6 +2319,7 @@ class MessagesCompanion extends UpdateCompanion<Message> {
     Value<int>? editedAt,
     Value<bool>? starred,
     Value<bool>? forwarded,
+    Value<int>? expiresAt,
     Value<int>? rowid,
   }) {
     return MessagesCompanion(
@@ -1865,6 +2340,7 @@ class MessagesCompanion extends UpdateCompanion<Message> {
       editedAt: editedAt ?? this.editedAt,
       starred: starred ?? this.starred,
       forwarded: forwarded ?? this.forwarded,
+      expiresAt: expiresAt ?? this.expiresAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1923,6 +2399,9 @@ class MessagesCompanion extends UpdateCompanion<Message> {
     if (forwarded.present) {
       map['forwarded'] = Variable<bool>(forwarded.value);
     }
+    if (expiresAt.present) {
+      map['expires_at'] = Variable<int>(expiresAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1949,6 +2428,7 @@ class MessagesCompanion extends UpdateCompanion<Message> {
           ..write('editedAt: $editedAt, ')
           ..write('starred: $starred, ')
           ..write('forwarded: $forwarded, ')
+          ..write('expiresAt: $expiresAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -5942,6 +6422,15 @@ typedef $$ChatsTableCreateCompanionBuilder = ChatsCompanion Function({
   Value<bool> isGroup,
   Value<String?> pinnedMessage,
   Value<int> pinnedUntil,
+  Value<bool> archived,
+  Value<int> mutedUntil,
+  Value<bool> favorite,
+  Value<bool> markedUnread,
+  Value<int> timer,
+  Value<String> wallpaper,
+  Value<bool> locked,
+  Value<String> liveKey,
+  Value<String> peerLiveKey,
   Value<int> rowid,
 });
 typedef $$ChatsTableUpdateCompanionBuilder = ChatsCompanion Function({
@@ -5955,6 +6444,15 @@ typedef $$ChatsTableUpdateCompanionBuilder = ChatsCompanion Function({
   Value<bool> isGroup,
   Value<String?> pinnedMessage,
   Value<int> pinnedUntil,
+  Value<bool> archived,
+  Value<int> mutedUntil,
+  Value<bool> favorite,
+  Value<bool> markedUnread,
+  Value<int> timer,
+  Value<String> wallpaper,
+  Value<bool> locked,
+  Value<String> liveKey,
+  Value<String> peerLiveKey,
   Value<int> rowid,
 });
 
@@ -6013,6 +6511,51 @@ class $$ChatsTableFilterComposer extends Composer<_$AppDb, $ChatsTable> {
 
   ColumnFilters<int> get pinnedUntil => $composableBuilder(
     column: $table.pinnedUntil,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get archived => $composableBuilder(
+    column: $table.archived,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get mutedUntil => $composableBuilder(
+    column: $table.mutedUntil,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get favorite => $composableBuilder(
+    column: $table.favorite,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get markedUnread => $composableBuilder(
+    column: $table.markedUnread,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get timer => $composableBuilder(
+    column: $table.timer,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get wallpaper => $composableBuilder(
+    column: $table.wallpaper,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get locked => $composableBuilder(
+    column: $table.locked,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get liveKey => $composableBuilder(
+    column: $table.liveKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get peerLiveKey => $composableBuilder(
+    column: $table.peerLiveKey,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -6074,6 +6617,51 @@ class $$ChatsTableOrderingComposer extends Composer<_$AppDb, $ChatsTable> {
     column: $table.pinnedUntil,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<bool> get archived => $composableBuilder(
+    column: $table.archived,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get mutedUntil => $composableBuilder(
+    column: $table.mutedUntil,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get favorite => $composableBuilder(
+    column: $table.favorite,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get markedUnread => $composableBuilder(
+    column: $table.markedUnread,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get timer => $composableBuilder(
+    column: $table.timer,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get wallpaper => $composableBuilder(
+    column: $table.wallpaper,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get locked => $composableBuilder(
+    column: $table.locked,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get liveKey => $composableBuilder(
+    column: $table.liveKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get peerLiveKey => $composableBuilder(
+    column: $table.peerLiveKey,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$ChatsTableAnnotationComposer extends Composer<_$AppDb, $ChatsTable> {
@@ -6121,6 +6709,39 @@ class $$ChatsTableAnnotationComposer extends Composer<_$AppDb, $ChatsTable> {
     column: $table.pinnedUntil,
     builder: (column) => column,
   );
+
+  GeneratedColumn<bool> get archived =>
+      $composableBuilder(column: $table.archived, builder: (column) => column);
+
+  GeneratedColumn<int> get mutedUntil => $composableBuilder(
+    column: $table.mutedUntil,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get favorite =>
+      $composableBuilder(column: $table.favorite, builder: (column) => column);
+
+  GeneratedColumn<bool> get markedUnread => $composableBuilder(
+    column: $table.markedUnread,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get timer =>
+      $composableBuilder(column: $table.timer, builder: (column) => column);
+
+  GeneratedColumn<String> get wallpaper =>
+      $composableBuilder(column: $table.wallpaper, builder: (column) => column);
+
+  GeneratedColumn<bool> get locked =>
+      $composableBuilder(column: $table.locked, builder: (column) => column);
+
+  GeneratedColumn<String> get liveKey =>
+      $composableBuilder(column: $table.liveKey, builder: (column) => column);
+
+  GeneratedColumn<String> get peerLiveKey => $composableBuilder(
+    column: $table.peerLiveKey,
+    builder: (column) => column,
+  );
 }
 
 class $$ChatsTableTableManager
@@ -6161,6 +6782,15 @@ class $$ChatsTableTableManager
                 Value<bool> isGroup = const Value.absent(),
                 Value<String?> pinnedMessage = const Value.absent(),
                 Value<int> pinnedUntil = const Value.absent(),
+                Value<bool> archived = const Value.absent(),
+                Value<int> mutedUntil = const Value.absent(),
+                Value<bool> favorite = const Value.absent(),
+                Value<bool> markedUnread = const Value.absent(),
+                Value<int> timer = const Value.absent(),
+                Value<String> wallpaper = const Value.absent(),
+                Value<bool> locked = const Value.absent(),
+                Value<String> liveKey = const Value.absent(),
+                Value<String> peerLiveKey = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ChatsCompanion(
                 peerId: peerId,
@@ -6173,6 +6803,15 @@ class $$ChatsTableTableManager
                 isGroup: isGroup,
                 pinnedMessage: pinnedMessage,
                 pinnedUntil: pinnedUntil,
+                archived: archived,
+                mutedUntil: mutedUntil,
+                favorite: favorite,
+                markedUnread: markedUnread,
+                timer: timer,
+                wallpaper: wallpaper,
+                locked: locked,
+                liveKey: liveKey,
+                peerLiveKey: peerLiveKey,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -6187,6 +6826,15 @@ class $$ChatsTableTableManager
                 Value<bool> isGroup = const Value.absent(),
                 Value<String?> pinnedMessage = const Value.absent(),
                 Value<int> pinnedUntil = const Value.absent(),
+                Value<bool> archived = const Value.absent(),
+                Value<int> mutedUntil = const Value.absent(),
+                Value<bool> favorite = const Value.absent(),
+                Value<bool> markedUnread = const Value.absent(),
+                Value<int> timer = const Value.absent(),
+                Value<String> wallpaper = const Value.absent(),
+                Value<bool> locked = const Value.absent(),
+                Value<String> liveKey = const Value.absent(),
+                Value<String> peerLiveKey = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ChatsCompanion.insert(
                 peerId: peerId,
@@ -6199,6 +6847,15 @@ class $$ChatsTableTableManager
                 isGroup: isGroup,
                 pinnedMessage: pinnedMessage,
                 pinnedUntil: pinnedUntil,
+                archived: archived,
+                mutedUntil: mutedUntil,
+                favorite: favorite,
+                markedUnread: markedUnread,
+                timer: timer,
+                wallpaper: wallpaper,
+                locked: locked,
+                liveKey: liveKey,
+                peerLiveKey: peerLiveKey,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -6246,6 +6903,7 @@ typedef $$MessagesTableCreateCompanionBuilder = MessagesCompanion Function({
   Value<int> editedAt,
   Value<bool> starred,
   Value<bool> forwarded,
+  Value<int> expiresAt,
   Value<int> rowid,
 });
 typedef $$MessagesTableUpdateCompanionBuilder = MessagesCompanion Function({
@@ -6266,6 +6924,7 @@ typedef $$MessagesTableUpdateCompanionBuilder = MessagesCompanion Function({
   Value<int> editedAt,
   Value<bool> starred,
   Value<bool> forwarded,
+  Value<int> expiresAt,
   Value<int> rowid,
 });
 
@@ -6359,6 +7018,11 @@ class $$MessagesTableFilterComposer extends Composer<_$AppDb, $MessagesTable> {
 
   ColumnFilters<bool> get forwarded => $composableBuilder(
     column: $table.forwarded,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get expiresAt => $composableBuilder(
+    column: $table.expiresAt,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -6456,6 +7120,11 @@ class $$MessagesTableOrderingComposer
     column: $table.forwarded,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get expiresAt => $composableBuilder(
+    column: $table.expiresAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$MessagesTableAnnotationComposer
@@ -6519,6 +7188,9 @@ class $$MessagesTableAnnotationComposer
 
   GeneratedColumn<bool> get forwarded =>
       $composableBuilder(column: $table.forwarded, builder: (column) => column);
+
+  GeneratedColumn<int> get expiresAt =>
+      $composableBuilder(column: $table.expiresAt, builder: (column) => column);
 }
 
 class $$MessagesTableTableManager
@@ -6566,6 +7238,7 @@ class $$MessagesTableTableManager
                 Value<int> editedAt = const Value.absent(),
                 Value<bool> starred = const Value.absent(),
                 Value<bool> forwarded = const Value.absent(),
+                Value<int> expiresAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => MessagesCompanion(
                 id: id,
@@ -6585,6 +7258,7 @@ class $$MessagesTableTableManager
                 editedAt: editedAt,
                 starred: starred,
                 forwarded: forwarded,
+                expiresAt: expiresAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -6606,6 +7280,7 @@ class $$MessagesTableTableManager
                 Value<int> editedAt = const Value.absent(),
                 Value<bool> starred = const Value.absent(),
                 Value<bool> forwarded = const Value.absent(),
+                Value<int> expiresAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => MessagesCompanion.insert(
                 id: id,
@@ -6625,6 +7300,7 @@ class $$MessagesTableTableManager
                 editedAt: editedAt,
                 starred: starred,
                 forwarded: forwarded,
+                expiresAt: expiresAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

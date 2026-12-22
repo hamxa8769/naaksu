@@ -1,0 +1,334 @@
+import 'dart:convert';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../data/db.dart';
+import '../data/db_chats.dart';
+import '../data/db_social.dart';
+import '../data/media.dart';
+import '../data/session.dart';
+import '../l10n.dart';
+import '../theme.dart';
+import '../widgets/chat_lock.dart';
+import '../widgets/common.dart';
+import '../widgets/files_io.dart' if (dart.library.js_interop) '../widgets/files_web.dart';
+import '../widgets/media_widgets.dart';
+import 'chat_list.dart';
+
+Future<void> openLink(BuildContext context, String link) async {
+  final uri = Uri.tryParse(link.startsWith('http') ? link : 'https://$link');
+  if (uri == null || !await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Link nahi khula', 'Could not open the link'))));
+  }
+}
+
+/// Wallpaper colours to choose from ('' is the default dotted one).
+const wallpapers = ['', '#F1E4D3', '#DCEFE5', '#DDE7F5', '#EBDDF3', '#F6DADD', '#2B2D3A', '#12332B', '#0E1F33', '#341319'];
+
+Color? wallpaperColor(String w) => w.startsWith('#') ? Color(int.parse('FF${w.substring(1)}', radix: 16)) : null;
+
+String timerName(int secs) => switch (secs) {
+      0 => tr('Band', 'Off'),
+      86400 => tr('24 ghante', '24 hours'),
+      604800 => tr('7 din', '7 days'),
+      7776000 => tr('90 din', '90 days'),
+      _ => tr('${(secs / 86400).round()} din', '${(secs / 86400).round()} days'),
+    };
+
+Future<void> askTimer(BuildContext context, String chatId, int current) async {
+  final secs = await showDialog<int>(
+    context: context,
+    builder: (ctx) => SimpleDialog(
+      title: Text(tr('Disappearing messages', 'Disappearing messages')),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+          child: Text(
+            tr('On karne ke baad naye messages chuni hui muddat ke baad dono phones se mit jayenge. Is chat mein sab ko bataya jayega.',
+                'New messages will disappear from both phones after the chosen time. Everyone in this chat is told.'),
+            style: TextStyle(color: Theme.of(ctx).hintColor),
+          ),
+        ),
+        RadioGroup<int>(
+          groupValue: current,
+          onChanged: (v) => Navigator.pop(ctx, v),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            for (final s in const [86400, 604800, 7776000, 0]) RadioListTile<int>(value: s, title: Text(timerName(s))),
+          ]),
+        ),
+      ],
+    ),
+  );
+  if (secs == null || secs == current || !context.mounted) return;
+  await Services.of(context).sync.setTimer(chatId, secs);
+}
+
+Future<void> askWallpaper(BuildContext context, String chatId, String current) async {
+  final w = await showDialog<String>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(tr('Wallpaper', 'Wallpaper')),
+      content: Wrap(spacing: 12, runSpacing: 12, children: [
+        for (final w in wallpapers)
+          InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: () => Navigator.pop(ctx, w),
+            child: Container(
+              width: 56,
+              height: 80,
+              decoration: BoxDecoration(
+                color: wallpaperColor(w) ?? Theme.of(ctx).extension<ChatColors>()!.wallpaper,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: w == current ? Brand.crimson : Theme.of(ctx).dividerColor, width: w == current ? 3 : 1),
+              ),
+              child: w.isEmpty ? Center(child: Text(tr('Asli', 'Default'), style: const TextStyle(fontSize: 11))) : null,
+            ),
+          ),
+      ]),
+    ),
+  );
+  if (w != null && context.mounted) await Services.of(context).db.setWallpaper(chatId, w);
+}
+
+/// The chat as a text file, like WhatsApp's "Export chat" (without media).
+Future<void> exportChat(BuildContext context, String chatId, String title) async {
+  final s = Services.of(context);
+  final msgs = await s.db.lastMessages(chatId, 100000);
+  final contacts = {for (final c in await s.db.allContacts()) c.id: c.name};
+  final out = StringBuffer();
+  for (final m in msgs) {
+    if (m.kind == 'deleted' || m.kind == 'undecryptable') continue;
+    final d = DateTime.fromMillisecondsSinceEpoch(m.ts);
+    final when = '${d.day}/${d.month}/${d.year} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+    final who = m.kind == 'system' ? '' : '${m.fromMe ? s.myName : (contacts[m.senderId ?? m.chatId] ?? '')}: ';
+    out.writeln('[$when] $who${m.kind == 'system' ? L10n.known(m.body) : AppDb.previewOf(m)}');
+  }
+  await saveCopy(utf8.encode(out.toString()), 'Naaksu chat - $title.txt');
+}
+
+/// What a person's or group's info page offers for the chat itself.
+class ChatSettingsSection extends StatelessWidget {
+  final String chatId;
+  final String title;
+  final EdgeInsetsGeometry? padding;
+  const ChatSettingsSection({super.key, required this.chatId, required this.title, this.padding});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Services.of(context);
+    final group = SocialDb.isGroupId(chatId);
+    return StreamBuilder<Chat?>(
+      stream: s.db.watchChat(chatId),
+      builder: (context, snap) {
+        final c = snap.data;
+        if (c == null) return const SizedBox.shrink();
+        final muted = isMuted(c);
+        return ListTileTheme(
+          contentPadding: padding,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          ListTile(
+            leading: const Icon(Icons.photo_library_outlined),
+            title: Text(tr('Media, links aur docs', 'Media, links and docs')),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatMediaScreen(chatId: chatId, title: title))),
+          ),
+          const Divider(),
+          SwitchListTile(
+            secondary: Icon(muted ? Icons.volume_off_rounded : Icons.notifications_none_rounded),
+            title: Text(tr('Notifications mute', 'Mute notifications')),
+            subtitle: muted
+                ? Text(c.mutedUntil >= ChatsDb.mutedAlways
+                    ? tr('Hamesha', 'Always')
+                    : tr('${chatListTime(c.mutedUntil)} tak', 'Until ${chatListTime(c.mutedUntil)}'))
+                : null,
+            value: muted,
+            onChanged: (on) async {
+              if (!on) return s.db.setMuted([chatId], 0);
+              final until = await askMute(context);
+              if (until != null) await s.db.setMuted([chatId], until);
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.timer_outlined),
+            title: Text(tr('Disappearing messages', 'Disappearing messages')),
+            subtitle: Text(timerName(c.timer)),
+            onTap: () => askTimer(context, chatId, c.timer),
+          ),
+          ListTile(
+            leading: const Icon(Icons.wallpaper_rounded),
+            title: Text(tr('Wallpaper', 'Wallpaper')),
+            onTap: () => askWallpaper(context, chatId, c.wallpaper),
+          ),
+          if (!group)
+            SwitchListTile(
+              secondary: const Icon(Icons.keyboard_alt_outlined),
+              title: Text(tr('Live typing', 'Live typing')),
+              subtitle: Text(c.liveKey.isEmpty
+                  ? tr('On karein to likhte waqt hi doosre ko nazar aaye (dono ko on karna hoga)', 'When on, they see what you type as you type (both must turn it on)')
+                  : (c.peerLiveKey.isEmpty
+                      ? tr('Aap ki taraf on. Doosre ne abhi on nahi kiya.', 'On for you. They have not turned it on yet.')
+                      : tr('Dono taraf on: likha hua foran dikhta hai', 'On for both: you see each other typing live'))),
+              value: c.liveKey.isNotEmpty,
+              onChanged: (on) => s.sync.setLive(chatId, on),
+            ),
+          SwitchListTile(
+            secondary: const Icon(Icons.lock_outline_rounded),
+            title: Text(tr('Chat lock', 'Chat lock')),
+            subtitle: Text(tr('Chat alag folder mein, fingerprint ya PIN se khulegi', 'Keeps the chat in a separate folder, opened with your fingerprint or PIN')),
+            value: c.locked,
+            onChanged: (on) async {
+              if (!await ChatLock.available()) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                      content: Text(tr('Is device par screen lock (PIN ya fingerprint) nahi laga', 'This device has no screen lock (PIN or fingerprint)'))));
+                }
+                return;
+              }
+              if (await ChatLock.unlock()) await s.db.setLocked([chatId], on);
+            },
+          ),
+          const Divider(),
+          if (!group) _CommonGroups(userId: chatId),
+          ListTile(
+            leading: const Icon(Icons.ios_share_rounded),
+            title: Text(tr('Chat export karein', 'Export chat')),
+            onTap: () => exportChat(context, chatId, title),
+          ),
+          ListTile(
+            leading: const Icon(Icons.cleaning_services_outlined, color: Brand.crimson),
+            title: Text(tr('Chat saaf karein', 'Clear chat'), style: const TextStyle(color: Brand.crimson)),
+            onTap: () => clearChat(context, chatId),
+          ),
+        ])
+        );
+      },
+    );
+  }
+}
+
+Future<void> clearChat(BuildContext context, String chatId) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(tr('Chat saaf karein?', 'Clear this chat?')),
+      content: Text(tr('Is chat ke saare messages is phone se mit jayenge.', 'All messages in this chat are removed from this phone.')),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Rehne dein', 'Cancel'))),
+        TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Saaf karein', 'Clear'), style: const TextStyle(color: Brand.crimson))),
+      ],
+    ),
+  );
+  if (ok == true && context.mounted) await Services.of(context).db.clearChat(chatId);
+}
+
+class _CommonGroups extends StatelessWidget {
+  final String userId;
+  const _CommonGroups({required this.userId});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Services.of(context);
+    return FutureBuilder<List<Group>>(
+      future: s.db.commonGroups(userId),
+      builder: (context, snap) {
+        final gs = snap.data ?? const <Group>[];
+        if (gs.isEmpty) return const SizedBox.shrink();
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+            child: Text(tr('${gs.length} common groups', '${gs.length} groups in common'), style: TextStyle(color: Theme.of(context).hintColor)),
+          ),
+          for (final g in gs)
+            ListTile(
+              leading: Avatar(name: g.name, seed: g.id, size: 40, group: true),
+              title: Text(g.name),
+              onTap: () => openChat(context, g.id),
+            ),
+          const Divider(),
+        ]);
+      },
+    );
+  }
+}
+
+/// Media, documents and links shared in a chat.
+class ChatMediaScreen extends StatelessWidget {
+  final String chatId;
+  final String title;
+  const ChatMediaScreen({super.key, required this.chatId, required this.title});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Services.of(context);
+    final meta = Theme.of(context).hintColor;
+    return DefaultTabController(
+      length: 3,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(title),
+          bottom: TabBar(tabs: [Tab(text: tr('Media', 'Media')), Tab(text: tr('Docs', 'Docs')), Tab(text: tr('Links', 'Links'))]),
+        ),
+        body: TabBarView(children: [
+          FutureBuilder<List<Message>>(
+            future: s.db.chatMedia(chatId, const ['image', 'video']),
+            builder: (context, snap) {
+              final ms = [for (final m in snap.data ?? const <Message>[]) if (MediaRef.tryParse(m.body) != null) m];
+              if (snap.hasData && ms.isEmpty) return EmptyState(icon: Icons.photo_outlined, title: tr('Koi photo ya video nahi', 'No photos or videos'));
+              final items = [for (final m in ms) (MediaRef.tryParse(m.body)!, m.kind == 'video', chatListTime(m.ts))];
+              return GridView.builder(
+                padding: const EdgeInsets.all(2),
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 130, mainAxisSpacing: 2, crossAxisSpacing: 2),
+                itemCount: items.length,
+                itemBuilder: (context, i) {
+                  void open() => Navigator.of(context).push(MaterialPageRoute(builder: (_) => MediaViewer(items: items, start: i)));
+                  final (ref, video, _) = items[i];
+                  return video
+                      ? FittedBox(fit: BoxFit.cover, clipBehavior: Clip.hardEdge, child: VideoTile(media: ref, onOpen: open))
+                      : FittedBox(fit: BoxFit.cover, clipBehavior: Clip.hardEdge, child: EncryptedImage(media: ref, maxHeight: 400, onOpen: open));
+                },
+              );
+            },
+          ),
+          FutureBuilder<List<Message>>(
+            future: s.db.chatMedia(chatId, const ['file']),
+            builder: (context, snap) {
+              final ms = [for (final m in snap.data ?? const <Message>[]) if (MediaRef.tryParse(m.body) != null) m];
+              if (snap.hasData && ms.isEmpty) return EmptyState(icon: Icons.description_outlined, title: tr('Koi document nahi', 'No documents'));
+              return ListView(padding: const EdgeInsets.all(12), children: [
+                for (final m in ms)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Row(children: [
+                      Expanded(child: FileTile(media: MediaRef.tryParse(m.body)!, meta: meta)),
+                      const SizedBox(width: 8),
+                      Text(chatListTime(m.ts), style: TextStyle(color: meta, fontSize: 12)),
+                    ]),
+                  ),
+              ]);
+            },
+          ),
+          FutureBuilder<List<Message>>(
+            future: s.db.chatLinks(chatId),
+            builder: (context, snap) {
+              final ms = snap.data ?? const <Message>[];
+              if (snap.hasData && ms.isEmpty) return EmptyState(icon: Icons.link_rounded, title: tr('Koi link nahi', 'No links'));
+              final re = RegExp(r'(https?://|www\.)\S+');
+              return ListView(children: [
+                for (final m in ms)
+                  for (final link in re.allMatches(m.body).map((x) => x[0]!))
+                    ListTile(
+                      leading: const CircleAvatar(child: Icon(Icons.link_rounded)),
+                      title: Text(link, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Brand.crimson)),
+                      subtitle: Text(m.body, maxLines: 2, overflow: TextOverflow.ellipsis),
+                      trailing: Text(chatListTime(m.ts), style: TextStyle(color: meta, fontSize: 12)),
+                      onTap: () => openLink(context, link),
+                    ),
+              ]);
+            },
+          ),
+        ]),
+      ),
+    );
+  }
+}

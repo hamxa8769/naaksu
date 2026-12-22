@@ -36,6 +36,15 @@ class Chats extends Table {
   BoolColumn get isGroup => boolean().withDefault(const Constant(false))();
   TextColumn get pinnedMessage => text().nullable()(); // shown above the chat, for everyone in it
   IntColumn get pinnedUntil => integer().withDefault(const Constant(0))();
+  BoolColumn get archived => boolean().withDefault(const Constant(false))();
+  IntColumn get mutedUntil => integer().withDefault(const Constant(0))();
+  BoolColumn get favorite => boolean().withDefault(const Constant(false))();
+  BoolColumn get markedUnread => boolean().withDefault(const Constant(false))();
+  IntColumn get timer => integer().withDefault(const Constant(0))(); // disappearing messages, seconds
+  TextColumn get wallpaper => text().withDefault(const Constant(''))(); // '' = default, else '#RRGGBB'
+  BoolColumn get locked => boolean().withDefault(const Constant(false))();
+  TextColumn get liveKey => text().withDefault(const Constant(''))(); // my live-typing key; '' = off
+  TextColumn get peerLiveKey => text().withDefault(const Constant(''))(); // theirs; '' = they are off
 
   @override
   Set<Column> get primaryKey => {peerId};
@@ -67,6 +76,7 @@ class Messages extends Table {
   IntColumn get editedAt => integer().withDefault(const Constant(0))(); // 0 = never edited
   BoolColumn get starred => boolean().withDefault(const Constant(false))(); // only on this phone
   BoolColumn get forwarded => boolean().withDefault(const Constant(false))();
+  IntColumn get expiresAt => integer().withDefault(const Constant(0))(); // disappearing messages; 0 = kept
 
   @override
   Set<Column> get primaryKey => {id};
@@ -232,7 +242,7 @@ class AppDb extends _$AppDb {
   AppDb.forTesting(super.e);
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   /// The newest [n] messages of a chat, oldest first.
   Future<List<Message>> lastMessages(String chatId, int n) async {
@@ -286,6 +296,13 @@ class AppDb extends _$AppDb {
             await m.addColumn(messages, messages.forwarded);
             await m.addColumn(chats, chats.pinnedMessage);
             await m.addColumn(chats, chats.pinnedUntil);
+          }
+          if (from < 5) {
+            // Chat list and per-chat settings.
+            await m.addColumn(messages, messages.expiresAt);
+            for (final GeneratedColumn c in [chats.archived, chats.mutedUntil, chats.favorite, chats.markedUnread, chats.timer, chats.wallpaper, chats.locked, chats.liveKey, chats.peerLiveKey]) {
+              await m.addColumn(chats, c);
+            }
           }
         },
       );
@@ -393,6 +410,9 @@ class AppDb extends _$AppDb {
     List<String> groupMembers = const [],
   }) {
     return transaction(() async {
+      // Disappearing messages: the chat's timer applies to what is sent now.
+      final timer = (await (select(chats)..where((c) => c.peerId.equals(chatId))).getSingleOrNull())?.timer ?? 0;
+      final now = DateTime.now().millisecondsSinceEpoch;
       final m = Message(
         id: id,
         chatId: chatId,
@@ -401,7 +421,8 @@ class AppDb extends _$AppDb {
         kind: kind,
         replyTo: replyTo,
         forwarded: forwarded,
-        ts: DateTime.now().millisecondsSinceEpoch,
+        ts: now,
+        expiresAt: timer > 0 ? now + timer * 1000 : 0,
         serverTs: null,
         status: MsgStatus.pending,
         readByMe: true,
@@ -533,7 +554,7 @@ class AppDb extends _$AppDb {
   /// Returns the messages whose read receipt still has to be sent.
   Future<List<Message>> markChatRead(String chatId) {
     return transaction(() async {
-      await (update(chats)..where((c) => c.peerId.equals(chatId))).write(const ChatsCompanion(unread: Value(0)));
+      await (update(chats)..where((c) => c.peerId.equals(chatId))).write(const ChatsCompanion(unread: Value(0), markedUnread: Value(false)));
       await (update(messages)..where((m) => m.chatId.equals(chatId) & m.fromMe.equals(false) & m.readByMe.equals(false)))
           .write(const MessagesCompanion(readByMe: Value(true)));
       final rows = await (select(messages)

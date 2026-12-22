@@ -16,6 +16,8 @@
 		<string>6.0</string>
 		<key>CFBundleName</key>
 		<string>Naaksu</string>
+		<key>NSFaceIDUsageDescription</key>
+		<string>Naaksu uses Face ID to open the chats you locked.</string>
 		<key>NSMicrophoneUsageDescription</key>
 		<string>Naaksu uses the microphone for voice notes, voice and video calls, and when you talk to the assistant.</string>
 		<key>NSCameraUsageDescription</key>

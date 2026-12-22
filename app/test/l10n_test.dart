@@ -29,6 +29,8 @@ void main() {
     expect(L10n.known('ye email Naaksu par nahi hai'), 'This email is not on Naaksu');
     expect(L10n.known('🚫 Ye message delete kar diya gaya'), '🚫 This message was deleted');
     expect(L10n.known('kal milte hain'), 'kal milte hain');
+    expect(L10n.known('Aap ne disappearing messages 7 din ke liye on kiye'), 'You turned on disappearing messages for 7 days');
+    expect(L10n.known('Ali ne disappearing messages band kar diye'), 'Ali turned off disappearing messages');
   });
 
   test('every text shows the same values in both languages', () {

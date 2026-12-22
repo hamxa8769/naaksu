@@ -16,8 +16,8 @@ class MediaCrypto {
   static Uint8List randomBytes(int n) => Uint8List.fromList(List.generate(n, (_) => _rand.nextInt(256)));
 
   /// Returns nonce || ciphertext || tag, and the key.
-  static (Uint8List, Uint8List) encrypt(Uint8List plain) {
-    final key = randomBytes(32);
+  static (Uint8List, Uint8List) encrypt(Uint8List plain, {Uint8List? key}) {
+    key ??= randomBytes(32);
     final nonce = randomBytes(12);
     final gcm = GCMBlockCipher(AESEngine())..init(true, AEADParameters(KeyParameter(key), 128, nonce, Uint8List(0)));
     final ct = gcm.process(plain);

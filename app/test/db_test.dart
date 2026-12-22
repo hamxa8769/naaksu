@@ -17,6 +17,7 @@ Message incoming(String id, String chat, int ts) => Message(
       editedAt: 0,
       starred: false,
       forwarded: false,
+      expiresAt: 0,
     );
 
 void main() {

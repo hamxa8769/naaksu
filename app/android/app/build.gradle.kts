@@ -23,7 +23,7 @@ val keystoreProps = Properties().apply {
 
 android {
     namespace = "com.naaksu.naaksu"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37 // permission_handler needs Android 17 to build against
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

@@ -1,0 +1,509 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../data/db.dart';
+import '../data/db_chats.dart';
+import '../data/session.dart';
+import '../l10n.dart';
+import '../theme.dart';
+import '../widgets/chat_lock.dart';
+import '../widgets/common.dart';
+import 'chat.dart';
+
+enum ChatFilter { all, unread, favorites, groups }
+
+/// Which chats the list shows.
+enum ChatShelf { main, archived, locked }
+
+bool isMuted(Chat c) => c.mutedUntil > DateTime.now().millisecondsSinceEpoch;
+
+/// Opens a chat, asking for the fingerprint or PIN first if it is locked.
+Future<void> openChat(BuildContext context, String peerId, {bool unlocked = false}) async {
+  final c = await Services.of(context).db.chat(peerId);
+  if (!unlocked && (c?.locked ?? false) && !await ChatLock.unlock()) return;
+  if (context.mounted) await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatScreen(peerId: peerId)));
+}
+
+/// The chats, with filters, archived and locked chats, choosing several, and
+/// search through names and messages.
+class ChatList extends StatefulWidget {
+  final String query;
+  final ChatShelf shelf;
+  final ValueNotifier<Set<String>> selection;
+  const ChatList({super.key, required this.query, required this.selection, this.shelf = ChatShelf.main});
+
+  @override
+  State<ChatList> createState() => _ChatListState();
+}
+
+class _ChatListState extends State<ChatList> {
+  ChatFilter _filter = ChatFilter.all;
+  Future<List<Message>>? _found;
+  String _foundFor = '';
+
+  bool _shows(ChatRow r) {
+    final c = r.chat;
+    return switch (widget.shelf) {
+      ChatShelf.main => !c.archived && !c.locked,
+      ChatShelf.archived => c.archived && !c.locked,
+      ChatShelf.locked => c.locked,
+    };
+  }
+
+  bool _passes(ChatRow r) => switch (_filter) {
+        ChatFilter.all => true,
+        ChatFilter.unread => r.chat.unread > 0 || r.chat.markedUnread,
+        ChatFilter.favorites => r.chat.favorite,
+        ChatFilter.groups => r.chat.isGroup,
+      };
+
+  void _tap(ChatRow r) {
+    final sel = widget.selection;
+    if (sel.value.isNotEmpty) {
+      final next = {...sel.value};
+      next.contains(r.chat.peerId) ? next.remove(r.chat.peerId) : next.add(r.chat.peerId);
+      sel.value = next;
+      return;
+    }
+    openChat(context, r.chat.peerId, unlocked: widget.shelf == ChatShelf.locked);
+  }
+
+  void _hold(ChatRow r) => widget.selection.value = {...widget.selection.value, r.chat.peerId};
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Services.of(context);
+    final q = widget.query;
+    if (q.length >= 2 && q != _foundFor) {
+      _foundFor = q;
+      _found = s.db.searchMessages(q);
+    } else if (q.length < 2) {
+      _foundFor = '';
+      _found = null;
+    }
+    return StreamBuilder<List<ChatRow>>(
+      stream: s.db.watchChats(),
+      builder: (context, snap) {
+        final everything = snap.data ?? const <ChatRow>[];
+        final mine = everything.where(_shows).toList();
+        var rows = mine.where(_passes).toList();
+        if (q.isNotEmpty) rows = rows.where((r) => r.title.toLowerCase().contains(q) || r.chat.lastText.toLowerCase().contains(q)).toList();
+        final archived = everything.where((r) => r.chat.archived && !r.chat.locked).length;
+        final locked = everything.where((r) => r.chat.locked).length;
+        final main = widget.shelf == ChatShelf.main;
+        final titles = {for (final r in everything) r.chat.peerId: r};
+
+        return ValueListenableBuilder(
+          valueListenable: widget.selection,
+          builder: (context, selected, _) => ValueListenableBuilder(
+            valueListenable: s.sync.presence,
+            builder: (context, presence, _) => ValueListenableBuilder(
+              valueListenable: s.sync.typing,
+              builder: (context, typing, _) => CustomScrollView(slivers: [
+                if (main && q.isEmpty)
+                  SliverToBoxAdapter(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+                      child: Row(children: [
+                        for (final (f, label) in [
+                          (ChatFilter.all, tr('Sab', 'All')),
+                          (ChatFilter.unread, tr('Unread', 'Unread')),
+                          (ChatFilter.favorites, tr('Favourites', 'Favourites')),
+                          (ChatFilter.groups, tr('Groups', 'Groups')),
+                        ])
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ChoiceChip(
+                              label: Text(label),
+                              selected: _filter == f,
+                              showCheckmark: false,
+                              selectedColor: Brand.crimson.withValues(alpha: 0.16),
+                              onSelected: (_) => setState(() => _filter = f),
+                            ),
+                          ),
+                      ]),
+                    ),
+                  ),
+                if (main && q.isEmpty && _filter == ChatFilter.all && locked > 0)
+                  SliverToBoxAdapter(
+                    child: _ShelfRow(
+                      icon: Icons.lock_rounded,
+                      label: tr('Locked chats', 'Locked chats'),
+                      onTap: () async {
+                        if (!await ChatLock.unlock() || !context.mounted) return;
+                        Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ShelfScreen(shelf: ChatShelf.locked)));
+                      },
+                    ),
+                  ),
+                if (main && q.isEmpty && _filter == ChatFilter.all && archived > 0)
+                  SliverToBoxAdapter(
+                    child: _ShelfRow(
+                      icon: Icons.archive_outlined,
+                      label: tr('Archived', 'Archived'),
+                      count: archived,
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ShelfScreen(shelf: ChatShelf.archived))),
+                    ),
+                  ),
+                if (snap.hasData && rows.isEmpty && (q.isEmpty || _found == null) && !(main && q.isEmpty && _filter == ChatFilter.all && archived + locked > 0))
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: EmptyState(
+                      icon: Icons.forum_outlined,
+                      title: q.isNotEmpty || _filter != ChatFilter.all ? tr('Kuch nahi mila', 'Nothing found') : tr('Abhi koi chat nahi', 'No chats yet'),
+                      text: q.isEmpty && _filter == ChatFilter.all && main
+                          ? tr('Neeche + dabayein aur kisi ka number ya email likh kar baat shuru karein.', 'Tap + below and enter someone\'s number or email to start.')
+                          : '',
+                    ),
+                  ),
+                SliverFixedExtentList(
+                  itemExtent: 80,
+                  delegate: SliverChildBuilderDelegate(
+                    childCount: rows.length,
+                    (context, i) => ChatTile(
+                      row: rows[i],
+                      online: presence[rows[i].chat.peerId]?.online ?? false,
+                      typing: typing[rows[i].chat.peerId],
+                      selected: selected.contains(rows[i].chat.peerId),
+                      onTap: () => _tap(rows[i]),
+                      onHold: () => _hold(rows[i]),
+                    ),
+                  ),
+                ),
+                if (_found != null)
+                  FutureBuilder<List<Message>>(
+                    future: _found,
+                    builder: (context, found) {
+                      final hits = [
+                        for (final m in found.data ?? const <Message>[])
+                          if (titles[m.chatId] != null && _shows(titles[m.chatId]!)) m,
+                      ];
+                      return SliverList.list(children: [
+                        if (hits.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
+                            child: Text(tr('Messages', 'Messages'), style: TextStyle(fontWeight: FontWeight.w700, color: Theme.of(context).hintColor)),
+                          ),
+                        for (final m in hits)
+                          ListTile(
+                            leading: Avatar(name: titles[m.chatId]!.title, seed: m.chatId, size: 44, photo: titles[m.chatId]!.contact?.photo ?? ''),
+                            title: Row(children: [
+                              Expanded(child: Text(titles[m.chatId]!.title, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                              Text(chatListTime(m.ts), style: Theme.of(context).textTheme.bodySmall),
+                            ]),
+                            subtitle: _Highlight(text: AppDb.previewOf(m), query: q),
+                            onTap: () => openChat(context, m.chatId),
+                          ),
+                      ]);
+                    },
+                  ),
+                const SliverToBoxAdapter(child: SizedBox(height: 96)),
+              ]),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// A message with the searched words in bold.
+class _Highlight extends StatelessWidget {
+  final String text;
+  final String query;
+  const _Highlight({required this.text, required this.query});
+
+  @override
+  Widget build(BuildContext context) {
+    final low = text.toLowerCase();
+    final at = low.indexOf(query.toLowerCase());
+    if (at < 0) return Text(text, maxLines: 2, overflow: TextOverflow.ellipsis);
+    final from = at > 30 ? at - 30 : 0;
+    return Text.rich(
+      TextSpan(children: [
+        TextSpan(text: (from > 0 ? '…' : '') + text.substring(from, at)),
+        TextSpan(text: text.substring(at, at + query.length), style: const TextStyle(fontWeight: FontWeight.w800, color: Brand.crimson)),
+        TextSpan(text: text.substring(at + query.length)),
+      ]),
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    );
+  }
+}
+
+class _ShelfRow extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final int count;
+  final VoidCallback onTap;
+  const _ShelfRow({required this.icon, required this.label, required this.onTap, this.count = 0});
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+        leading: SizedBox(width: 52, child: Icon(icon, color: Theme.of(context).hintColor)),
+        title: Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
+        trailing: count > 0 ? Text('$count', style: TextStyle(color: Theme.of(context).hintColor, fontWeight: FontWeight.w600)) : null,
+        onTap: onTap,
+      );
+}
+
+class ChatTile extends StatelessWidget {
+  final ChatRow row;
+  final bool online;
+  final String? typing;
+  final bool selected;
+  final VoidCallback onTap;
+  final VoidCallback onHold;
+  const ChatTile({
+    super.key,
+    required this.row,
+    required this.online,
+    required this.onTap,
+    required this.onHold,
+    this.typing,
+    this.selected = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final c = row.chat;
+    final hint = theme.hintColor;
+    final muted = isMuted(c);
+    final unread = c.unread > 0 || c.markedUnread;
+    final badge = muted ? hint : Brand.crimson;
+    return Material(
+      color: selected ? Brand.crimson.withValues(alpha: 0.12) : Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        onLongPress: onHold,
+        onSecondaryTap: onHold,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(children: [
+            Stack(clipBehavior: Clip.none, children: [
+              Hero(tag: 'avatar-${c.peerId}', child: Avatar(name: row.title, seed: c.peerId, online: online, group: c.isGroup, photo: row.contact?.photo ?? '')),
+              if (selected)
+                const Positioned(
+                  right: -2,
+                  bottom: -2,
+                  child: CircleAvatar(radius: 11, backgroundColor: Brand.mint, child: Icon(Icons.check_rounded, size: 15, color: Colors.white)),
+                ),
+            ]),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(
+                    child: Text(row.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600)),
+                  ),
+                  Text(chatListTime(c.lastTs),
+                      style: TextStyle(fontSize: 12, color: unread ? badge : hint, fontWeight: unread ? FontWeight.w700 : FontWeight.w400)),
+                ]),
+                const SizedBox(height: 4),
+                Row(children: [
+                  if (c.timer > 0) Padding(padding: const EdgeInsets.only(right: 4), child: Icon(Icons.timer_outlined, size: 15, color: hint)),
+                  if (typing == null && c.lastFromMe && row.lastStatus != null)
+                    Padding(padding: const EdgeInsets.only(right: 4), child: StatusTicks(status: row.lastStatus!, color: hint, size: 16)),
+                  Expanded(
+                    child: Text(
+                      typing != null
+                          ? (typing == 'recording' ? tr('voice note record ho raha hai…', 'recording audio…') : tr('likh rahe hain…', 'typing…'))
+                          : L10n.known(c.lastText),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: typing != null ? Brand.mint : (unread ? theme.colorScheme.onSurface : hint),
+                        fontWeight: typing != null || unread ? FontWeight.w600 : FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                  if (muted) Padding(padding: const EdgeInsets.only(left: 6), child: Icon(Icons.volume_off_rounded, size: 17, color: hint)),
+                  if (c.pinned) Padding(padding: const EdgeInsets.only(left: 6), child: Icon(Icons.push_pin_rounded, size: 15, color: hint)),
+                  if (c.unread > 0)
+                    Container(
+                      margin: const EdgeInsets.only(left: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                      constraints: const BoxConstraints(minWidth: 22),
+                      decoration: BoxDecoration(color: badge, borderRadius: BorderRadius.circular(11)),
+                      child: Text('${c.unread}',
+                          textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+                    )
+                  else if (c.markedUnread)
+                    Container(margin: const EdgeInsets.only(left: 8), width: 12, height: 12, decoration: BoxDecoration(color: badge, shape: BoxShape.circle)),
+                ]),
+              ]),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// Archived or locked chats.
+class ShelfScreen extends StatefulWidget {
+  final ChatShelf shelf;
+  const ShelfScreen({super.key, required this.shelf});
+
+  @override
+  State<ShelfScreen> createState() => _ShelfScreenState();
+}
+
+class _ShelfScreenState extends State<ShelfScreen> {
+  final _sel = ValueNotifier<Set<String>>({});
+
+  @override
+  void dispose() {
+    _sel.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+        valueListenable: _sel,
+        builder: (context, sel, _) => PopScope(
+          canPop: sel.isEmpty,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) _sel.value = {};
+          },
+          child: Scaffold(
+            appBar: sel.isNotEmpty
+                ? chatSelectionBar(context, _sel, shelf: widget.shelf)
+                : AppBar(title: Text(widget.shelf == ChatShelf.archived ? tr('Archived', 'Archived') : tr('Locked chats', 'Locked chats'))),
+            body: ChatList(query: '', selection: _sel, shelf: widget.shelf),
+          ),
+        ),
+      );
+}
+
+/// The app bar while chats are chosen: pin, mute, archive, delete and more.
+PreferredSizeWidget chatSelectionBar(BuildContext context, ValueNotifier<Set<String>> sel, {ChatShelf shelf = ChatShelf.main}) {
+  final s = Services.of(context);
+  final ids = sel.value;
+  void done() => sel.value = {};
+  return AppBar(
+    leading: IconButton(tooltip: tr('Band karein', 'Close'), icon: const Icon(Icons.close_rounded), onPressed: done),
+    title: Text('${ids.length}'),
+    actions: [
+      FutureBuilder<List<Chat>>(
+        future: Future.wait(ids.map((id) => s.db.chat(id))).then((l) => l.whereType<Chat>().toList()),
+        builder: (context, snap) {
+          final chats = snap.data ?? const <Chat>[];
+          final allPinned = chats.isNotEmpty && chats.every((c) => c.pinned);
+          final allMuted = chats.isNotEmpty && chats.every(isMuted);
+          final allFav = chats.isNotEmpty && chats.every((c) => c.favorite);
+          final anyUnread = chats.any((c) => c.unread > 0 || c.markedUnread);
+          return Row(mainAxisSize: MainAxisSize.min, children: [
+            if (shelf == ChatShelf.main)
+              IconButton(
+                tooltip: allPinned ? tr('Unpin', 'Unpin') : tr('Pin', 'Pin'),
+                icon: Icon(allPinned ? Icons.push_pin_outlined : Icons.push_pin_rounded),
+                onPressed: () async {
+                  for (final id in ids) {
+                    await s.db.togglePin(id, !allPinned);
+                  }
+                  done();
+                },
+              ),
+            IconButton(
+              tooltip: allMuted ? tr('Unmute', 'Unmute') : tr('Mute', 'Mute'),
+              icon: Icon(allMuted ? Icons.volume_up_rounded : Icons.volume_off_rounded),
+              onPressed: () async {
+                if (allMuted) {
+                  await s.db.setMuted(ids, 0);
+                } else {
+                  final until = await askMute(context);
+                  if (until == null) return;
+                  await s.db.setMuted(ids, until);
+                }
+                done();
+              },
+            ),
+            if (shelf != ChatShelf.locked)
+              IconButton(
+                tooltip: shelf == ChatShelf.archived ? tr('Unarchive', 'Unarchive') : tr('Archive', 'Archive'),
+                icon: Icon(shelf == ChatShelf.archived ? Icons.unarchive_outlined : Icons.archive_outlined),
+                onPressed: () async {
+                  await s.db.setArchived(ids, shelf != ChatShelf.archived);
+                  done();
+                },
+              ),
+            IconButton(
+              tooltip: tr('Delete', 'Delete'),
+              icon: const Icon(Icons.delete_outline_rounded),
+              onPressed: () async {
+                final ok = await showDialog<bool>(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    title: Text(ids.length == 1 ? tr('Chat delete karein?', 'Delete this chat?') : tr('${ids.length} chats delete karein?', 'Delete ${ids.length} chats?')),
+                    content: Text(tr('Is phone se messages mit jayenge. Doosron ke phones par rahenge.', 'Messages are removed from this phone. They stay on the other phones.')),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Rehne dein', 'Cancel'))),
+                      TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Delete', 'Delete'), style: const TextStyle(color: Brand.crimson))),
+                    ],
+                  ),
+                );
+                if (ok != true) return;
+                for (final id in ids) {
+                  // A group keeps its membership: only its messages go.
+                  id.startsWith('g_') ? await s.db.clearChat(id) : await s.db.deleteChat(id);
+                }
+                done();
+              },
+            ),
+            PopupMenuButton<String>(
+              onSelected: (v) async {
+                switch (v) {
+                  case 'read':
+                    for (final id in ids) {
+                      await s.db.markChatRead(id);
+                    }
+                  case 'unread':
+                    await s.db.setMarkedUnread(ids, true);
+                  case 'fav':
+                    await s.db.setFavorite(ids, !allFav);
+                  case 'lock':
+                    if (!await ChatLock.available()) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                            content: Text(tr('Is device par screen lock (PIN ya fingerprint) nahi laga', 'This device has no screen lock (PIN or fingerprint)'))));
+                      }
+                      return;
+                    }
+                    if (!await ChatLock.unlock()) return;
+                    await s.db.setLocked(ids, shelf != ChatShelf.locked);
+                }
+                done();
+              },
+              itemBuilder: (_) => [
+                PopupMenuItem(value: anyUnread ? 'read' : 'unread', child: Text(anyUnread ? tr('Parha hua mark karein', 'Mark as read') : tr('Unread mark karein', 'Mark as unread'))),
+                PopupMenuItem(value: 'fav', child: Text(allFav ? tr('Favourites se hatayein', 'Remove from favourites') : tr('Favourites mein dalein', 'Add to favourites'))),
+                PopupMenuItem(value: 'lock', child: Text(shelf == ChatShelf.locked ? tr('Lock hatayein', 'Unlock chat') : tr('Chat lock karein', 'Lock chat'))),
+              ],
+            ),
+          ]);
+        },
+      ),
+    ],
+  );
+}
+
+/// For how long to mute: 8 hours, a week, always. Returns the end in ms.
+Future<int?> askMute(BuildContext context) => showDialog<int>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: Text(tr('Kitni der mute rahe?', 'Mute notifications for')),
+        children: [
+          for (final (d, l) in [
+            (const Duration(hours: 8), tr('8 ghante', '8 hours')),
+            (const Duration(days: 7), tr('1 hafta', '1 week')),
+            (null, tr('Hamesha', 'Always')),
+          ])
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, d == null ? ChatsDb.mutedAlways : DateTime.now().add(d).millisecondsSinceEpoch),
+              child: Text(l),
+            ),
+        ],
+      ),
+    );

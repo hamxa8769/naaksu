@@ -16,6 +16,7 @@ import 'package:http/http.dart' as http;
 import 'package:naaksu/config.dart';
 import 'package:naaksu/data/api.dart';
 import 'package:naaksu/data/db.dart';
+import 'package:naaksu/data/db_chats.dart';
 import 'package:naaksu/data/db_social.dart';
 import 'package:naaksu/data/e2e.dart';
 import 'package:naaksu/data/media.dart';
@@ -295,5 +296,57 @@ void main() {
     final fw = await waitFor(() async => (await msgs(carol, bob.id)).where((m) => m.kind == 'file').firstOrNull, what: 'forward');
     expect(fw.forwarded, isTrue);
     expect((await carol.sync.media.bytes(MediaRef.tryParse(fw.body)!)).first, 7);
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('disappearing messages and live typing work between two phones', () async {
+    if (!reachable) {
+      markTestSkipped('no server at ${Config.server}');
+      return;
+    }
+    final n = Random().nextInt(9000000) + 1000000;
+    final alice = await signUp('Alice', '+92309$n');
+    final bob = await signUp('Bob', '+92310$n');
+    final all = [alice, bob];
+    addTearDown(() async {
+      for (final p in all) {
+        await p.sync.stop();
+        await p.db.close();
+      }
+    });
+    for (final p in all) {
+      await waitFor(() async => p.sync.isOnline, what: '${p.name} online');
+      for (final o in all) {
+        if (o != p) await p.db.upsertContact(o.id, '', o.name);
+      }
+    }
+    // A first message sets up the encrypted session both ways.
+    await alice.sync.sendText(bob.id, 'salam');
+    await waitFor(() async => (await msgs(bob, alice.id)).any((m) => m.body == 'salam') ? true : null, what: 'first message');
+
+    // Disappearing messages: Bob is told, and the message carries its end.
+    await alice.sync.setTimer(bob.id, 86400);
+    await waitFor(() async => (await bob.db.chat(alice.id))?.timer == 86400 ? true : null, what: 'timer on Bob');
+    expect((await msgs(bob, alice.id)).any((m) => m.kind == 'system' && m.body.contains('24 ghante')), isTrue);
+    await alice.sync.sendText(bob.id, 'ye mit jayega');
+    final gone = await waitFor(() async => (await msgs(bob, alice.id)).where((m) => m.body == 'ye mit jayega').firstOrNull, what: 'timed message');
+    expect(gone.expiresAt, greaterThan(DateTime.now().millisecondsSinceEpoch + 86000 * 1000));
+    expect(await bob.db.expireMessages(now: gone.expiresAt + 1), 1);
+    expect(await bob.db.messageById(gone.id), isNull);
+
+    // Live typing: nothing shows until both turn it on.
+    await alice.sync.setLive(bob.id, true);
+    await waitFor(() async => (await bob.db.chat(alice.id))!.peerLiveKey.isNotEmpty ? true : null, what: 'Bob knows Alice turned it on');
+    alice.sync.sendLive(bob.id, 'kya haal');
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    expect(bob.sync.live.value[alice.id], isNull, reason: 'Bob has not turned it on');
+    await bob.sync.setLive(alice.id, true);
+    await waitFor(() async => (await alice.db.chat(bob.id))!.peerLiveKey.isNotEmpty ? true : null, what: 'Alice knows Bob turned it on');
+    alice.sync.sendLive(bob.id, 'kya haal hai');
+    expect(await waitFor(() async => bob.sync.live.value[alice.id], what: 'live text'), 'kya haal hai');
+    alice.sync.sendLive(bob.id, '');
+    await waitFor(() async => bob.sync.live.value[alice.id] == null ? true : null, what: 'live text cleared');
+    // Turned off: Bob stops seeing it.
+    await alice.sync.setLive(bob.id, false);
+    await waitFor(() async => (await bob.db.chat(alice.id))!.peerLiveKey.isEmpty ? true : null, what: 'Alice off on Bob');
   }, timeout: const Timeout(Duration(minutes: 3)));
 }

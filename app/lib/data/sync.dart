@@ -9,6 +9,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 import '../config.dart';
 import 'api.dart';
 import 'db.dart';
+import 'db_chats.dart';
 import 'db_social.dart';
 import 'e2e.dart';
 import 'media.dart';
@@ -74,6 +75,11 @@ class SyncEngine {
   final state = ValueNotifier(ConnState.offline);
   final presence = ValueNotifier<Map<String, Presence>>({});
   final typing = ValueNotifier<Map<String, String>>({}); // userId -> typing | recording
+
+  /// Live typing: what each contact is writing right now (both turned it on).
+  final live = ValueNotifier<Map<String, String>>({});
+  final _liveTimers = <String, Timer>{};
+  Timer? _sweep;
   final _calls = StreamController<CallSignal>.broadcast();
   Stream<CallSignal> get callSignals => _calls.stream;
 
@@ -99,6 +105,10 @@ class SyncEngine {
     _stopped = false;
     _open();
     db.purgeOldStatuses();
+    // Disappearing messages go when their time is up, even while the app runs.
+    db.expireMessages();
+    _sweep?.cancel();
+    _sweep = Timer.periodic(const Duration(seconds: 30), (_) => db.expireMessages());
   }
 
   /// Make sure we are connected (app resumed, a push arrived): reconnect right
@@ -136,6 +146,7 @@ class SyncEngine {
 
   Future<void> stop() async {
     _stopped = true;
+    _sweep?.cancel();
     _retry?.cancel();
     _outboxRetry?.cancel();
     await _sub?.cancel();
@@ -282,7 +293,7 @@ class SyncEngine {
     if (isGroup(m.chatId)) {
       // One encrypted copy per member still waiting. Copy ids are
       // "<message id>~<member id>" so acks and receipts find their way back.
-      final extra = {'g': m.chatId, 'id': m.id, if (m.replyTo != null) 'r': m.replyTo, if (m.forwarded) 'fw': true};
+      final extra = {'g': m.chatId, 'id': m.id, if (m.replyTo != null) 'r': m.replyTo, if (m.forwarded) 'fw': true, ..._exp(m)};
       for (final member in await db.pendingCopies(m.id)) {
         final (kind, wire) = await e2e.encrypt(member, Plain(m.kind, body, extra));
         _write({'type': 'send', 'id': '${m.id}~$member', 'to': member, 'body': wire, 'kind': kind, 'ts': m.ts});
@@ -294,12 +305,15 @@ class SyncEngine {
     if (wire == null || kind == null) {
       // Encrypt once and keep the result, so a resend after a dropped
       // connection sends the same ciphertext.
-      final extra = {if (m.replyTo != null) 'r': m.replyTo, if (m.forwarded) 'fw': true};
+      final extra = {if (m.replyTo != null) 'r': m.replyTo, if (m.forwarded) 'fw': true, ..._exp(m)};
       (kind, wire) = await e2e.encrypt(m.chatId, Plain(m.kind, body, extra));
       await db.setWire(m.id, wire, kind);
     }
     _write({'type': 'send', 'id': m.id, 'to': m.chatId, 'body': wire, 'kind': kind, 'ts': m.ts});
   }
+
+  /// Disappearing messages: how long the other phone keeps it, in seconds.
+  static Map<String, Object> _exp(Message m) => m.expiresAt > 0 ? {'exp': ((m.expiresAt - m.ts) / 1000).round()} : const {};
 
   /// Queues an encrypted control message to [to] (kept until acked).
   Future<void> _control(String to, String kind, Object body, [Map<String, dynamic> extra = const {}]) async {
@@ -498,6 +512,85 @@ class SyncEngine {
 
   DateTime _lastTypingSent = DateTime.fromMillisecondsSinceEpoch(0);
 
+  // ---------------- disappearing messages ----------------
+
+  static String timerLabel(int secs) => switch (secs) {
+        86400 => '24 ghante',
+        604800 => '7 din',
+        7776000 => '90 din',
+        _ => '${(secs / 86400).round()} din',
+      };
+
+  /// The notice in the chat (stored in Roman Urdu; L10n.known translates it).
+  static String timerNotice(String who, int secs) =>
+      secs == 0 ? '$who ne disappearing messages band kar diye' : '$who ne disappearing messages ${timerLabel(secs)} ke liye on kiye';
+
+  static String liveNotice(String who, bool on) => on ? '$who ne live typing on ki' : '$who ne live typing band ki';
+
+  /// Turns disappearing messages on (seconds) or off (0) for everyone in the chat.
+  Future<void> setTimer(String chatId, int secs) async {
+    await db.ensureChat(chatId);
+    await db.setTimer(chatId, secs);
+    await db.addSystem(chatId, timerNotice('Aap', secs));
+    await _controlToChat(chatId, 'timer', {'s': secs});
+  }
+
+  // ---------------- live typing ----------------
+  //
+  // Both people turn it on for their chat. Each side then sends what it is
+  // writing as it writes, encrypted with a key it gave the other phone over
+  // the end-to-end encrypted channel. The server only passes it along to a
+  // phone that is online, and keeps nothing.
+
+  Future<void> setLive(String chatId, bool on) async {
+    if (isGroup(chatId)) return;
+    final key = on ? base64Encode(MediaCrypto.randomBytes(32)) : '';
+    await db.setLiveKey(chatId, key);
+    await _control(chatId, 'live', {'on': on, if (on) 'k': key});
+    await db.addSystem(chatId, liveNotice('Aap', on));
+    if (!on) sendLive(chatId, '');
+  }
+
+  DateTime _lastLive = DateTime.fromMillisecondsSinceEpoch(0);
+  Timer? _liveLater;
+
+  /// What I am writing in [chatId], at most a few times a second.
+  void sendLive(String chatId, String text) {
+    _liveLater?.cancel();
+    final wait = const Duration(milliseconds: 250) - DateTime.now().difference(_lastLive);
+    if (wait > Duration.zero && text.isNotEmpty) {
+      _liveLater = Timer(wait, () => sendLive(chatId, text));
+      return;
+    }
+    _lastLive = DateTime.now();
+    () async {
+      final c = await db.chat(chatId);
+      if (c == null || c.liveKey.isEmpty || c.peerLiveKey.isEmpty || !isOnline) return;
+      final clipped = text.length > 1000 ? text.substring(text.length - 1000) : text;
+      final (blob, _) = MediaCrypto.encrypt(Uint8List.fromList(utf8.encode(clipped)), key: base64Decode(c.liveKey));
+      _write({'type': 'live', 'to': chatId, 'body': base64Encode(blob)});
+    }();
+  }
+
+  Future<void> _onLive(String from, String body) async {
+    final c = await db.chat(from);
+    // Only shown when I turned it on too.
+    if (c == null || c.liveKey.isEmpty || c.peerLiveKey.isEmpty) return;
+    try {
+      final text = utf8.decode(MediaCrypto.decrypt(base64Decode(body), base64Decode(c.peerLiveKey)));
+      if (text.isEmpty) return _clearLive(from);
+      live.value = {...live.value, from: text};
+      _liveTimers[from]?.cancel();
+      _liveTimers[from] = Timer(const Duration(seconds: 8), () => _clearLive(from));
+    } catch (_) {} // an old key, or not meant for us
+  }
+
+  void _clearLive(String from) {
+    _liveTimers.remove(from)?.cancel();
+    if (!live.value.containsKey(from)) return;
+    live.value = Map.of(live.value)..remove(from);
+  }
+
   void notifyTyping(String chatId, {String status = 'typing'}) {
     if (isGroup(chatId)) return; // typing is only shown in one-to-one chats
     final now = DateTime.now();
@@ -598,6 +691,8 @@ class SyncEngine {
         if (f['status'] == 'declined') {
           _calls.add(CallSignal(f['from'] as String, {'t': 'decline', 'call': f['id']}, serverNow()));
         }
+      case 'live':
+        await _onLive(f['from'] as String, (f['body'] ?? '') as String);
       case 'typing':
         _onTyping(f['from'] as String, (f['status'] ?? 'typing') as String);
     }
@@ -682,6 +777,7 @@ class SyncEngine {
               editedAt: 0,
               starred: false,
               forwarded: false,
+              expiresAt: 0,
             ),
             chatOpen: activeChat == from,
           );
@@ -719,6 +815,7 @@ class SyncEngine {
         senderId: groupId != null ? from : null,
         replyTo: p.extra['r'] as String?,
         forwarded: p.extra['fw'] == true,
+        expiresAt: switch (p.extra['exp']) { final int s when s > 0 => serverTs + s * 1000, _ => 0 },
       );
       if (waiting != null) {
         await db.fillPlaceholder(m);
@@ -727,6 +824,7 @@ class SyncEngine {
       }
       if (open) readNow.add(m);
       _clearTyping(from);
+      _clearLive(from);
     }
     // Someone used one of our one-time prekeys: top up if we are running low.
     if (usedPreKey) unawaited(e2e.ensureKeys().catchError((Object e) => debugPrint('sync: key top-up failed: $e')));
@@ -834,6 +932,21 @@ class SyncEngine {
         await db.setReaction(r['m'] as String, from, (r['e'] ?? '') as String);
       case 'delete':
         await db.deleteForEveryone(j()['m'] as String, by: from, myId: myId);
+      case 'timer':
+        final chatId = (p.extra['g'] as String?) ?? from;
+        if (isGroup(chatId) && !(await db.groupMemberIds(chatId)).contains(from)) return;
+        final secs = (j()['s'] ?? 0) as int;
+        await db.ensureChat(chatId);
+        await db.setTimer(chatId, secs);
+        final who = (await db.contact(from))?.name ?? 'Kisi';
+        await db.addSystem(chatId, timerNotice(who, secs), ts: serverTs);
+      case 'live':
+        // They turned live typing on (with the key for their text) or off.
+        final e = j();
+        await db.setPeerLiveKey(from, e['on'] == true ? (e['k'] ?? '') as String : '');
+        final whoLive = (await db.contact(from))?.name ?? 'Kisi';
+        await db.addSystem(from, liveNotice(whoLive, e['on'] == true), ts: serverTs);
+        if (e['on'] != true) _clearLive(from);
       case 'edit':
         final e = j();
         await db.editMessage(e['m'] as String, (e['t'] ?? '') as String, by: from, myId: myId);

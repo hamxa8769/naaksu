@@ -137,11 +137,13 @@ String lastSeenLabel(int ms) {
 /// Soft dotted wallpaper behind the chat, drawn once and cached.
 class ChatWallpaper extends StatelessWidget {
   final Widget child;
-  const ChatWallpaper({super.key, required this.child});
+  final Color? color; // a chat's own wallpaper colour; null = the dotted default
+  const ChatWallpaper({super.key, required this.child, this.color});
 
   @override
   Widget build(BuildContext context) {
     final c = Theme.of(context).extension<ChatColors>()!;
+    if (color != null) return ColoredBox(color: color!, child: child);
     return CustomPaint(
       painter: _DotsPainter(c.wallpaper, c.wallpaperDots),
       isComplex: true,

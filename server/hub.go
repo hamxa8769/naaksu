@@ -321,6 +321,17 @@ func (h *Hub) handle(c *client, f *Frame) error {
 		}
 		return nil
 
+	case "live":
+		// Live typing: encrypted on the phone with a key the server never sees;
+		// passed to a phone that is online right now, and never stored.
+		if f.To == "" || f.To == me || len(f.Body) == 0 || len(f.Body) > 4096 {
+			return errBadFrame
+		}
+		if !h.store.IsBlocked(f.To, me) {
+			h.sendTo(f.To, Frame{Type: "live", From: me, Body: f.Body})
+		}
+		return nil
+
 	case "presence_sub":
 		if len(f.Users) > 1000 {
 			return errBadFrame

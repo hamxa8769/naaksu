@@ -24,6 +24,9 @@ import 'forward.dart';
 import 'group.dart';
 import 'security.dart';
 import '../l10n.dart';
+import '../data/db_chats.dart';
+import 'chat_list.dart' show askMute, isMuted;
+import 'chat_settings.dart';
 
 const quickReactions = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
@@ -46,6 +49,7 @@ class _ChatScreenState extends State<ChatScreen> {
   late Stream<Map<String, List<Reaction>>> _reactions;
   late Stream<Map<String, Contact>> _contacts;
   int _limit = _pageSize;
+  late Stream<Chat?> _chat;
   bool _hasText = false;
   bool _showJump = false;
   bool _ready = false;
@@ -76,6 +80,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _ready = true;
     _s = Services.of(context);
     _messages = _s.db.watchMessages(widget.peerId, _limit);
+    _chat = _s.db.watchChat(widget.peerId);
     _reactions = _s.db.watchReactions(widget.peerId);
     _contacts = _s.db.select(_s.db.contacts).watch().map((l) => {for (final c in l) c.id: c});
   }
@@ -99,6 +104,72 @@ class _ChatScreenState extends State<ChatScreen> {
     if (jump != _showJump) setState(() => _showJump = jump);
   }
 
+  // ---------------- search in this chat ----------------
+  bool _searching = false;
+  final _searchFocus = FocusNode();
+  String _searchQ = '';
+  List<String> _hits = const []; // newest first
+  int _hit = 0;
+  final _hitKeys = <String, GlobalKey>{};
+
+  Future<void> _runSearch(String q) async {
+    _searchQ = q.trim();
+    final found = _searchQ.length < 2 ? const <Message>[] : await _s.db.searchMessages(_searchQ, chatId: widget.peerId, limit: 500);
+    if (!mounted) return;
+    setState(() {
+      _hits = [for (final m in found) m.id];
+      _hit = 0;
+    });
+    if (_hits.isNotEmpty) _jumpTo(_hits.first);
+  }
+
+  void _stepHit(int by) {
+    if (_hits.isEmpty) return;
+    setState(() => _hit = (_hit + by).clamp(0, _hits.length - 1));
+    _jumpTo(_hits[_hit]);
+  }
+
+  void _closeSearch() => setState(() {
+        _searching = false;
+        _searchQ = '';
+        _hits = const [];
+      });
+
+  /// Scrolls to a message: loads older pages if needed, guesses the place,
+  /// then settles on the message itself once it is built.
+  Future<void> _jumpTo(String id) async {
+    for (var tries = 0; tries < 30 && mounted; tries++) {
+      final key = _hitKeys[id];
+      final ctx = key?.currentContext;
+      if (ctx != null && ctx.mounted) {
+        await Scrollable.ensureVisible(ctx, alignment: 0.5, duration: const Duration(milliseconds: 250));
+        return;
+      }
+      final m = await _s.db.messageById(id);
+      if (m == null || !mounted) return;
+      final newer = await _s.db.countNewer(widget.peerId, m.ts);
+      if (newer >= _limit) {
+        setState(() {
+          _limit = newer + _pageSize;
+          _messages = _s.db.watchMessages(widget.peerId, _limit);
+        });
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      if (!_scroll.hasClients) continue;
+      final p = _scroll.position;
+      // About 64 pixels a message; move towards it and look again.
+      final target = (newer * 64.0).clamp(0.0, p.maxScrollExtent);
+      _scroll.jumpTo(target);
+      await WidgetsBinding.instance.endOfFrame;
+    }
+  }
+
+  // ---------------- live typing ----------------
+  void _typed() {
+    _s.sync.notifyTyping(widget.peerId);
+    if (!_group) _s.sync.sendLive(widget.peerId, _input.text);
+  }
+
   int _loadedCount = 0;
   void _loadOlder() {
     if (_loadedCount < _limit) return; // nothing older left
@@ -117,6 +188,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _input.dispose();
     _scroll.dispose();
     _focus.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -139,6 +211,7 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
     _input.clear();
+    if (!_group) _s.sync.sendLive(widget.peerId, '');
     _s.sync.sendText(widget.peerId, text, replyTo: _replyTo?.id);
     setState(() => _replyTo = null);
     _toBottom();
@@ -436,8 +509,32 @@ class _ChatScreenState extends State<ChatScreen> {
       child: Scaffold(
       appBar: selecting
           ? PreferredSize(preferredSize: const Size.fromHeight(64), child: _selectionBar())
-          : _ChatAppBar(peerId: widget.peerId),
-      body: ChatWallpaper(
+          : _searching
+              ? _SearchBar(
+                  focus: _searchFocus,
+                  count: _hits.length,
+                  index: _hit,
+                  searched: _searchQ.length >= 2,
+                  onChanged: _runSearch,
+                  onOlder: () => _stepHit(1),
+                  onNewer: () => _stepHit(-1),
+                  onClose: _closeSearch,
+                )
+              : _ChatAppBar(
+                  peerId: widget.peerId,
+                  onSearch: () {
+                    setState(() => _searching = true);
+                    // The closing menu gives focus back to the message box;
+                    // take it for the search field once it has.
+                    Future<void>.delayed(const Duration(milliseconds: 200), () {
+                      if (mounted && _searching) _searchFocus.requestFocus();
+                    });
+                  },
+                ),
+      body: StreamBuilder<Chat?>(
+        stream: _chat,
+        builder: (context, chatSnap) => ChatWallpaper(
+        color: wallpaperColor(chatSnap.data?.wallpaper ?? ''),
         child: StreamBuilder<Map<String, Contact>>(
           stream: _contacts,
           builder: (context, contactsSnap) {
@@ -488,6 +585,16 @@ class _ChatScreenState extends State<ChatScreen> {
                   ),
                 ]),
               ),
+              if (!_group)
+                ValueListenableBuilder(
+                  valueListenable: _s.sync.live,
+                  builder: (context, live, _) => AnimatedSize(
+                    duration: const Duration(milliseconds: 150),
+                    child: live[widget.peerId] == null
+                        ? const SizedBox(width: double.infinity)
+                        : Padding(padding: const EdgeInsets.fromLTRB(10, 2, 60, 6), child: _LiveBubble(text: live[widget.peerId]!)),
+                  ),
+                ),
               if (_editing != null)
                 _ReplyPreview(
                   m: _editing!,
@@ -526,11 +633,12 @@ class _ChatScreenState extends State<ChatScreen> {
                   onMic: () => _startRecording(locked: true),
                   onAttach: _attach,
                   onCamera: _hasCamera ? () => _camera(video: false) : _pickPhoto,
-                  onTyping: () => _s.sync.notifyTyping(widget.peerId),
+                  onTyping: _typed,
                 ),
             ]);
           },
         ),
+      ),
       ),
     ),
     );
@@ -575,6 +683,9 @@ class _ChatScreenState extends State<ChatScreen> {
         key: ValueKey(m.id),
         onReply: m.kind == 'deleted' || _selected.isNotEmpty ? null : () => setState(() => _replyTo = m),
         child: _Bubble(
+          key: _searchQ.isEmpty ? null : (_hitKeys[m.id] ??= GlobalKey()),
+          highlight: _searchQ.length >= 2 ? _searchQ : null,
+          current: _hits.isNotEmpty && _hits[_hit] == m.id,
           m: m,
           tail: firstInRun,
           group: _group,
@@ -820,7 +931,8 @@ class _ChatScreenState extends State<ChatScreen> {
 
 class _ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
   final String peerId;
-  const _ChatAppBar({required this.peerId});
+  final VoidCallback onSearch;
+  const _ChatAppBar({required this.peerId, required this.onSearch});
 
   @override
   Size get preferredSize => const Size.fromHeight(64);
@@ -843,6 +955,54 @@ class _ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
           tooltip: 'Voice call',
           icon: const Icon(Icons.call_outlined),
           onPressed: () => group ? _groupCallsSoon(context) : s.calls.start(peerId, video: false),
+        ),
+        StreamBuilder<Chat?>(
+          stream: s.db.watchChat(peerId),
+          builder: (context, snap) {
+            final c = snap.data;
+            return PopupMenuButton<String>(
+              tooltip: tr('Aur', 'More'),
+              onSelected: (v) async {
+                final title = group ? ((await s.db.group(peerId))?.name ?? '') : ((await s.db.contact(peerId))?.name ?? '');
+                if (!context.mounted) return;
+                switch (v) {
+                  case 'info':
+                    group
+                        ? Navigator.of(context).push(MaterialPageRoute(builder: (_) => GroupInfoScreen(groupId: peerId)))
+                        : openSecurity(context, peerId);
+                  case 'search':
+                    onSearch();
+                  case 'media':
+                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatMediaScreen(chatId: peerId, title: title)));
+                  case 'mute':
+                    if (c != null && isMuted(c)) {
+                      await s.db.setMuted([peerId], 0);
+                    } else {
+                      final until = await askMute(context);
+                      if (until != null) await s.db.setMuted([peerId], until);
+                    }
+                  case 'timer':
+                    await askTimer(context, peerId, c?.timer ?? 0);
+                  case 'wallpaper':
+                    await askWallpaper(context, peerId, c?.wallpaper ?? '');
+                  case 'export':
+                    await exportChat(context, peerId, title);
+                  case 'clear':
+                    await clearChat(context, peerId);
+                }
+              },
+              itemBuilder: (_) => [
+                PopupMenuItem(value: 'info', child: Text(group ? tr('Group info', 'Group info') : tr('Contact info', 'Contact info'))),
+                PopupMenuItem(value: 'search', child: Text(tr('Talaash', 'Search'))),
+                PopupMenuItem(value: 'media', child: Text(tr('Media, links aur docs', 'Media, links and docs'))),
+                PopupMenuItem(value: 'mute', child: Text(c != null && isMuted(c) ? tr('Unmute', 'Unmute notifications') : tr('Mute', 'Mute notifications'))),
+                PopupMenuItem(value: 'timer', child: Text(tr('Disappearing messages', 'Disappearing messages'))),
+                PopupMenuItem(value: 'wallpaper', child: Text(tr('Wallpaper', 'Wallpaper'))),
+                PopupMenuItem(value: 'export', child: Text(tr('Chat export', 'Export chat'))),
+                PopupMenuItem(value: 'clear', child: Text(tr('Chat saaf karein', 'Clear chat'))),
+              ],
+            );
+          },
         ),
       ],
     );
@@ -1022,6 +1182,26 @@ class _SwipeToReplyState extends State<_SwipeToReply> {
   }
 }
 
+/// [text] with every match of [q] marked, as in a search.
+List<InlineSpan> _marked(String text, String? q, bool current) {
+  if (q == null || q.isEmpty) return [TextSpan(text: text)];
+  final low = text.toLowerCase(), lq = q.toLowerCase();
+  final out = <InlineSpan>[];
+  var at = 0;
+  while (true) {
+    final i = low.indexOf(lq, at);
+    if (i < 0) break;
+    if (i > at) out.add(TextSpan(text: text.substring(at, i)));
+    out.add(TextSpan(
+      text: text.substring(i, i + q.length),
+      style: TextStyle(backgroundColor: current ? const Color(0xFFFFC94D) : const Color(0x66FFC94D), fontWeight: FontWeight.w700),
+    ));
+    at = i + q.length;
+  }
+  if (at < text.length) out.add(TextSpan(text: text.substring(at)));
+  return out;
+}
+
 class _Bubble extends StatelessWidget {
   final Message m;
   final bool tail;
@@ -1034,7 +1214,12 @@ class _Bubble extends StatelessWidget {
   final VoidCallback? onTap;
   final VoidCallback onReactions;
   final VoidCallback onOpenMedia;
+  final String? highlight; // search words to mark
+  final bool current; // the search result being looked at
   const _Bubble({
+    super.key,
+    this.highlight,
+    this.current = false,
     required this.m,
     required this.tail,
     required this.group,
@@ -1083,7 +1268,7 @@ class _Bubble extends StatelessWidget {
     Widget textWithMeta(String text, {FontStyle? style, Color? color}) => Stack(children: [
           Text.rich(
             TextSpan(children: [
-              TextSpan(text: text),
+              ..._marked(text, highlight, current),
               WidgetSpan(child: SizedBox(width: metaWidth, height: 10)),
             ]),
             style: TextStyle(fontSize: 15.5, height: 1.3, color: color ?? fg, fontStyle: style),
@@ -1816,4 +2001,75 @@ class _PhotoPreviewState extends State<_PhotoPreview> {
           ),
         ],
       );
+}
+
+/// The app bar while searching inside a chat.
+class _SearchBar extends StatelessWidget implements PreferredSizeWidget {
+  final int count, index;
+  final bool searched;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onOlder, onNewer, onClose;
+  final FocusNode focus;
+  const _SearchBar({
+    required this.focus,
+    required this.count,
+    required this.index,
+    required this.searched,
+    required this.onChanged,
+    required this.onOlder,
+    required this.onNewer,
+    required this.onClose,
+  });
+
+  @override
+  Size get preferredSize => const Size.fromHeight(64);
+
+  @override
+  Widget build(BuildContext context) => AppBar(
+        toolbarHeight: 64,
+        leading: IconButton(tooltip: tr('Band karein', 'Close'), icon: const Icon(Icons.arrow_back_rounded), onPressed: onClose),
+        title: TextField(
+          focusNode: focus,
+          autofocus: true,
+          decoration: InputDecoration(hintText: tr('Is chat mein talaash…', 'Search this chat…'), filled: false, border: InputBorder.none),
+          onChanged: onChanged,
+        ),
+        actions: [
+          if (searched)
+            Center(
+              child: Text(count == 0 ? tr('Kuch nahi', 'None') : '${index + 1}/$count', style: TextStyle(color: Theme.of(context).hintColor)),
+            ),
+          IconButton(tooltip: tr('Purana', 'Older'), icon: const Icon(Icons.keyboard_arrow_up_rounded), onPressed: index + 1 < count ? onOlder : null),
+          IconButton(tooltip: tr('Naya', 'Newer'), icon: const Icon(Icons.keyboard_arrow_down_rounded), onPressed: index > 0 ? onNewer : null),
+        ],
+      );
+}
+
+/// What the other person is writing right now (live typing), faded.
+class _LiveBubble extends StatelessWidget {
+  final String text;
+  const _LiveBubble({required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).extension<ChatColors>()!;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 420),
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+        decoration: BoxDecoration(
+          color: c.incoming,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Brand.mint.withValues(alpha: 0.5)),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Padding(padding: EdgeInsets.only(top: 2, right: 6), child: Icon(Icons.edit_rounded, size: 14, color: Brand.mint)),
+          Flexible(
+            child: Text(text, maxLines: 4, overflow: TextOverflow.ellipsis, style: TextStyle(fontStyle: FontStyle.italic, color: c.incomingText.withValues(alpha: 0.75))),
+          ),
+        ]),
+      ),
+    );
+  }
 }

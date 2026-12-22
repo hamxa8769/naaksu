@@ -19,6 +19,8 @@
 
     <!-- Ringing for calls: full screen on a locked phone, and keeping a running
          call (mic, camera) alive while another app is open. -->
+    <!-- Locked chats open with the fingerprint or the phone's screen lock. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

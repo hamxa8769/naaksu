@@ -1,11 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../data/db.dart';
 import '../data/session.dart';
 import '../data/sync.dart';
 import '../theme.dart';
-import '../widgets/common.dart';
 import 'chat.dart';
+import 'chat_list.dart';
 import 'new_chat.dart';
 import 'settings.dart';
 import 'starred.dart';
@@ -25,14 +24,32 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _tab = 0;
+  final _sel = ValueNotifier<Set<String>>({}); // chats chosen with a long press
   String _query = '';
   bool _searching = false;
 
   @override
-  Widget build(BuildContext context) {
+  void dispose() {
+    _sel.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+        valueListenable: _sel,
+        builder: (context, sel, _) => PopScope(
+          canPop: sel.isEmpty,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) _sel.value = {};
+          },
+          child: _scaffold(context, sel),
+        ),
+      );
+
+  Widget _scaffold(BuildContext context, Set<String> sel) {
     final s = Services.of(context);
     return Scaffold(
-      appBar: AppBar(
+      appBar: sel.isNotEmpty && _tab == 0 ? chatSelectionBar(context, _sel) : AppBar(
         title: _searching
             ? TextField(
                 autofocus: true,
@@ -81,7 +98,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
       body: IndexedStack(index: _tab, children: [
-        _ChatList(query: _query),
+        ChatList(query: _query, selection: _sel),
         const StatusTab(),
         const CallsTab(),
         const AgentTab(),
@@ -101,7 +118,10 @@ class _HomeScreenState extends State<HomeScreen> {
       },
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() => _tab = i),
+        onDestinationSelected: (i) => setState(() {
+          _tab = i;
+          _sel.value = {};
+        }),
         destinations: const [
           NavigationDestination(icon: Icon(Icons.chat_bubble_outline_rounded), selectedIcon: Icon(Icons.chat_bubble_rounded), label: 'Chats'),
           NavigationDestination(icon: Icon(Icons.blur_circular_outlined), selectedIcon: Icon(Icons.blur_circular_rounded), label: 'Updates'),
@@ -146,145 +166,6 @@ class _HomeScreenState extends State<HomeScreen> {
     if (peerId != null && context.mounted) {
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatScreen(peerId: peerId)));
     }
-  }
-}
-
-class _ChatList extends StatelessWidget {
-  final String query;
-  const _ChatList({required this.query});
-
-  @override
-  Widget build(BuildContext context) {
-    final s = Services.of(context);
-    return StreamBuilder<List<ChatRow>>(
-      stream: s.db.watchChats(),
-      builder: (context, snap) {
-        var rows = snap.data ?? const [];
-        if (query.isNotEmpty) {
-          rows = rows.where((r) => r.title.toLowerCase().contains(query) || r.chat.lastText.toLowerCase().contains(query)).toList();
-        }
-        if (snap.hasData && rows.isEmpty) {
-          return EmptyState(
-            icon: Icons.forum_outlined,
-            title: query.isEmpty ? tr('Abhi koi chat nahi', 'No chats yet') : tr('Kuch nahi mila', 'Nothing found'),
-            text: query.isEmpty ? tr('Neeche + dabayein aur kisi ka number ya email likh kar baat shuru karein.', 'Tap + below and enter someone\'s number or email to start.') : '',
-          );
-        }
-        return ValueListenableBuilder(
-          valueListenable: s.sync.presence,
-          builder: (context, presence, _) => ValueListenableBuilder(
-            valueListenable: s.sync.typing,
-            builder: (context, typing, _) => ListView.builder(
-              padding: const EdgeInsets.only(top: 4, bottom: 96),
-              itemCount: rows.length,
-              itemExtent: 80,
-              itemBuilder: (context, i) => _ChatTile(
-                row: rows[i],
-                online: presence[rows[i].chat.peerId]?.online ?? false,
-                typing: typing[rows[i].chat.peerId],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _ChatTile extends StatelessWidget {
-  final ChatRow row;
-  final bool online;
-  final String? typing;
-  const _ChatTile({required this.row, required this.online, this.typing});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final c = row.chat;
-    final hint = theme.hintColor;
-    final unread = c.unread > 0;
-    return InkWell(
-      onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatScreen(peerId: c.peerId))),
-      onLongPress: () => _menu(context),
-      onSecondaryTap: () => _menu(context),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Row(children: [
-          Hero(tag: 'avatar-${c.peerId}', child: Avatar(name: row.title, seed: c.peerId, online: online, group: c.isGroup, photo: row.contact?.photo ?? '')),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Expanded(
-                  child: Text(row.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600)),
-                ),
-                if (c.pinned) Padding(padding: const EdgeInsets.only(right: 4), child: Icon(Icons.push_pin_rounded, size: 14, color: hint)),
-                Text(chatListTime(c.lastTs),
-                    style: TextStyle(fontSize: 12, color: unread ? Brand.crimson : hint, fontWeight: unread ? FontWeight.w700 : FontWeight.w400)),
-              ]),
-              const SizedBox(height: 4),
-              Row(children: [
-                if (typing == null && c.lastFromMe && row.lastStatus != null)
-                  Padding(padding: const EdgeInsets.only(right: 4), child: StatusTicks(status: row.lastStatus!, color: hint, size: 16)),
-                Expanded(
-                  child: Text(
-                    typing != null ? (typing == 'recording' ? tr('voice note record ho raha hai…', 'recording audio…') : tr('likh rahe hain…', 'typing…')) : L10n.known(c.lastText),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: typing != null ? Brand.mint : (unread ? theme.colorScheme.onSurface : hint),
-                      fontWeight: typing != null || unread ? FontWeight.w600 : FontWeight.w400,
-                    ),
-                  ),
-                ),
-                if (unread)
-                  Container(
-                    margin: const EdgeInsets.only(left: 8),
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                    constraints: const BoxConstraints(minWidth: 22),
-                    decoration: BoxDecoration(color: Brand.crimson, borderRadius: BorderRadius.circular(11)),
-                    child: Text('${c.unread}',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
-                  ),
-              ]),
-            ]),
-          ),
-        ]),
-      ),
-    );
-  }
-
-  void _menu(BuildContext context) {
-    final s = Services.of(context);
-    showModalBottomSheet(
-      context: context,
-      showDragHandle: true,
-      builder: (_) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(
-            leading: Icon(row.chat.pinned ? Icons.push_pin_outlined : Icons.push_pin_rounded),
-            title: Text(row.chat.pinned ? tr('Chat ko upar se hatayein', 'Unpin chat') : tr('Chat ko upar rakhein', 'Pin chat')),
-            onTap: () {
-              s.db.togglePin(row.chat.peerId, !row.chat.pinned);
-              Navigator.pop(context);
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.mark_chat_read_outlined),
-            title: Text(tr('Parha hua mark karein', 'Mark as read')),
-            onTap: () {
-              s.db.markChatRead(row.chat.peerId);
-              Navigator.pop(context);
-            },
-          ),
-        ]),
-      ),
-    );
   }
 }
 

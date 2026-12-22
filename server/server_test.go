@@ -501,3 +501,33 @@ func TestUsersTableMigration(t *testing.T) {
 		t.Fatalf("email user: %v %v", isNew, err)
 	}
 }
+
+func TestLiveTypingIsPassedOnNotKept(t *testing.T) {
+	ts := newTestServer(t)
+	alice := login(t, ts.URL, "+923001111111", "Alice")
+	bob := login(t, ts.URL, "+923002222222", "Bob")
+	a := dial(t, ts.URL, alice.Token)
+	b := dial(t, ts.URL, bob.Token)
+	a.send(Frame{Type: "live", To: bob.User.ID, Body: "c2VjcmV0"})
+	if f := b.until("live"); f.From != alice.User.ID || f.Body != "c2VjcmV0" {
+		t.Fatalf("bob got %+v", f)
+	}
+	// Too big, or to nobody: refused.
+	a.send(Frame{Type: "live", To: bob.User.ID, Body: strings.Repeat("x", 5000)})
+	if f := a.until("error"); f.Error == "" {
+		t.Fatal("no error for a huge live frame")
+	}
+	// Nothing was stored for later.
+	b.conn.CloseNow()
+	a.send(Frame{Type: "live", To: bob.User.ID, Body: "bGF0ZXI="})
+	time.Sleep(100 * time.Millisecond)
+	b2 := dial(t, ts.URL, bob.Token)
+	b2.send(Frame{Type: "ping"})
+	for i := 0; i < 5; i++ {
+		if f := b2.next(); f.Type == "live" {
+			t.Fatal("a live frame was kept for later")
+		} else if f.Type == "pong" {
+			break
+		}
+	}
+}

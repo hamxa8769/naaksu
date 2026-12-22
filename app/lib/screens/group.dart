@@ -7,6 +7,7 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import 'chat.dart';
 import '../l10n.dart';
+import 'chat_settings.dart';
 
 /// Pick contacts (by tapping) — used for new groups and adding members.
 class ContactPicker extends StatefulWidget {
@@ -142,6 +143,7 @@ class GroupInfoScreen extends StatelessWidget {
                   subtitle: Text(tr('Har message har member ke liye alag encrypt hota hai. Server ko group ka pata bhi nahi.', 'Every message is encrypted separately for every member. The server does not even know about the group.')),
                 ),
                 const Divider(),
+                ChatSettingsSection(chatId: groupId, title: g.name),
                 if (inGroup)
                   ListTile(
                     leading: const CircleAvatar(backgroundColor: Brand.crimson, child: Icon(Icons.person_add_rounded, color: Colors.white)),

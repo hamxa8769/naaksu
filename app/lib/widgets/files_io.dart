@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:video_player/video_player.dart';
-import 'package:video_thumbnail/video_thumbnail.dart';
+import 'package:fc_native_video_thumbnail/fc_native_video_thumbnail.dart';
 
 /// Writes decrypted attachment bytes to the app's own temp folder (so a player
 /// or another app can open them) and returns the path. The same file is
@@ -40,9 +40,9 @@ Future<(int, Uint8List?)> videoInfo(String path) async {
   } catch (e) {
     debugPrint('video length: $e');
   }
-  if (Platform.isAndroid || Platform.isIOS) {
+  if (Platform.isAndroid || Platform.isIOS || Platform.isWindows) {
     try {
-      thumb = await VideoThumbnail.thumbnailData(video: path, imageFormat: ImageFormat.JPEG, maxWidth: 240, quality: 45);
+      thumb = await FcNativeVideoThumbnail().saveThumbnailToBytes(srcFile: path, width: 240, height: 240, quality: 45);
     } catch (e) {
       debugPrint('video preview: $e');
     }
