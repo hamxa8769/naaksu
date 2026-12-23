@@ -51,7 +51,10 @@ class _NaaksuAppState extends State<NaaksuApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Coming back to the app: reconnect at once instead of waiting for backoff.
-    if (state == AppLifecycleState.resumed) _services?.sync.kick();
+    if (state == AppLifecycleState.resumed) {
+      _services?.sync.kick();
+      Updater.resumed();
+    }
   }
 
   void _signedIn(Map<String, String> session) => setState(() {

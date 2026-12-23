@@ -855,18 +855,32 @@ class SyncEngine {
   Future<void> _sendReadReceipts(String chatId) async {
     final rows = await db.markChatRead(chatId);
     if (rows.isEmpty || !isOnline) return;
-    _receiptsFor(rows, 'read');
+    await _receiptsFor(rows, 'read');
     await db.markReadReceiptsSent([for (final m in rows) m.id]);
+  }
+
+  /// My privacy for one chat: does the sender get my (delivered, read)
+  /// receipts? The chat's own setting beats Settings; groups get both unless
+  /// the chat says otherwise. No double ticks means no blue ticks either.
+  Future<(bool, bool)> receiptsAllowed(String chatId) async {
+    final c = await db.chat(chatId);
+    final group = isGroup(chatId);
+    final d = c?.deliveryReceipts ?? 0;
+    final delivery = d == 0 ? (group || Prefs.deliveryReceipts.value) : d == 1;
+    final r = c?.readReceipts ?? 0;
+    final read = delivery && (r == 0 ? (group || Prefs.readReceipts.value) : r == 1);
+    return (delivery, read);
   }
 
   /// Read receipts go to each message's sender, using the id the sender
   /// knows (a group copy id for group messages).
-  void _receiptsFor(List<Message> rows, String status) {
+  Future<void> _receiptsFor(List<Message> rows, String status) async {
     final bySender = <String, List<String>>{};
+    final allowed = <String, bool>{};
     for (final m in rows) {
       final group = isGroup(m.chatId);
-      // Read receipts turned off: one-to-one chats get none (groups still do).
-      if (status == 'read' && !group && !Prefs.readReceipts.value) continue;
+      // Blue ticks turned off for this chat (or in Settings): none go.
+      if (status == 'read' && !(allowed[m.chatId] ??= (await receiptsAllowed(m.chatId)).$2)) continue;
       final sender = group ? m.senderId : m.chatId;
       if (sender == null) continue;
       bySender.putIfAbsent(sender, () => []).add(group ? '${m.id}~$myId' : m.id);
@@ -912,14 +926,15 @@ class SyncEngine {
       case 'receipts':
         for (final r in (f['receipts'] as List).cast<Map<String, dynamic>>()) {
           final s = r['status'] == 'read' ? MsgStatus.read : MsgStatus.delivered;
-          await _onStatus(r['id'] as String, s);
+          await _onStatus(r['id'] as String, s, (r['ts'] as int?) ?? DateTime.now().millisecondsSinceEpoch);
         }
       case 'presence':
         final uid = f['user'] as String;
         final p = Presence(f['online'] == true, (f['lastSeen'] ?? 0) as int);
         final wasOnline = presence.value[uid]?.online ?? false;
         presence.value = {...presence.value, uid: p};
-        if (!p.online && p.lastSeen > 0) await db.setLastSeen(uid, p.lastSeen);
+        // Offline with no time: they hide it from me now, so forget the old one too.
+        if (!p.online) await db.setLastSeen(uid, p.lastSeen);
         // Messages to them may be waiting because they had no keys yet (they
         // upload keys when they connect): try those again now.
         if (p.online && !wasOnline) _drainOutbox();
@@ -944,13 +959,17 @@ class SyncEngine {
     }
   }
 
-  Future<void> _onStatus(String id, int status) async {
+  Future<void> _onStatus(String id, int status, int at) async {
     final tilde = id.indexOf('~');
     if (tilde > 0) {
-      await db.setGroupReceipt(id.substring(0, tilde), id.substring(tilde + 1), status);
+      await db.setGroupReceipt(id.substring(0, tilde), id.substring(tilde + 1), status, at);
     } else {
-      // With my read receipts off I do not see theirs either.
-      await db.advanceStatus(id, status == MsgStatus.read && !Prefs.readReceipts.value ? MsgStatus.delivered : status);
+      // With my blue ticks off in this chat I do not see theirs either.
+      if (status == MsgStatus.read) {
+        final m = await db.messageById(id);
+        if (m != null && !(await receiptsAllowed(m.chatId)).$2) status = MsgStatus.delivered;
+      }
+      await db.advanceStatus(id, status, at);
     }
   }
 
@@ -960,7 +979,7 @@ class SyncEngine {
     // Read receipts made while offline.
     final unsent = await db.unsentReadReceipts();
     if (unsent.isNotEmpty) {
-      _receiptsFor(unsent, 'read');
+      await _receiptsFor(unsent, 'read');
       await db.markReadReceiptsSent([for (final m in unsent) m.id]);
     }
     // Presence for everyone we know.
@@ -972,6 +991,7 @@ class SyncEngine {
 
   Future<void> _receive(List<Map<String, dynamic>> list) async {
     final delivered = <String>[];
+    final silent = <String>[]; // delivered, but the sender is not told (double ticks off)
     final readNow = <Message>[];
     final fresh = <String>{}; // chats with something new to notify about
     var usedPreKey = false;
@@ -989,7 +1009,7 @@ class SyncEngine {
       // message yet: this may be the copy we asked for.
       final waiting = await db.messageById(localId);
       if (waiting != null && waiting.kind != 'undecryptable') {
-        delivered.add(envId);
+        ((await receiptsAllowed(waiting.chatId)).$1 ? delivered : silent).add(envId);
         continue;
       }
       await _ensureContact(from);
@@ -1043,6 +1063,10 @@ class SyncEngine {
         await db.saveGroup(groupId, 'Group', from, serverTs, [myId, from]);
       }
       final chatId = groupId ?? from;
+      if (!(await receiptsAllowed(chatId)).$1) {
+        delivered.remove(envId);
+        silent.add(envId);
+      }
       if (groupId != null) {
         final g = await db.group(groupId);
         if (g != null && !g.canSend(from)) {
@@ -1083,9 +1107,10 @@ class SyncEngine {
     // Someone used one of our one-time prekeys: top up if we are running low.
     if (usedPreKey) unawaited(e2e.ensureKeys().catchError((Object e) => debugPrint('sync: key top-up failed: $e')));
     if (delivered.isNotEmpty) _write({'type': 'receipt', 'status': 'delivered', 'ids': delivered});
+    if (silent.isNotEmpty) _write({'type': 'receipt', 'status': 'delivered', 'ids': silent, 'silent': true});
     if (fresh.isNotEmpty) onIncoming?.call(fresh);
     if (readNow.isNotEmpty) {
-      _receiptsFor(readNow, 'read');
+      await _receiptsFor(readNow, 'read');
       await db.markReadReceiptsSent([for (final m in readNow) m.id]);
     }
   }

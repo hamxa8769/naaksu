@@ -125,7 +125,7 @@ String dayLabel(DateTime d) {
 }
 
 String lastSeenLabel(int ms) {
-  if (ms == 0) return 'offline';
+  if (ms == 0) return ''; // hidden by their privacy, or never seen: show nothing
   final d = DateTime.fromMillisecondsSinceEpoch(ms);
   final now = DateTime.now();
   final diff = DateTime(now.year, now.month, now.day).difference(DateTime(d.year, d.month, d.day)).inDays;

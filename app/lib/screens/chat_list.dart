@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../data/db.dart';
@@ -10,7 +12,10 @@ import '../widgets/chat_pane.dart';
 import '../widgets/update_ui.dart';
 import '../widgets/common.dart';
 import 'chat.dart';
-import 'group.dart' show GroupAvatar;
+import 'group.dart' show GroupAvatar, GroupInfoScreen;
+import '../data/media.dart';
+import '../widgets/photo_view.dart';
+import '../widgets/profile_photo.dart';
 
 enum ChatFilter { all, unread, favorites, groups }
 
@@ -64,6 +69,37 @@ class _ChatListState extends State<ChatList> {
         ChatFilter.favorites => r.chat.favorite,
         ChatFilter.groups => r.chat.isGroup,
       };
+
+/// The chat's picture: a contact's profile photo or a group's photo.
+  Future<Uint8List?> _photoOf(ChatRow r) async {
+    final g = r.group;
+    if (g != null) {
+      final ref = MediaRef.tryParse(g.photo);
+      return ref == null || !ref.uploaded ? null : Services.of(context).sync.media.bytes(ref);
+    }
+    final p = r.contact?.photo ?? '';
+    return p.isEmpty ? null : PhotoCache.load(p);
+  }
+
+  /// A tap on the picture: the photo big, with chat and info buttons.
+  void _avatar(ChatRow r) {
+    if (widget.selection.value.isNotEmpty) return _tap(r);
+    final id = r.chat.peerId;
+    showPhotoPopup(
+      context,
+      title: r.title,
+      bytes: _photoOf(r),
+      fallback: r.group != null ? GroupAvatar(group: r.group!, size: 240) : Avatar(name: r.title, seed: id, size: 240, group: r.chat.isGroup),
+      actions: [
+        (Icons.chat_rounded, tr('Chat', 'Chat'), () => _tap(r)),
+        (Icons.info_outline_rounded, tr('Info', 'Info'), () {
+          r.chat.isGroup
+              ? Navigator.of(context).push(MaterialPageRoute(builder: (_) => GroupInfoScreen(groupId: id)))
+              : openSecurity(context, id);
+        }),
+      ],
+    );
+  }
 
   void _tap(ChatRow r) {
     final sel = widget.selection;
@@ -177,6 +213,7 @@ class _ChatListState extends State<ChatList> {
                       active: ChatPaneScope.maybeOf(context)?.value == rows[i].chat.peerId,
                       onTap: () => _tap(rows[i]),
                       onHold: () => _hold(rows[i]),
+                      onAvatar: () => _avatar(rows[i]),
                     ),
                   ),
                 ),
@@ -265,12 +302,14 @@ class ChatTile extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
   final VoidCallback onHold;
+  final VoidCallback? onAvatar; // a tap on the picture
   const ChatTile({
     super.key,
     required this.row,
     required this.online,
     required this.onTap,
     required this.onHold,
+    this.onAvatar,
     this.typing,
     this.selected = false,
     this.active = false,
@@ -294,9 +333,12 @@ class ChatTile extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(children: [
             Stack(clipBehavior: Clip.none, children: [
-              Hero(
-                tag: 'avatar-${c.peerId}',
-                child: row.group != null ? GroupAvatar(group: row.group!) : Avatar(name: row.title, seed: c.peerId, online: online, group: c.isGroup, photo: row.contact?.photo ?? ''),
+              GestureDetector(
+                onTap: onAvatar,
+                child: Hero(
+                  tag: 'avatar-${c.peerId}',
+                  child: row.group != null ? GroupAvatar(group: row.group!) : Avatar(name: row.title, seed: c.peerId, online: online, group: c.isGroup, photo: row.contact?.photo ?? ''),
+                ),
               ),
               if (selected)
                 const Positioned(

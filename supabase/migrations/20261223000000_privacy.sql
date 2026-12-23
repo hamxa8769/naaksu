@@ -21,10 +21,18 @@ create table naaksu.contacts (
     primary key (owner, contact)
 );
 
+-- Last seen shown to or hidden from one person, beating the general setting.
+create table naaksu.last_seen_rules (
+    owner   text not null references naaksu.users(id) on delete cascade,
+    viewer  text not null check (length(viewer) between 1 and 64),
+    mode    text not null check (mode in ('show', 'hide')),
+    primary key (owner, viewer)
+);
+
 do $$
 declare t text;
 begin
-    foreach t in array array['privacy', 'contacts'] loop
+    foreach t in array array['privacy', 'contacts', 'last_seen_rules'] loop
         execute format('alter table naaksu.%I enable row level security', t);
         execute format('alter table naaksu.%I force row level security', t);
         execute format('revoke all on naaksu.%I from public, anon, authenticated', t);

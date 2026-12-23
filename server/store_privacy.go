@@ -43,6 +43,12 @@ CREATE TABLE IF NOT EXISTS contacts (
 	owner   TEXT NOT NULL REFERENCES users(id),
 	contact TEXT NOT NULL,
 	PRIMARY KEY (owner, contact)
+);
+CREATE TABLE IF NOT EXISTS last_seen_rules (
+	owner   TEXT NOT NULL REFERENCES users(id),
+	viewer  TEXT NOT NULL,
+	mode    TEXT NOT NULL,
+	PRIMARY KEY (owner, viewer)
 );`)
 	return err
 }
@@ -83,6 +89,22 @@ func (s *Store) SetContacts(owner string, ids []string) error {
 func (s *Store) HasContact(owner, contact string) bool {
 	var one int
 	return s.db.QueryRow(`SELECT 1 FROM contacts WHERE owner=? AND contact=?`, owner, contact).Scan(&one) == nil
+}
+
+func (s *Store) LastSeenRule(owner, viewer string) string {
+	var m string
+	_ = s.db.QueryRow(`SELECT mode FROM last_seen_rules WHERE owner=? AND viewer=?`, owner, viewer).Scan(&m)
+	return m
+}
+
+func (s *Store) SetLastSeenRule(owner, viewer, mode string) error {
+	if mode == "" {
+		_, err := s.db.Exec(`DELETE FROM last_seen_rules WHERE owner=? AND viewer=?`, owner, viewer)
+		return err
+	}
+	_, err := s.db.Exec(`INSERT INTO last_seen_rules(owner, viewer, mode) VALUES(?,?,?)
+		ON CONFLICT(owner, viewer) DO UPDATE SET mode=excluded.mode`, owner, viewer, mode)
+	return err
 }
 
 func (s *Store) PINState(userID string) (PIN, error) {
@@ -149,6 +171,26 @@ func (s *PGStore) HasContact(owner, contact string) bool {
 	defer cancel()
 	var one int
 	return s.db.QueryRowContext(c, `SELECT 1 FROM naaksu.contacts WHERE owner = $1 AND contact = $2`, owner, contact).Scan(&one) == nil
+}
+
+func (s *PGStore) LastSeenRule(owner, viewer string) string {
+	c, cancel := ctx()
+	defer cancel()
+	var m string
+	_ = s.db.QueryRowContext(c, `SELECT mode FROM naaksu.last_seen_rules WHERE owner = $1 AND viewer = $2`, owner, viewer).Scan(&m)
+	return m
+}
+
+func (s *PGStore) SetLastSeenRule(owner, viewer, mode string) error {
+	c, cancel := ctx()
+	defer cancel()
+	if mode == "" {
+		_, err := s.db.ExecContext(c, `DELETE FROM naaksu.last_seen_rules WHERE owner = $1 AND viewer = $2`, owner, viewer)
+		return err
+	}
+	_, err := s.db.ExecContext(c, `INSERT INTO naaksu.last_seen_rules (owner, viewer, mode) VALUES ($1, $2, $3)
+		ON CONFLICT (owner, viewer) DO UPDATE SET mode = excluded.mode`, owner, viewer, mode)
+	return err
 }
 
 func (s *PGStore) PINState(userID string) (PIN, error) {

@@ -33,6 +33,9 @@ type Frame struct {
 	Receipts []Receipt  `json:"receipts,omitempty"`
 	Push     string     `json:"push,omitempty"` // sender's notification hint, see calls.go
 	Call     string     `json:"call,omitempty"` // call id, with a call hint
+	// Silent, on a delivered receipt: the recipient hides delivery from the
+	// sender, who keeps seeing one tick.
+	Silent bool `json:"silent,omitempty"`
 }
 
 const (
@@ -167,6 +170,26 @@ func (h *Hub) broadcastPresence(userID string, online bool, lastSeen int64) {
 		}
 		h.sendTo(w, f)
 	}
+}
+
+// presenceFor tells viewer, if connected, what they may now see of owner.
+func (h *Hub) presenceFor(owner, viewer string) {
+	if !h.online(viewer) {
+		return
+	}
+	if !lastSeenVisible(h.store, owner, viewer) {
+		off := false
+		h.sendTo(viewer, Frame{Type: "presence", User: owner, Online: &off})
+		return
+	}
+	on := h.online(owner)
+	var last int64
+	if !on {
+		if u, err := h.store.UserByID(owner); err == nil {
+			last = u.LastSeen
+		}
+	}
+	h.sendTo(viewer, Frame{Type: "presence", User: owner, Online: &on, LastSeen: last})
 }
 
 // Serve runs one connection until it closes.
@@ -311,6 +334,9 @@ func (h *Hub) handle(c *client, f *Frame) error {
 			bySender, err := h.store.DeleteDelivered(me, f.IDs)
 			if err != nil {
 				return err
+			}
+			if f.Silent {
+				return nil
 			}
 			for sender, ids := range bySender {
 				h.routeReceipts(sender, me, ids, "delivered", ts)

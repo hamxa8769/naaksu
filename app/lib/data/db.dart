@@ -46,6 +46,10 @@ class Chats extends Table {
   BoolColumn get locked => boolean().withDefault(const Constant(false))();
   TextColumn get liveKey => text().withDefault(const Constant(''))(); // my live-typing key; '' = off
   TextColumn get peerLiveKey => text().withDefault(const Constant(''))(); // theirs; '' = they are off
+  // Privacy for this chat only: 0 = as in Settings, 1 = on / show, 2 = off / hide.
+  IntColumn get readReceipts => integer().withDefault(const Constant(0))(); // blue ticks
+  IntColumn get deliveryReceipts => integer().withDefault(const Constant(0))(); // double ticks
+  IntColumn get lastSeenRule => integer().withDefault(const Constant(0))(); // my last seen and online
 
   @override
   Set<Column> get primaryKey => {peerId};
@@ -79,6 +83,8 @@ class Messages extends Table {
   BoolColumn get forwarded => boolean().withDefault(const Constant(false))();
   IntColumn get expiresAt => integer().withDefault(const Constant(0))(); // disappearing messages; 0 = kept
   TextColumn get preview => text().withDefault(const Constant(''))(); // link preview json, made by the sender
+  IntColumn get deliveredAt => integer().nullable()(); // my message reached them (ms)
+  IntColumn get readAt => integer().nullable()(); // they read it (ms)
 
   @override
   Set<Column> get primaryKey => {id};
@@ -117,6 +123,8 @@ class GroupReceipts extends Table {
   TextColumn get messageId => text()();
   TextColumn get userId => text()();
   IntColumn get status => integer()();
+  IntColumn get deliveredAt => integer().nullable()();
+  IntColumn get readAt => integer().nullable()();
 
   @override
   Set<Column> get primaryKey => {messageId, userId};
@@ -281,7 +289,7 @@ class AppDb extends _$AppDb {
   AppDb.forTesting(super.e);
 
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 9;
 
   /// The newest [n] messages of a chat, oldest first.
   Future<List<Message>> lastMessages(String chatId, int n) async {
@@ -335,6 +343,16 @@ class AppDb extends _$AppDb {
             await m.addColumn(messages, messages.forwarded);
             await m.addColumn(chats, chats.pinnedMessage);
             await m.addColumn(chats, chats.pinnedUntil);
+          }
+          if (from < 9) {
+            // Per-chat ticks and last seen; when each message was delivered and read.
+            for (final GeneratedColumn c in [chats.readReceipts, chats.deliveryReceipts, chats.lastSeenRule]) {
+              await m.addColumn(chats, c);
+            }
+            await m.addColumn(messages, messages.deliveredAt);
+            await m.addColumn(messages, messages.readAt);
+            await m.addColumn(groupReceipts, groupReceipts.deliveredAt);
+            await m.addColumn(groupReceipts, groupReceipts.readAt);
           }
           if (from < 8) {
             await m.createTable(statusViews); // who saw my status
@@ -606,9 +624,19 @@ class AppDb extends _$AppDb {
     );
   }
 
-  Future<void> advanceStatus(String id, int status) =>
-      (update(messages)..where((m) => m.id.equals(id) & m.fromMe.equals(true) & m.status.isSmallerThanValue(status)))
-          .write(MessagesCompanion(status: Value(status)));
+  /// A receipt for my message: [status] is delivered or read, [at] when.
+  Future<void> advanceStatus(String id, int status, [int? at]) => transaction(() async {
+        await (update(messages)..where((m) => m.id.equals(id) & m.fromMe.equals(true) & m.status.isSmallerThanValue(status)))
+            .write(MessagesCompanion(status: Value(status)));
+        if (at == null || status < MsgStatus.delivered) return;
+        // Read implies delivered: fill that in too if its receipt never came.
+        await (update(messages)..where((m) => m.id.equals(id) & m.fromMe.equals(true) & m.deliveredAt.isNull()))
+            .write(MessagesCompanion(deliveredAt: Value(at)));
+        if (status == MsgStatus.read) {
+          await (update(messages)..where((m) => m.id.equals(id) & m.fromMe.equals(true) & m.readAt.isNull()))
+              .write(MessagesCompanion(readAt: Value(at)));
+        }
+      });
 
   /// Marks every incoming message in the chat as read and clears the badge.
   /// Returns the messages whose read receipt still has to be sent.

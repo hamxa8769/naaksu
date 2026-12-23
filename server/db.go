@@ -68,6 +68,8 @@ type DB interface {
 	SetPrivacy(userID string, p Privacy) error
 	SetContacts(owner string, ids []string) error
 	HasContact(owner, contact string) bool
+	LastSeenRule(owner, viewer string) string // "show", "hide" or ""
+	SetLastSeenRule(owner, viewer, mode string) error
 	PINState(userID string) (PIN, error)
 	SavePIN(userID string, p PIN) error
 	SetIdentity(userID string, id Identity) error // change number or email; ErrTaken if in use

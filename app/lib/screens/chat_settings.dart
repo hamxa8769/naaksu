@@ -172,6 +172,13 @@ class ChatSettingsSection extends StatelessWidget {
               value: c.liveKey.isNotEmpty,
               onChanged: (on) => s.sync.setLive(chatId, on),
             ),
+          ListTile(
+            leading: const Icon(Icons.done_all_rounded),
+            title: Text(tr('Is chat ki privacy', 'Privacy for this chat')),
+            subtitle: Text(chatPrivacySummary(c, group)),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatPrivacyPage(chatId: chatId, title: title))),
+          ),
           SwitchListTile(
             secondary: const Icon(Icons.lock_outline_rounded),
             title: Text(tr('Chat lock', 'Chat lock')),
@@ -203,6 +210,91 @@ class ChatSettingsSection extends StatelessWidget {
         ])
         );
       },
+    );
+  }
+}
+
+String _choice(int v, String on, String off) => switch (v) { 1 => on, 2 => off, _ => tr('Settings jaisa', 'As in Settings') };
+
+String chatPrivacySummary(Chat c, bool group) {
+  final parts = [
+    if (c.deliveryReceipts == 2) tr('Double ticks band', 'Double ticks off') else if (c.readReceipts == 2) tr('Neeli ticks band', 'Blue ticks off'),
+    if (!group && c.lastSeenRule == 2) tr('Last seen chhupa', 'Last seen hidden'),
+    if (!group && c.lastSeenRule == 1) tr('Last seen dikhta', 'Last seen shown'),
+  ];
+  return parts.isEmpty ? tr('Ticks aur last seen: Settings jaisa', 'Ticks and last seen: as in Settings') : parts.join(' · ');
+}
+
+/// Ticks and last seen for one chat, beating the general privacy settings.
+class ChatPrivacyPage extends StatelessWidget {
+  final String chatId;
+  final String title;
+  const ChatPrivacyPage({super.key, required this.chatId, required this.title});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Services.of(context);
+    final group = SocialDb.isGroupId(chatId);
+    return Scaffold(
+      appBar: AppBar(title: Text(tr('Privacy: $title', 'Privacy: $title'))),
+      body: StreamBuilder<Chat?>(
+        stream: s.db.watchChat(chatId),
+        builder: (context, snap) {
+          final c = snap.data;
+          if (c == null) return const SizedBox.shrink();
+          Widget section(String head, String note, int value, String on, String off, Future<void> Function(int) set, {bool enabled = true}) =>
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 20, 16, 2),
+                  child: Text(head, style: const TextStyle(fontWeight: FontWeight.w700, color: Brand.crimson)),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                  child: Text(note, style: TextStyle(color: Theme.of(context).hintColor, fontSize: 13)),
+                ),
+                RadioGroup<int>(
+                  groupValue: value,
+                  onChanged: (v) {
+                    if (enabled && v != null) set(v);
+                  },
+                  child: Column(children: [
+                    for (final v in const [0, 1, 2])
+                      RadioListTile<int>(value: v, enabled: enabled, dense: true, title: Text(_choice(v, on, off))),
+                  ]),
+                ),
+              ]);
+          return ListView(children: [
+            section(
+              tr('Double ticks (pohanch gaya)', 'Double ticks (delivered)'),
+              tr('Band karne par is chat mein bhejne wale ko sirf ek tick dikhega, chahe message aap tak pohanch jaye. Neeli ticks bhi nahi jayengi.',
+                  'When off, the sender in this chat sees only one tick, even after the message reaches you. No blue ticks go either.'),
+              c.deliveryReceipts, tr('On', 'On'), tr('Band', 'Off'), (v) => s.db.setDeliveryReceipts(chatId, v)),
+            section(
+              tr('Neeli ticks (parh liya)', 'Blue ticks (read)'),
+              tr('Band karne par bhejne wale ko double ticks tak dikhega, neeli nahi. Phir aap bhi is chat mein doosre ki neeli ticks nahi dekhenge.',
+                  'When off, the sender sees up to double ticks, never blue. Then you won\'t see their blue ticks in this chat either.'),
+              c.readReceipts, tr('On', 'On'), tr('Band', 'Off'), (v) => s.db.setReadReceipts(chatId, v),
+              enabled: c.deliveryReceipts != 2),
+            if (!group)
+              section(
+                tr('Last seen aur online', 'Last seen and online'),
+                tr('Sirf is shakhs se: dikhayein ya chhupayein. Chhupane par aap bhi un ka last seen nahi dekhenge.',
+                    'For this person only: show or hide. If you hide it, you won\'t see theirs either.'),
+                c.lastSeenRule, tr('Dikhayein', 'Show'), tr('Chhupayein', 'Hide'), (v) async {
+                  try {
+                    await s.api.setLastSeenRule(chatId, const ['', 'show', 'hide'][v]);
+                    await s.db.setLastSeenRule(chatId, v);
+                  } catch (e) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                          content: Text(tr('Server se jur nahi sake, last seen ki setting nahi badli', 'Could not reach the server, so last seen was not changed'))));
+                    }
+                  }
+                }),
+            const SizedBox(height: 24),
+          ]);
+        },
+      ),
     );
   }
 }

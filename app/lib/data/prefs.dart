@@ -8,6 +8,7 @@ class Prefs {
   /// Blue ticks. Off: others do not see when I read their messages, and I do
   /// not see theirs (groups still get them, as on WhatsApp).
   static final readReceipts = ValueNotifier(true);
+  static final deliveryReceipts = ValueNotifier(true); // double ticks
 
   /// Who may add me to groups: "all" or "contacts".
   static final groupAdd = ValueNotifier('all');
@@ -72,6 +73,7 @@ class Prefs {
 
   static Future<void> load() async {
     readReceipts.value = await _read('readReceipts') != 'off';
+    deliveryReceipts.value = await _read('deliveryReceipts') != 'off';
     groupAdd.value = await _read('groupAdd') ?? 'all';
     appLock.value = int.tryParse(await _read('appLock') ?? '') ?? -1;
     autoImage.value = await _read('autoImage') ?? 'always';
@@ -103,6 +105,7 @@ class Prefs {
   }
 
   static Future<void> setReadReceipts(bool v) => setBool(readReceipts, 'readReceipts', v);
+  static Future<void> setDeliveryReceipts(bool v) => setBool(deliveryReceipts, 'deliveryReceipts', v);
   static Future<void> setGroupAdd(String v) => setString(groupAdd, 'groupAdd', v);
   static Future<void> setEnterSends(bool v) => setBool(enterSends, 'enterSends', v);
 

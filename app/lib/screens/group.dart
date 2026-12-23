@@ -1,4 +1,5 @@
 import 'package:file_picker/file_picker.dart';
+import 'package:intl/intl.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -12,6 +13,7 @@ import '../widgets/common.dart';
 import 'chat.dart';
 import '../l10n.dart';
 import 'chat_settings.dart';
+import '../widgets/photo_view.dart';
 
 /// Pick contacts (by tapping) — used for new groups and adding members.
 class ContactPicker extends StatefulWidget {
@@ -131,7 +133,13 @@ class GroupInfoScreen extends StatelessWidget {
                     borderRadius: BorderRadius.circular(60),
                     onTap: canEdit ? () => _changePhoto(context, g) : null,
                     child: Stack(clipBehavior: Clip.none, children: [
-                      Hero(tag: 'avatar-$groupId', child: GroupAvatar(group: g, size: 104)),
+                      GestureDetector(
+                        onTap: () {
+                          final ref = MediaRef.tryParse(g.photo);
+                          if (ref != null && ref.uploaded) openPhoto(context, g.name, s.sync.media.bytes(ref));
+                        },
+                        child: Hero(tag: 'avatar-$groupId', child: GroupAvatar(group: g, size: 104)),
+                      ),
                       if (canEdit)
                         const Positioned(
                           right: -2,
@@ -489,39 +497,65 @@ class GroupAvatar extends StatelessWidget {
   }
 }
 
-/// Who has my group message: delivered / read per member.
-class GroupReceiptsSheet extends StatelessWidget {
+/// "24 Dec 2026, 12:05 AM".
+String fullTime(int ms) => DateFormat('d MMM y, h:mm a').format(DateTime.fromMillisecondsSinceEpoch(ms));
+
+/// Message info: when my message was sent, delivered and read. In a group,
+/// for each member.
+class MessageInfoSheet extends StatelessWidget {
   final String messageId;
-  const GroupReceiptsSheet({super.key, required this.messageId});
+  const MessageInfoSheet({super.key, required this.messageId});
 
   @override
   Widget build(BuildContext context) {
     final s = Services.of(context);
+    final hint = Theme.of(context).hintColor;
+    Widget row(IconData icon, Color color, String label, int? at, {String? none}) => ListTile(
+          leading: Icon(icon, color: color),
+          title: Text(label),
+          subtitle: Text(at != null && at > 0 ? fullTime(at) : (none ?? '—')),
+        );
     return SafeArea(
-      child: FutureBuilder<List<GroupReceipt>>(
-        future: s.db.groupReceiptsFor(messageId),
+      child: FutureBuilder<(Message?, List<GroupReceipt>)>(
+        future: () async {
+          final m = await s.db.messageById(messageId);
+          return (m, m != null && SocialDb.isGroupId(m.chatId) ? await s.db.groupReceiptsFor(messageId) : const <GroupReceipt>[]);
+        }(),
         builder: (context, snap) {
-          final rows = snap.data ?? const <GroupReceipt>[];
+          final m = snap.data?.$1;
+          if (m == null) return const SizedBox(height: 120, child: Center(child: CircularProgressIndicator()));
+          final sent = m.status >= MsgStatus.sent ? (m.serverTs ?? m.ts) : null;
+          final group = SocialDb.isGroupId(m.chatId);
+          final rows = snap.data!.$2;
           return ListView(shrinkWrap: true, padding: const EdgeInsets.symmetric(vertical: 12), children: [
-            const ListTile(title: Text('Message info', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18))),
-            for (final r in rows)
-              FutureBuilder<Contact?>(
-                future: s.db.contact(r.userId),
-                builder: (context, c) => ListTile(
-                  leading: Avatar(name: c.data?.name ?? '', seed: r.userId, size: 40),
-                  title: Text(c.data?.name ?? '…'),
-                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                    StatusTicks(status: r.status, color: Theme.of(context).hintColor, size: 18),
-                    const SizedBox(width: 6),
-                    Text(switch (r.status) {
-                      MsgStatus.read => tr('Parh liya', 'Read'),
-                      MsgStatus.delivered => tr('Mil gaya', 'Delivered'),
-                      MsgStatus.sent => tr('Bheja gaya', 'Sent'),
-                      _ => tr('Intezar', 'Waiting'),
-                    }),
-                  ]),
+            ListTile(title: Text(tr('Message info', 'Message info'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18))),
+            row(Icons.done_rounded, hint, tr('Bheja gaya', 'Sent'), sent, none: tr('Abhi nahi gaya', 'Not sent yet')),
+            if (!group) ...[
+              row(Icons.done_all_rounded, hint, tr('Pohanch gaya', 'Delivered'), m.deliveredAt,
+                  none: tr('Abhi nahi (ya unhon ne double ticks band ki hain)', 'Not yet (or they turned off double ticks)')),
+              row(Icons.done_all_rounded, Brand.mint, tr('Parh liya', 'Read'), m.readAt,
+                  none: tr('Abhi nahi (ya neeli ticks band hain)', 'Not yet (or blue ticks are off)')),
+            ] else
+              for (final r in rows)
+                FutureBuilder<Contact?>(
+                  future: s.db.contact(r.userId),
+                  builder: (context, c) => ListTile(
+                    leading: Avatar(name: c.data?.name ?? '', seed: r.userId, size: 40),
+                    title: Text(c.data?.name ?? '…'),
+                    subtitle: Text([
+                      if (r.readAt != null) tr('Parha: ${fullTime(r.readAt!)}', 'Read: ${fullTime(r.readAt!)}'),
+                      if (r.deliveredAt != null) tr('Pohancha: ${fullTime(r.deliveredAt!)}', 'Delivered: ${fullTime(r.deliveredAt!)}'),
+                      if (r.readAt == null && r.deliveredAt == null)
+                        switch (r.status) {
+                          MsgStatus.read => tr('Parh liya', 'Read'),
+                          MsgStatus.delivered => tr('Pohanch gaya', 'Delivered'),
+                          MsgStatus.sent => tr('Bheja gaya', 'Sent'),
+                          _ => tr('Intezar', 'Waiting'),
+                        },
+                    ].join('\n')),
+                    trailing: StatusTicks(status: r.status, color: r.status == MsgStatus.read ? Brand.mint : hint, size: 18),
+                  ),
                 ),
-              ),
           ]);
         },
       ),

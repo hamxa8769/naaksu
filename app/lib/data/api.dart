@@ -149,6 +149,12 @@ class Api implements KeyServer, BlobServer {
     await _send(_http.put(Config.api('/v1/privacy'), headers: _headers, body: jsonEncode(p.toJson())));
   }
 
+  /// Show ('show') or hide ('hide') my last seen and online from one person;
+  /// '' follows the general setting.
+  Future<void> setLastSeenRule(String peer, String mode) async {
+    await _send(_http.put(Config.api('/v1/privacy/lastseen'), headers: _headers, body: jsonEncode({'peer': peer, 'mode': mode})));
+  }
+
   /// The people this account chats with, for "My contacts" in privacy.
   Future<void> setContacts(List<String> ids) async {
     await _send(_http.put(Config.api('/v1/contacts'), headers: _headers, body: jsonEncode({'ids': ids})));

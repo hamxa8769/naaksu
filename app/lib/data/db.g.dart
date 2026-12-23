@@ -634,6 +634,42 @@ class $ChatsTable extends Chats with TableInfo<$ChatsTable, Chat> {
     requiredDuringInsert: false,
     defaultValue: const Constant(''),
   );
+  static const VerificationMeta _readReceiptsMeta = const VerificationMeta(
+    'readReceipts',
+  );
+  @override
+  late final GeneratedColumn<int> readReceipts = GeneratedColumn<int>(
+    'read_receipts',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _deliveryReceiptsMeta = const VerificationMeta(
+    'deliveryReceipts',
+  );
+  @override
+  late final GeneratedColumn<int> deliveryReceipts = GeneratedColumn<int>(
+    'delivery_receipts',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _lastSeenRuleMeta = const VerificationMeta(
+    'lastSeenRule',
+  );
+  @override
+  late final GeneratedColumn<int> lastSeenRule = GeneratedColumn<int>(
+    'last_seen_rule',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     peerId,
@@ -655,6 +691,9 @@ class $ChatsTable extends Chats with TableInfo<$ChatsTable, Chat> {
     locked,
     liveKey,
     peerLiveKey,
+    readReceipts,
+    deliveryReceipts,
+    lastSeenRule,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -802,6 +841,33 @@ class $ChatsTable extends Chats with TableInfo<$ChatsTable, Chat> {
         ),
       );
     }
+    if (data.containsKey('read_receipts')) {
+      context.handle(
+        _readReceiptsMeta,
+        readReceipts.isAcceptableOrUnknown(
+          data['read_receipts']!,
+          _readReceiptsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('delivery_receipts')) {
+      context.handle(
+        _deliveryReceiptsMeta,
+        deliveryReceipts.isAcceptableOrUnknown(
+          data['delivery_receipts']!,
+          _deliveryReceiptsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('last_seen_rule')) {
+      context.handle(
+        _lastSeenRuleMeta,
+        lastSeenRule.isAcceptableOrUnknown(
+          data['last_seen_rule']!,
+          _lastSeenRuleMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -887,6 +953,18 @@ class $ChatsTable extends Chats with TableInfo<$ChatsTable, Chat> {
         DriftSqlType.string,
         data['${effectivePrefix}peer_live_key'],
       )!,
+      readReceipts: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}read_receipts'],
+      )!,
+      deliveryReceipts: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}delivery_receipts'],
+      )!,
+      lastSeenRule: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}last_seen_rule'],
+      )!,
     );
   }
 
@@ -916,6 +994,9 @@ class Chat extends DataClass implements Insertable<Chat> {
   final bool locked;
   final String liveKey;
   final String peerLiveKey;
+  final int readReceipts;
+  final int deliveryReceipts;
+  final int lastSeenRule;
   const Chat({
     required this.peerId,
     required this.lastText,
@@ -936,6 +1017,9 @@ class Chat extends DataClass implements Insertable<Chat> {
     required this.locked,
     required this.liveKey,
     required this.peerLiveKey,
+    required this.readReceipts,
+    required this.deliveryReceipts,
+    required this.lastSeenRule,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -963,6 +1047,9 @@ class Chat extends DataClass implements Insertable<Chat> {
     map['locked'] = Variable<bool>(locked);
     map['live_key'] = Variable<String>(liveKey);
     map['peer_live_key'] = Variable<String>(peerLiveKey);
+    map['read_receipts'] = Variable<int>(readReceipts);
+    map['delivery_receipts'] = Variable<int>(deliveryReceipts);
+    map['last_seen_rule'] = Variable<int>(lastSeenRule);
     return map;
   }
 
@@ -991,6 +1078,9 @@ class Chat extends DataClass implements Insertable<Chat> {
       locked: Value(locked),
       liveKey: Value(liveKey),
       peerLiveKey: Value(peerLiveKey),
+      readReceipts: Value(readReceipts),
+      deliveryReceipts: Value(deliveryReceipts),
+      lastSeenRule: Value(lastSeenRule),
     );
   }
 
@@ -1019,6 +1109,9 @@ class Chat extends DataClass implements Insertable<Chat> {
       locked: serializer.fromJson<bool>(json['locked']),
       liveKey: serializer.fromJson<String>(json['liveKey']),
       peerLiveKey: serializer.fromJson<String>(json['peerLiveKey']),
+      readReceipts: serializer.fromJson<int>(json['readReceipts']),
+      deliveryReceipts: serializer.fromJson<int>(json['deliveryReceipts']),
+      lastSeenRule: serializer.fromJson<int>(json['lastSeenRule']),
     );
   }
   @override
@@ -1044,6 +1137,9 @@ class Chat extends DataClass implements Insertable<Chat> {
       'locked': serializer.toJson<bool>(locked),
       'liveKey': serializer.toJson<String>(liveKey),
       'peerLiveKey': serializer.toJson<String>(peerLiveKey),
+      'readReceipts': serializer.toJson<int>(readReceipts),
+      'deliveryReceipts': serializer.toJson<int>(deliveryReceipts),
+      'lastSeenRule': serializer.toJson<int>(lastSeenRule),
     };
   }
 
@@ -1067,6 +1163,9 @@ class Chat extends DataClass implements Insertable<Chat> {
     bool? locked,
     String? liveKey,
     String? peerLiveKey,
+    int? readReceipts,
+    int? deliveryReceipts,
+    int? lastSeenRule,
   }) => Chat(
     peerId: peerId ?? this.peerId,
     lastText: lastText ?? this.lastText,
@@ -1091,6 +1190,9 @@ class Chat extends DataClass implements Insertable<Chat> {
     locked: locked ?? this.locked,
     liveKey: liveKey ?? this.liveKey,
     peerLiveKey: peerLiveKey ?? this.peerLiveKey,
+    readReceipts: readReceipts ?? this.readReceipts,
+    deliveryReceipts: deliveryReceipts ?? this.deliveryReceipts,
+    lastSeenRule: lastSeenRule ?? this.lastSeenRule,
   );
   Chat copyWithCompanion(ChatsCompanion data) {
     return Chat(
@@ -1127,6 +1229,15 @@ class Chat extends DataClass implements Insertable<Chat> {
       peerLiveKey: data.peerLiveKey.present
           ? data.peerLiveKey.value
           : this.peerLiveKey,
+      readReceipts: data.readReceipts.present
+          ? data.readReceipts.value
+          : this.readReceipts,
+      deliveryReceipts: data.deliveryReceipts.present
+          ? data.deliveryReceipts.value
+          : this.deliveryReceipts,
+      lastSeenRule: data.lastSeenRule.present
+          ? data.lastSeenRule.value
+          : this.lastSeenRule,
     );
   }
 
@@ -1151,13 +1262,16 @@ class Chat extends DataClass implements Insertable<Chat> {
           ..write('wallpaper: $wallpaper, ')
           ..write('locked: $locked, ')
           ..write('liveKey: $liveKey, ')
-          ..write('peerLiveKey: $peerLiveKey')
+          ..write('peerLiveKey: $peerLiveKey, ')
+          ..write('readReceipts: $readReceipts, ')
+          ..write('deliveryReceipts: $deliveryReceipts, ')
+          ..write('lastSeenRule: $lastSeenRule')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     peerId,
     lastText,
     lastFromMe,
@@ -1177,7 +1291,10 @@ class Chat extends DataClass implements Insertable<Chat> {
     locked,
     liveKey,
     peerLiveKey,
-  );
+    readReceipts,
+    deliveryReceipts,
+    lastSeenRule,
+  ]);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -1200,7 +1317,10 @@ class Chat extends DataClass implements Insertable<Chat> {
           other.wallpaper == this.wallpaper &&
           other.locked == this.locked &&
           other.liveKey == this.liveKey &&
-          other.peerLiveKey == this.peerLiveKey);
+          other.peerLiveKey == this.peerLiveKey &&
+          other.readReceipts == this.readReceipts &&
+          other.deliveryReceipts == this.deliveryReceipts &&
+          other.lastSeenRule == this.lastSeenRule);
 }
 
 class ChatsCompanion extends UpdateCompanion<Chat> {
@@ -1223,6 +1343,9 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
   final Value<bool> locked;
   final Value<String> liveKey;
   final Value<String> peerLiveKey;
+  final Value<int> readReceipts;
+  final Value<int> deliveryReceipts;
+  final Value<int> lastSeenRule;
   final Value<int> rowid;
   const ChatsCompanion({
     this.peerId = const Value.absent(),
@@ -1244,6 +1367,9 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
     this.locked = const Value.absent(),
     this.liveKey = const Value.absent(),
     this.peerLiveKey = const Value.absent(),
+    this.readReceipts = const Value.absent(),
+    this.deliveryReceipts = const Value.absent(),
+    this.lastSeenRule = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ChatsCompanion.insert({
@@ -1266,6 +1392,9 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
     this.locked = const Value.absent(),
     this.liveKey = const Value.absent(),
     this.peerLiveKey = const Value.absent(),
+    this.readReceipts = const Value.absent(),
+    this.deliveryReceipts = const Value.absent(),
+    this.lastSeenRule = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : peerId = Value(peerId);
   static Insertable<Chat> custom({
@@ -1288,6 +1417,9 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
     Expression<bool>? locked,
     Expression<String>? liveKey,
     Expression<String>? peerLiveKey,
+    Expression<int>? readReceipts,
+    Expression<int>? deliveryReceipts,
+    Expression<int>? lastSeenRule,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1310,6 +1442,9 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
       if (locked != null) 'locked': locked,
       if (liveKey != null) 'live_key': liveKey,
       if (peerLiveKey != null) 'peer_live_key': peerLiveKey,
+      if (readReceipts != null) 'read_receipts': readReceipts,
+      if (deliveryReceipts != null) 'delivery_receipts': deliveryReceipts,
+      if (lastSeenRule != null) 'last_seen_rule': lastSeenRule,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1334,6 +1469,9 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
     Value<bool>? locked,
     Value<String>? liveKey,
     Value<String>? peerLiveKey,
+    Value<int>? readReceipts,
+    Value<int>? deliveryReceipts,
+    Value<int>? lastSeenRule,
     Value<int>? rowid,
   }) {
     return ChatsCompanion(
@@ -1356,6 +1494,9 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
       locked: locked ?? this.locked,
       liveKey: liveKey ?? this.liveKey,
       peerLiveKey: peerLiveKey ?? this.peerLiveKey,
+      readReceipts: readReceipts ?? this.readReceipts,
+      deliveryReceipts: deliveryReceipts ?? this.deliveryReceipts,
+      lastSeenRule: lastSeenRule ?? this.lastSeenRule,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1420,6 +1561,15 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
     if (peerLiveKey.present) {
       map['peer_live_key'] = Variable<String>(peerLiveKey.value);
     }
+    if (readReceipts.present) {
+      map['read_receipts'] = Variable<int>(readReceipts.value);
+    }
+    if (deliveryReceipts.present) {
+      map['delivery_receipts'] = Variable<int>(deliveryReceipts.value);
+    }
+    if (lastSeenRule.present) {
+      map['last_seen_rule'] = Variable<int>(lastSeenRule.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1448,6 +1598,9 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
           ..write('locked: $locked, ')
           ..write('liveKey: $liveKey, ')
           ..write('peerLiveKey: $peerLiveKey, ')
+          ..write('readReceipts: $readReceipts, ')
+          ..write('deliveryReceipts: $deliveryReceipts, ')
+          ..write('lastSeenRule: $lastSeenRule, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -1676,6 +1829,26 @@ class $MessagesTable extends Messages with TableInfo<$MessagesTable, Message> {
     requiredDuringInsert: false,
     defaultValue: const Constant(''),
   );
+  static const VerificationMeta _deliveredAtMeta = const VerificationMeta(
+    'deliveredAt',
+  );
+  @override
+  late final GeneratedColumn<int> deliveredAt = GeneratedColumn<int>(
+    'delivered_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _readAtMeta = const VerificationMeta('readAt');
+  @override
+  late final GeneratedColumn<int> readAt = GeneratedColumn<int>(
+    'read_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1697,6 +1870,8 @@ class $MessagesTable extends Messages with TableInfo<$MessagesTable, Message> {
     forwarded,
     expiresAt,
     preview,
+    deliveredAt,
+    readAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1831,6 +2006,21 @@ class $MessagesTable extends Messages with TableInfo<$MessagesTable, Message> {
         preview.isAcceptableOrUnknown(data['preview']!, _previewMeta),
       );
     }
+    if (data.containsKey('delivered_at')) {
+      context.handle(
+        _deliveredAtMeta,
+        deliveredAt.isAcceptableOrUnknown(
+          data['delivered_at']!,
+          _deliveredAtMeta,
+        ),
+      );
+    }
+    if (data.containsKey('read_at')) {
+      context.handle(
+        _readAtMeta,
+        readAt.isAcceptableOrUnknown(data['read_at']!, _readAtMeta),
+      );
+    }
     return context;
   }
 
@@ -1916,6 +2106,14 @@ class $MessagesTable extends Messages with TableInfo<$MessagesTable, Message> {
         DriftSqlType.string,
         data['${effectivePrefix}preview'],
       )!,
+      deliveredAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}delivered_at'],
+      ),
+      readAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}read_at'],
+      ),
     );
   }
 
@@ -1945,6 +2143,8 @@ class Message extends DataClass implements Insertable<Message> {
   final bool forwarded;
   final int expiresAt;
   final String preview;
+  final int? deliveredAt;
+  final int? readAt;
   const Message({
     required this.id,
     required this.chatId,
@@ -1965,6 +2165,8 @@ class Message extends DataClass implements Insertable<Message> {
     required this.forwarded,
     required this.expiresAt,
     required this.preview,
+    this.deliveredAt,
+    this.readAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1998,6 +2200,12 @@ class Message extends DataClass implements Insertable<Message> {
     map['forwarded'] = Variable<bool>(forwarded);
     map['expires_at'] = Variable<int>(expiresAt);
     map['preview'] = Variable<String>(preview);
+    if (!nullToAbsent || deliveredAt != null) {
+      map['delivered_at'] = Variable<int>(deliveredAt);
+    }
+    if (!nullToAbsent || readAt != null) {
+      map['read_at'] = Variable<int>(readAt);
+    }
     return map;
   }
 
@@ -2030,6 +2238,12 @@ class Message extends DataClass implements Insertable<Message> {
       forwarded: Value(forwarded),
       expiresAt: Value(expiresAt),
       preview: Value(preview),
+      deliveredAt: deliveredAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(deliveredAt),
+      readAt: readAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(readAt),
     );
   }
 
@@ -2058,6 +2272,8 @@ class Message extends DataClass implements Insertable<Message> {
       forwarded: serializer.fromJson<bool>(json['forwarded']),
       expiresAt: serializer.fromJson<int>(json['expiresAt']),
       preview: serializer.fromJson<String>(json['preview']),
+      deliveredAt: serializer.fromJson<int?>(json['deliveredAt']),
+      readAt: serializer.fromJson<int?>(json['readAt']),
     );
   }
   @override
@@ -2083,6 +2299,8 @@ class Message extends DataClass implements Insertable<Message> {
       'forwarded': serializer.toJson<bool>(forwarded),
       'expiresAt': serializer.toJson<int>(expiresAt),
       'preview': serializer.toJson<String>(preview),
+      'deliveredAt': serializer.toJson<int?>(deliveredAt),
+      'readAt': serializer.toJson<int?>(readAt),
     };
   }
 
@@ -2106,6 +2324,8 @@ class Message extends DataClass implements Insertable<Message> {
     bool? forwarded,
     int? expiresAt,
     String? preview,
+    Value<int?> deliveredAt = const Value.absent(),
+    Value<int?> readAt = const Value.absent(),
   }) => Message(
     id: id ?? this.id,
     chatId: chatId ?? this.chatId,
@@ -2126,6 +2346,8 @@ class Message extends DataClass implements Insertable<Message> {
     forwarded: forwarded ?? this.forwarded,
     expiresAt: expiresAt ?? this.expiresAt,
     preview: preview ?? this.preview,
+    deliveredAt: deliveredAt.present ? deliveredAt.value : this.deliveredAt,
+    readAt: readAt.present ? readAt.value : this.readAt,
   );
   Message copyWithCompanion(MessagesCompanion data) {
     return Message(
@@ -2150,6 +2372,10 @@ class Message extends DataClass implements Insertable<Message> {
       forwarded: data.forwarded.present ? data.forwarded.value : this.forwarded,
       expiresAt: data.expiresAt.present ? data.expiresAt.value : this.expiresAt,
       preview: data.preview.present ? data.preview.value : this.preview,
+      deliveredAt: data.deliveredAt.present
+          ? data.deliveredAt.value
+          : this.deliveredAt,
+      readAt: data.readAt.present ? data.readAt.value : this.readAt,
     );
   }
 
@@ -2174,13 +2400,15 @@ class Message extends DataClass implements Insertable<Message> {
           ..write('starred: $starred, ')
           ..write('forwarded: $forwarded, ')
           ..write('expiresAt: $expiresAt, ')
-          ..write('preview: $preview')
+          ..write('preview: $preview, ')
+          ..write('deliveredAt: $deliveredAt, ')
+          ..write('readAt: $readAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     id,
     chatId,
     fromMe,
@@ -2200,7 +2428,9 @@ class Message extends DataClass implements Insertable<Message> {
     forwarded,
     expiresAt,
     preview,
-  );
+    deliveredAt,
+    readAt,
+  ]);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -2223,7 +2453,9 @@ class Message extends DataClass implements Insertable<Message> {
           other.starred == this.starred &&
           other.forwarded == this.forwarded &&
           other.expiresAt == this.expiresAt &&
-          other.preview == this.preview);
+          other.preview == this.preview &&
+          other.deliveredAt == this.deliveredAt &&
+          other.readAt == this.readAt);
 }
 
 class MessagesCompanion extends UpdateCompanion<Message> {
@@ -2246,6 +2478,8 @@ class MessagesCompanion extends UpdateCompanion<Message> {
   final Value<bool> forwarded;
   final Value<int> expiresAt;
   final Value<String> preview;
+  final Value<int?> deliveredAt;
+  final Value<int?> readAt;
   final Value<int> rowid;
   const MessagesCompanion({
     this.id = const Value.absent(),
@@ -2267,6 +2501,8 @@ class MessagesCompanion extends UpdateCompanion<Message> {
     this.forwarded = const Value.absent(),
     this.expiresAt = const Value.absent(),
     this.preview = const Value.absent(),
+    this.deliveredAt = const Value.absent(),
+    this.readAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   MessagesCompanion.insert({
@@ -2289,6 +2525,8 @@ class MessagesCompanion extends UpdateCompanion<Message> {
     this.forwarded = const Value.absent(),
     this.expiresAt = const Value.absent(),
     this.preview = const Value.absent(),
+    this.deliveredAt = const Value.absent(),
+    this.readAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        chatId = Value(chatId),
@@ -2315,6 +2553,8 @@ class MessagesCompanion extends UpdateCompanion<Message> {
     Expression<bool>? forwarded,
     Expression<int>? expiresAt,
     Expression<String>? preview,
+    Expression<int>? deliveredAt,
+    Expression<int>? readAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -2337,6 +2577,8 @@ class MessagesCompanion extends UpdateCompanion<Message> {
       if (forwarded != null) 'forwarded': forwarded,
       if (expiresAt != null) 'expires_at': expiresAt,
       if (preview != null) 'preview': preview,
+      if (deliveredAt != null) 'delivered_at': deliveredAt,
+      if (readAt != null) 'read_at': readAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -2361,6 +2603,8 @@ class MessagesCompanion extends UpdateCompanion<Message> {
     Value<bool>? forwarded,
     Value<int>? expiresAt,
     Value<String>? preview,
+    Value<int?>? deliveredAt,
+    Value<int?>? readAt,
     Value<int>? rowid,
   }) {
     return MessagesCompanion(
@@ -2383,6 +2627,8 @@ class MessagesCompanion extends UpdateCompanion<Message> {
       forwarded: forwarded ?? this.forwarded,
       expiresAt: expiresAt ?? this.expiresAt,
       preview: preview ?? this.preview,
+      deliveredAt: deliveredAt ?? this.deliveredAt,
+      readAt: readAt ?? this.readAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -2447,6 +2693,12 @@ class MessagesCompanion extends UpdateCompanion<Message> {
     if (preview.present) {
       map['preview'] = Variable<String>(preview.value);
     }
+    if (deliveredAt.present) {
+      map['delivered_at'] = Variable<int>(deliveredAt.value);
+    }
+    if (readAt.present) {
+      map['read_at'] = Variable<int>(readAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -2475,6 +2727,8 @@ class MessagesCompanion extends UpdateCompanion<Message> {
           ..write('forwarded: $forwarded, ')
           ..write('expiresAt: $expiresAt, ')
           ..write('preview: $preview, ')
+          ..write('deliveredAt: $deliveredAt, ')
+          ..write('readAt: $readAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -4563,8 +4817,34 @@ class $GroupReceiptsTable extends GroupReceipts
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _deliveredAtMeta = const VerificationMeta(
+    'deliveredAt',
+  );
   @override
-  List<GeneratedColumn> get $columns => [messageId, userId, status];
+  late final GeneratedColumn<int> deliveredAt = GeneratedColumn<int>(
+    'delivered_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _readAtMeta = const VerificationMeta('readAt');
+  @override
+  late final GeneratedColumn<int> readAt = GeneratedColumn<int>(
+    'read_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    messageId,
+    userId,
+    status,
+    deliveredAt,
+    readAt,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -4601,6 +4881,21 @@ class $GroupReceiptsTable extends GroupReceipts
     } else if (isInserting) {
       context.missing(_statusMeta);
     }
+    if (data.containsKey('delivered_at')) {
+      context.handle(
+        _deliveredAtMeta,
+        deliveredAt.isAcceptableOrUnknown(
+          data['delivered_at']!,
+          _deliveredAtMeta,
+        ),
+      );
+    }
+    if (data.containsKey('read_at')) {
+      context.handle(
+        _readAtMeta,
+        readAt.isAcceptableOrUnknown(data['read_at']!, _readAtMeta),
+      );
+    }
     return context;
   }
 
@@ -4622,6 +4917,14 @@ class $GroupReceiptsTable extends GroupReceipts
         DriftSqlType.int,
         data['${effectivePrefix}status'],
       )!,
+      deliveredAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}delivered_at'],
+      ),
+      readAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}read_at'],
+      ),
     );
   }
 
@@ -4635,10 +4938,14 @@ class GroupReceipt extends DataClass implements Insertable<GroupReceipt> {
   final String messageId;
   final String userId;
   final int status;
+  final int? deliveredAt;
+  final int? readAt;
   const GroupReceipt({
     required this.messageId,
     required this.userId,
     required this.status,
+    this.deliveredAt,
+    this.readAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -4646,6 +4953,12 @@ class GroupReceipt extends DataClass implements Insertable<GroupReceipt> {
     map['message_id'] = Variable<String>(messageId);
     map['user_id'] = Variable<String>(userId);
     map['status'] = Variable<int>(status);
+    if (!nullToAbsent || deliveredAt != null) {
+      map['delivered_at'] = Variable<int>(deliveredAt);
+    }
+    if (!nullToAbsent || readAt != null) {
+      map['read_at'] = Variable<int>(readAt);
+    }
     return map;
   }
 
@@ -4654,6 +4967,12 @@ class GroupReceipt extends DataClass implements Insertable<GroupReceipt> {
       messageId: Value(messageId),
       userId: Value(userId),
       status: Value(status),
+      deliveredAt: deliveredAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(deliveredAt),
+      readAt: readAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(readAt),
     );
   }
 
@@ -4666,6 +4985,8 @@ class GroupReceipt extends DataClass implements Insertable<GroupReceipt> {
       messageId: serializer.fromJson<String>(json['messageId']),
       userId: serializer.fromJson<String>(json['userId']),
       status: serializer.fromJson<int>(json['status']),
+      deliveredAt: serializer.fromJson<int?>(json['deliveredAt']),
+      readAt: serializer.fromJson<int?>(json['readAt']),
     );
   }
   @override
@@ -4675,20 +4996,33 @@ class GroupReceipt extends DataClass implements Insertable<GroupReceipt> {
       'messageId': serializer.toJson<String>(messageId),
       'userId': serializer.toJson<String>(userId),
       'status': serializer.toJson<int>(status),
+      'deliveredAt': serializer.toJson<int?>(deliveredAt),
+      'readAt': serializer.toJson<int?>(readAt),
     };
   }
 
-  GroupReceipt copyWith({String? messageId, String? userId, int? status}) =>
-      GroupReceipt(
-        messageId: messageId ?? this.messageId,
-        userId: userId ?? this.userId,
-        status: status ?? this.status,
-      );
+  GroupReceipt copyWith({
+    String? messageId,
+    String? userId,
+    int? status,
+    Value<int?> deliveredAt = const Value.absent(),
+    Value<int?> readAt = const Value.absent(),
+  }) => GroupReceipt(
+    messageId: messageId ?? this.messageId,
+    userId: userId ?? this.userId,
+    status: status ?? this.status,
+    deliveredAt: deliveredAt.present ? deliveredAt.value : this.deliveredAt,
+    readAt: readAt.present ? readAt.value : this.readAt,
+  );
   GroupReceipt copyWithCompanion(GroupReceiptsCompanion data) {
     return GroupReceipt(
       messageId: data.messageId.present ? data.messageId.value : this.messageId,
       userId: data.userId.present ? data.userId.value : this.userId,
       status: data.status.present ? data.status.value : this.status,
+      deliveredAt: data.deliveredAt.present
+          ? data.deliveredAt.value
+          : this.deliveredAt,
+      readAt: data.readAt.present ? data.readAt.value : this.readAt,
     );
   }
 
@@ -4697,37 +5031,48 @@ class GroupReceipt extends DataClass implements Insertable<GroupReceipt> {
     return (StringBuffer('GroupReceipt(')
           ..write('messageId: $messageId, ')
           ..write('userId: $userId, ')
-          ..write('status: $status')
+          ..write('status: $status, ')
+          ..write('deliveredAt: $deliveredAt, ')
+          ..write('readAt: $readAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(messageId, userId, status);
+  int get hashCode =>
+      Object.hash(messageId, userId, status, deliveredAt, readAt);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is GroupReceipt &&
           other.messageId == this.messageId &&
           other.userId == this.userId &&
-          other.status == this.status);
+          other.status == this.status &&
+          other.deliveredAt == this.deliveredAt &&
+          other.readAt == this.readAt);
 }
 
 class GroupReceiptsCompanion extends UpdateCompanion<GroupReceipt> {
   final Value<String> messageId;
   final Value<String> userId;
   final Value<int> status;
+  final Value<int?> deliveredAt;
+  final Value<int?> readAt;
   final Value<int> rowid;
   const GroupReceiptsCompanion({
     this.messageId = const Value.absent(),
     this.userId = const Value.absent(),
     this.status = const Value.absent(),
+    this.deliveredAt = const Value.absent(),
+    this.readAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   GroupReceiptsCompanion.insert({
     required String messageId,
     required String userId,
     required int status,
+    this.deliveredAt = const Value.absent(),
+    this.readAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : messageId = Value(messageId),
        userId = Value(userId),
@@ -4736,12 +5081,16 @@ class GroupReceiptsCompanion extends UpdateCompanion<GroupReceipt> {
     Expression<String>? messageId,
     Expression<String>? userId,
     Expression<int>? status,
+    Expression<int>? deliveredAt,
+    Expression<int>? readAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
       if (messageId != null) 'message_id': messageId,
       if (userId != null) 'user_id': userId,
       if (status != null) 'status': status,
+      if (deliveredAt != null) 'delivered_at': deliveredAt,
+      if (readAt != null) 'read_at': readAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -4750,12 +5099,16 @@ class GroupReceiptsCompanion extends UpdateCompanion<GroupReceipt> {
     Value<String>? messageId,
     Value<String>? userId,
     Value<int>? status,
+    Value<int?>? deliveredAt,
+    Value<int?>? readAt,
     Value<int>? rowid,
   }) {
     return GroupReceiptsCompanion(
       messageId: messageId ?? this.messageId,
       userId: userId ?? this.userId,
       status: status ?? this.status,
+      deliveredAt: deliveredAt ?? this.deliveredAt,
+      readAt: readAt ?? this.readAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -4772,6 +5125,12 @@ class GroupReceiptsCompanion extends UpdateCompanion<GroupReceipt> {
     if (status.present) {
       map['status'] = Variable<int>(status.value);
     }
+    if (deliveredAt.present) {
+      map['delivered_at'] = Variable<int>(deliveredAt.value);
+    }
+    if (readAt.present) {
+      map['read_at'] = Variable<int>(readAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -4784,6 +5143,8 @@ class GroupReceiptsCompanion extends UpdateCompanion<GroupReceipt> {
           ..write('messageId: $messageId, ')
           ..write('userId: $userId, ')
           ..write('status: $status, ')
+          ..write('deliveredAt: $deliveredAt, ')
+          ..write('readAt: $readAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -7591,6 +7952,9 @@ typedef $$ChatsTableCreateCompanionBuilder = ChatsCompanion Function({
   Value<bool> locked,
   Value<String> liveKey,
   Value<String> peerLiveKey,
+  Value<int> readReceipts,
+  Value<int> deliveryReceipts,
+  Value<int> lastSeenRule,
   Value<int> rowid,
 });
 typedef $$ChatsTableUpdateCompanionBuilder = ChatsCompanion Function({
@@ -7613,6 +7977,9 @@ typedef $$ChatsTableUpdateCompanionBuilder = ChatsCompanion Function({
   Value<bool> locked,
   Value<String> liveKey,
   Value<String> peerLiveKey,
+  Value<int> readReceipts,
+  Value<int> deliveryReceipts,
+  Value<int> lastSeenRule,
   Value<int> rowid,
 });
 
@@ -7716,6 +8083,21 @@ class $$ChatsTableFilterComposer extends Composer<_$AppDb, $ChatsTable> {
 
   ColumnFilters<String> get peerLiveKey => $composableBuilder(
     column: $table.peerLiveKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get readReceipts => $composableBuilder(
+    column: $table.readReceipts,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get deliveryReceipts => $composableBuilder(
+    column: $table.deliveryReceipts,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get lastSeenRule => $composableBuilder(
+    column: $table.lastSeenRule,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -7822,6 +8204,21 @@ class $$ChatsTableOrderingComposer extends Composer<_$AppDb, $ChatsTable> {
     column: $table.peerLiveKey,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get readReceipts => $composableBuilder(
+    column: $table.readReceipts,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get deliveryReceipts => $composableBuilder(
+    column: $table.deliveryReceipts,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get lastSeenRule => $composableBuilder(
+    column: $table.lastSeenRule,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$ChatsTableAnnotationComposer extends Composer<_$AppDb, $ChatsTable> {
@@ -7902,6 +8299,21 @@ class $$ChatsTableAnnotationComposer extends Composer<_$AppDb, $ChatsTable> {
     column: $table.peerLiveKey,
     builder: (column) => column,
   );
+
+  GeneratedColumn<int> get readReceipts => $composableBuilder(
+    column: $table.readReceipts,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get deliveryReceipts => $composableBuilder(
+    column: $table.deliveryReceipts,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get lastSeenRule => $composableBuilder(
+    column: $table.lastSeenRule,
+    builder: (column) => column,
+  );
 }
 
 class $$ChatsTableTableManager
@@ -7951,6 +8363,9 @@ class $$ChatsTableTableManager
                 Value<bool> locked = const Value.absent(),
                 Value<String> liveKey = const Value.absent(),
                 Value<String> peerLiveKey = const Value.absent(),
+                Value<int> readReceipts = const Value.absent(),
+                Value<int> deliveryReceipts = const Value.absent(),
+                Value<int> lastSeenRule = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ChatsCompanion(
                 peerId: peerId,
@@ -7972,6 +8387,9 @@ class $$ChatsTableTableManager
                 locked: locked,
                 liveKey: liveKey,
                 peerLiveKey: peerLiveKey,
+                readReceipts: readReceipts,
+                deliveryReceipts: deliveryReceipts,
+                lastSeenRule: lastSeenRule,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -7995,6 +8413,9 @@ class $$ChatsTableTableManager
                 Value<bool> locked = const Value.absent(),
                 Value<String> liveKey = const Value.absent(),
                 Value<String> peerLiveKey = const Value.absent(),
+                Value<int> readReceipts = const Value.absent(),
+                Value<int> deliveryReceipts = const Value.absent(),
+                Value<int> lastSeenRule = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ChatsCompanion.insert(
                 peerId: peerId,
@@ -8016,6 +8437,9 @@ class $$ChatsTableTableManager
                 locked: locked,
                 liveKey: liveKey,
                 peerLiveKey: peerLiveKey,
+                readReceipts: readReceipts,
+                deliveryReceipts: deliveryReceipts,
+                lastSeenRule: lastSeenRule,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -8065,6 +8489,8 @@ typedef $$MessagesTableCreateCompanionBuilder = MessagesCompanion Function({
   Value<bool> forwarded,
   Value<int> expiresAt,
   Value<String> preview,
+  Value<int?> deliveredAt,
+  Value<int?> readAt,
   Value<int> rowid,
 });
 typedef $$MessagesTableUpdateCompanionBuilder = MessagesCompanion Function({
@@ -8087,6 +8513,8 @@ typedef $$MessagesTableUpdateCompanionBuilder = MessagesCompanion Function({
   Value<bool> forwarded,
   Value<int> expiresAt,
   Value<String> preview,
+  Value<int?> deliveredAt,
+  Value<int?> readAt,
   Value<int> rowid,
 });
 
@@ -8190,6 +8618,16 @@ class $$MessagesTableFilterComposer extends Composer<_$AppDb, $MessagesTable> {
 
   ColumnFilters<String> get preview => $composableBuilder(
     column: $table.preview,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get deliveredAt => $composableBuilder(
+    column: $table.deliveredAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get readAt => $composableBuilder(
+    column: $table.readAt,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -8297,6 +8735,16 @@ class $$MessagesTableOrderingComposer
     column: $table.preview,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get deliveredAt => $composableBuilder(
+    column: $table.deliveredAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get readAt => $composableBuilder(
+    column: $table.readAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$MessagesTableAnnotationComposer
@@ -8366,6 +8814,14 @@ class $$MessagesTableAnnotationComposer
 
   GeneratedColumn<String> get preview =>
       $composableBuilder(column: $table.preview, builder: (column) => column);
+
+  GeneratedColumn<int> get deliveredAt => $composableBuilder(
+    column: $table.deliveredAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get readAt =>
+      $composableBuilder(column: $table.readAt, builder: (column) => column);
 }
 
 class $$MessagesTableTableManager
@@ -8415,6 +8871,8 @@ class $$MessagesTableTableManager
                 Value<bool> forwarded = const Value.absent(),
                 Value<int> expiresAt = const Value.absent(),
                 Value<String> preview = const Value.absent(),
+                Value<int?> deliveredAt = const Value.absent(),
+                Value<int?> readAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => MessagesCompanion(
                 id: id,
@@ -8436,6 +8894,8 @@ class $$MessagesTableTableManager
                 forwarded: forwarded,
                 expiresAt: expiresAt,
                 preview: preview,
+                deliveredAt: deliveredAt,
+                readAt: readAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -8459,6 +8919,8 @@ class $$MessagesTableTableManager
                 Value<bool> forwarded = const Value.absent(),
                 Value<int> expiresAt = const Value.absent(),
                 Value<String> preview = const Value.absent(),
+                Value<int?> deliveredAt = const Value.absent(),
+                Value<int?> readAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => MessagesCompanion.insert(
                 id: id,
@@ -8480,6 +8942,8 @@ class $$MessagesTableTableManager
                 forwarded: forwarded,
                 expiresAt: expiresAt,
                 preview: preview,
+                deliveredAt: deliveredAt,
+                readAt: readAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -9831,6 +10295,8 @@ typedef $$GroupReceiptsTableCreateCompanionBuilder =
       required String messageId,
       required String userId,
       required int status,
+      Value<int?> deliveredAt,
+      Value<int?> readAt,
       Value<int> rowid,
     });
 typedef $$GroupReceiptsTableUpdateCompanionBuilder =
@@ -9838,6 +10304,8 @@ typedef $$GroupReceiptsTableUpdateCompanionBuilder =
       Value<String> messageId,
       Value<String> userId,
       Value<int> status,
+      Value<int?> deliveredAt,
+      Value<int?> readAt,
       Value<int> rowid,
     });
 
@@ -9862,6 +10330,16 @@ class $$GroupReceiptsTableFilterComposer
 
   ColumnFilters<int> get status => $composableBuilder(
     column: $table.status,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get deliveredAt => $composableBuilder(
+    column: $table.deliveredAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get readAt => $composableBuilder(
+    column: $table.readAt,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -9889,6 +10367,16 @@ class $$GroupReceiptsTableOrderingComposer
     column: $table.status,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get deliveredAt => $composableBuilder(
+    column: $table.deliveredAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get readAt => $composableBuilder(
+    column: $table.readAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$GroupReceiptsTableAnnotationComposer
@@ -9908,6 +10396,14 @@ class $$GroupReceiptsTableAnnotationComposer
 
   GeneratedColumn<int> get status =>
       $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<int> get deliveredAt => $composableBuilder(
+    column: $table.deliveredAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get readAt =>
+      $composableBuilder(column: $table.readAt, builder: (column) => column);
 }
 
 class $$GroupReceiptsTableTableManager
@@ -9944,11 +10440,15 @@ class $$GroupReceiptsTableTableManager
                 Value<String> messageId = const Value.absent(),
                 Value<String> userId = const Value.absent(),
                 Value<int> status = const Value.absent(),
+                Value<int?> deliveredAt = const Value.absent(),
+                Value<int?> readAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => GroupReceiptsCompanion(
                 messageId: messageId,
                 userId: userId,
                 status: status,
+                deliveredAt: deliveredAt,
+                readAt: readAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -9956,11 +10456,15 @@ class $$GroupReceiptsTableTableManager
                 required String messageId,
                 required String userId,
                 required int status,
+                Value<int?> deliveredAt = const Value.absent(),
+                Value<int?> readAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => GroupReceiptsCompanion.insert(
                 messageId: messageId,
                 userId: userId,
                 status: status,
+                deliveredAt: deliveredAt,
+                readAt: readAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

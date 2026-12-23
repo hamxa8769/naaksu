@@ -41,12 +41,48 @@ func lastSeenVisible(store DB, owner, viewer string) bool {
 	if store.IsBlocked(owner, viewer) {
 		return false
 	}
-	p, err := store.Privacy(owner)
-	if err != nil || !canSee(store, owner, viewer, p.LastSeen) {
+	// A rule for this one person (set in that chat) beats the general setting.
+	switch store.LastSeenRule(owner, viewer) {
+	case "hide":
 		return false
+	case "show":
+	default:
+		p, err := store.Privacy(owner)
+		if err != nil || !canSee(store, owner, viewer, p.LastSeen) {
+			return false
+		}
+	}
+	// And the same the other way: hiding from someone hides them from you.
+	switch store.LastSeenRule(viewer, owner) {
+	case "hide":
+		return false
+	case "show":
+		return true
 	}
 	mine, err := store.Privacy(viewer)
 	return err == nil && mine.LastSeen != "none"
+}
+
+// putLastSeenRule: show or hide my last seen and online from one person,
+// whatever the general setting says ("" goes back to the general setting).
+func (s *Server) putLastSeenRule(w http.ResponseWriter, r *http.Request, u *User) {
+	var req struct {
+		Peer string `json:"peer"`
+		Mode string `json:"mode"`
+	}
+	if err := decode(r, &req); err != nil || req.Peer == "" || len(req.Peer) > 64 || req.Peer == u.ID ||
+		(req.Mode != "" && req.Mode != "show" && req.Mode != "hide") {
+		writeErr(w, http.StatusBadRequest, "bad rule")
+		return
+	}
+	if err := s.store.SetLastSeenRule(u.ID, req.Peer, req.Mode); err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	// Both sides see the change at once (the rule works both ways).
+	s.hub.presenceFor(u.ID, req.Peer)
+	s.hub.presenceFor(req.Peer, u.ID)
+	writeJSON(w, http.StatusOK, map[string]string{"peer": req.Peer, "mode": req.Mode})
 }
 
 // viewOf is u as viewer may see it: photo, about and last seen can be hidden.

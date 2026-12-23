@@ -322,15 +322,27 @@ class _PrivacyPageState extends State<PrivacyPage> {
             '"My contacts" means the people you have chatted with. For this the server learns only their account ids.')),
         const Divider(),
         ValueListenableBuilder<bool>(
-          valueListenable: Prefs.readReceipts,
+          valueListenable: Prefs.deliveryReceipts,
           builder: (context, on, _) => SwitchListTile(
-            title: Text(tr('Read receipts (neeli ticks)', 'Read receipts')),
-            subtitle: Text(tr('Band karne par aap doosron ki neeli ticks bhi nahi dekh sakenge. Groups mein hamesha jati hain.',
-                'If you turn this off, you won\'t see read receipts from others either. Groups always get them.')),
+            title: Text(tr('Double ticks (pohanch gaya)', 'Delivery receipts (double ticks)')),
+            subtitle: Text(tr('Band karne par bhejne wale ko sirf ek tick dikhega. Neeli ticks bhi nahi jayengi.',
+                'When off, senders see only one tick, and no blue ticks either.')),
             value: on,
-            onChanged: Prefs.setReadReceipts,
+            onChanged: Prefs.setDeliveryReceipts,
           ),
         ),
+        ListenableBuilder(
+          listenable: Listenable.merge([Prefs.readReceipts, Prefs.deliveryReceipts]),
+          builder: (context, _) => SwitchListTile(
+            title: Text(tr('Read receipts (neeli ticks)', 'Read receipts (blue ticks)')),
+            subtitle: Text(tr('Band karne par bhejne wale ko double ticks tak dikhega, aur aap bhi doosron ki neeli ticks nahi dekhenge.',
+                'When off, senders see up to double ticks, and you won\'t see blue ticks from others either.')),
+            value: Prefs.readReceipts.value && Prefs.deliveryReceipts.value,
+            onChanged: Prefs.deliveryReceipts.value ? Prefs.setReadReceipts : null,
+          ),
+        ),
+        _Note(tr('Yeh do settings ek-ba-ek chats par lagti hain; groups mein ticks jati hain. Kisi ek chat ke liye alag rakhna ho to us chat ki info → "Is chat ki privacy".',
+            'These two apply to one-to-one chats; groups still get ticks. To set one chat differently: that chat\'s info → "Privacy for this chat".')),
         const Divider(),
         ListTile(
           leading: const Icon(Icons.block_rounded),

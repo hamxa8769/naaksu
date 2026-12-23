@@ -3,6 +3,8 @@ package main
 import (
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 )
 
 func TestPrivacyHidesPhotoAboutAndLastSeen(t *testing.T) {
@@ -135,5 +137,70 @@ func TestChangeNumberOrEmail(t *testing.T) {
 	postJSON(t, ts.URL+"/v1/auth/request-otp", map[string]string{"phone": "+923005550022"}, &phone)
 	if c := doJSON(t, "PUT", ts.URL+"/v1/me/handle", alice.Token, map[string]string{"phone": "+923005550022", "code": phone.DevCode}, nil); c != 409 {
 		t.Fatalf("taken number: %d", c)
+	}
+}
+
+// Last seen hidden from one person (or shown to one person) beats the
+// general setting, and works both ways.
+func TestLastSeenRuleForOnePerson(t *testing.T) {
+	ts, store := newTestServerStore(t)
+	alice := login(t, ts.URL, "+923005550011", "Alice")
+	bob := login(t, ts.URL, "+923005550012", "Bob")
+	carol := login(t, ts.URL, "+923005550013", "Carol")
+
+	if !lastSeenVisible(store, alice.User.ID, bob.User.ID) {
+		t.Fatal("everyone sees last seen by default")
+	}
+	if code := doJSON(t, "PUT", ts.URL+"/v1/privacy/lastseen", alice.Token, map[string]string{"peer": bob.User.ID, "mode": "hide"}, nil); code != 200 {
+		t.Fatalf("rule: %d", code)
+	}
+	if lastSeenVisible(store, alice.User.ID, bob.User.ID) || lastSeenVisible(store, bob.User.ID, alice.User.ID) {
+		t.Fatal("hidden from Bob: neither should see the other")
+	}
+	if !lastSeenVisible(store, alice.User.ID, carol.User.ID) {
+		t.Fatal("Carol was not hidden from")
+	}
+	// Alice hides from everyone, but shows Carol.
+	doJSON(t, "PUT", ts.URL+"/v1/privacy", alice.Token, Privacy{LastSeen: "none", Photo: "all", About: "all"}, nil)
+	doJSON(t, "PUT", ts.URL+"/v1/privacy/lastseen", alice.Token, map[string]string{"peer": carol.User.ID, "mode": "show"}, nil)
+	if !lastSeenVisible(store, alice.User.ID, carol.User.ID) || !lastSeenVisible(store, carol.User.ID, alice.User.ID) {
+		t.Fatal("shown to Carol: both should see each other")
+	}
+	// Back to the general setting.
+	doJSON(t, "PUT", ts.URL+"/v1/privacy/lastseen", alice.Token, map[string]string{"peer": carol.User.ID, "mode": ""}, nil)
+	if lastSeenVisible(store, alice.User.ID, carol.User.ID) {
+		t.Fatal("rule removed: the general 'nobody' applies again")
+	}
+	if code := doJSON(t, "PUT", ts.URL+"/v1/privacy/lastseen", alice.Token, map[string]string{"peer": bob.User.ID, "mode": "maybe"}, nil); code != 400 {
+		t.Fatalf("bad mode accepted: %d", code)
+	}
+}
+
+// A silent delivered receipt: the message leaves the server, but the sender
+// keeps one tick.
+func TestSilentDeliveredReceipt(t *testing.T) {
+	ts := newTestServer(t)
+	alice := login(t, ts.URL, "+923005550021", "Alice")
+	bob := login(t, ts.URL, "+923005550022", "Bob")
+	a := dial(t, ts.URL, alice.Token)
+	b := dial(t, ts.URL, bob.Token)
+	a.send(Frame{Type: "send", ID: "s1", To: bob.User.ID, Body: "hi", Kind: "whisper", Ts: 1})
+	a.until("ack")
+	b.until("message")
+	b.send(Frame{Type: "receipt", Status: "delivered", IDs: []string{"s1"}, Silent: true})
+	b.send(Frame{Type: "ping"})
+	b.until("pong") // the server has handled the receipt
+	a.send(Frame{Type: "ping"})
+	for f := a.next(); f.Type != "pong"; f = a.next() {
+		if f.Type == "receipts" {
+			t.Fatalf("the sender was told: %+v", f)
+		}
+	}
+	// And Bob does not get it again.
+	b.conn.Close(websocket.StatusNormalClosure, "")
+	b2 := dial(t, ts.URL, bob.Token)
+	b2.send(Frame{Type: "ping"})
+	if f := b2.next(); f.Type != "pong" {
+		t.Fatalf("message should be gone from the server, got %+v", f)
 	}
 }

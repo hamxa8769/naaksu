@@ -51,7 +51,8 @@ Future<void> showUpdateDialog(BuildContext context, AppUpdate u, {bool forced = 
       ),
     );
 
-/// A strip at the top of the chat list while an update is waiting.
+/// A strip at the top of the chat list while an update is waiting. The
+/// installer downloads in the background; then one tap installs it.
 class UpdateBanner extends StatelessWidget {
   const UpdateBanner({super.key});
 
@@ -60,17 +61,47 @@ class UpdateBanner extends StatelessWidget {
         valueListenable: Updater.available,
         builder: (context, u, _) => u == null
             ? const SizedBox.shrink()
-            : Material(
-                color: Brand.mint.withValues(alpha: 0.14),
-                child: ListTile(
-                  dense: true,
-                  leading: const Icon(Icons.system_update_rounded, color: Brand.mint),
-                  title: Text(tr('Naaksu ka naya version (${u.version}) aa gaya', 'A new version of Naaksu (${u.version}) is ready'), style: const TextStyle(fontWeight: FontWeight.w600)),
-                  trailing: TextButton(onPressed: () => showUpdateDialog(context, u), child: Text(tr('Update', 'Update'))),
-                  onTap: () => showUpdateDialog(context, u),
-                ),
+            : ListenableBuilder(
+                listenable: Listenable.merge([Updater.progress, Updater.ready]),
+                builder: (context, _) {
+                  final p = Updater.progress.value;
+                  final ready = Updater.ready.value != null;
+                  return Material(
+                    color: Brand.mint.withValues(alpha: 0.14),
+                    child: ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.system_update_rounded, color: Brand.mint),
+                      title: Text(
+                          ready
+                              ? tr('Naya version (${u.version}) tayyar hai', 'New version (${u.version}) is ready')
+                              : tr('Naaksu ka naya version (${u.version}) aa gaya', 'A new version of Naaksu (${u.version}) is out'),
+                          style: const TextStyle(fontWeight: FontWeight.w600)),
+                      subtitle: p == null
+                          ? null
+                          : Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Row(children: [
+                                Expanded(child: LinearProgressIndicator(value: p)),
+                                const SizedBox(width: 8),
+                                Text('${(p * 100).round()}%'),
+                              ]),
+                            ),
+                      trailing: p != null
+                          ? null
+                          : TextButton(
+                              onPressed: () => ready ? _installNow(context, u) : showUpdateDialog(context, u),
+                              child: Text(ready ? tr('Install', 'Install') : tr('Update', 'Update'))),
+                      onTap: () => showUpdateDialog(context, u),
+                    ),
+                  );
+                },
               ),
       );
+
+  static Future<void> _installNow(BuildContext context, AppUpdate u) async {
+    final why = await Updater.install(u);
+    if (why != null && context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(why)));
+  }
 }
 
 /// Above the whole app: a version the server no longer supports must update first.

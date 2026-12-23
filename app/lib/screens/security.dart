@@ -5,6 +5,8 @@ import '../data/db.dart';
 import '../data/session.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/photo_view.dart';
+import '../widgets/profile_photo.dart';
 import '../l10n.dart';
 import 'chat_settings.dart';
 
@@ -170,7 +172,12 @@ class _SecurityScreenState extends State<SecurityScreen> {
           final contact = snap.data;
           final name = (contact?.name.isNotEmpty ?? false) ? contact!.name : (contact?.phone ?? '');
           return ListView(padding: const EdgeInsets.all(24), children: [
-            Center(child: Hero(tag: 'avatar-${widget.peerId}', child: Avatar(name: name, seed: widget.peerId, size: 88, photo: contact?.photo ?? ''))),
+            Center(
+              child: GestureDetector(
+                onTap: (contact?.photo ?? '').isEmpty ? null : () => openPhoto(context, name, PhotoCache.load(contact!.photo)),
+                child: Hero(tag: 'avatar-${widget.peerId}', child: Avatar(name: name, seed: widget.peerId, size: 88, photo: contact?.photo ?? '')),
+              ),
+            ),
             const SizedBox(height: 12),
             Text(name, textAlign: TextAlign.center, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
             if (contact?.phone.isNotEmpty ?? false)

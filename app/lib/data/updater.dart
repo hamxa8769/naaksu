@@ -31,7 +31,11 @@ class AppUpdate {
 class Updater {
   static final available = ValueNotifier<AppUpdate?>(null);
   static final progress = ValueNotifier<double?>(null); // 0..1 while downloading
+  static final ready = ValueNotifier<String?>(null); // downloaded and checked installer
+  static final error = ValueNotifier<String?>(null); // the background download failed
   static Timer? _timer;
+  static DateTime _lastCheck = DateTime.fromMillisecondsSinceEpoch(0);
+  static bool _fetching = false;
   static int? _myBuild;
 
   static String get platformName => switch (defaultTargetPlatform) {
@@ -62,11 +66,17 @@ class Updater {
     }
   }
 
-  /// Checks now, then twice a day while the app runs.
+  /// Checks right away, every hour while the app runs, and whenever the app
+  /// comes back to the screen. A new version downloads in the background.
   static void start() {
     _timer?.cancel();
-    Timer(const Duration(seconds: 6), check);
-    _timer = Timer.periodic(const Duration(hours: 12), (_) => check());
+    unawaited(check());
+    _timer = Timer.periodic(const Duration(hours: 1), (_) => check());
+  }
+
+  /// The app came back to the screen: check again if a while has passed.
+  static void resumed() {
+    if (DateTime.now().difference(_lastCheck) > const Duration(minutes: 10)) unawaited(check());
   }
 
   /// Releases are also published on GitHub (the public repository), so the
@@ -81,8 +91,28 @@ class Updater {
       ..sort((a, b) => b.build.compareTo(a.build));
     final mine = await myBuild();
     final fresh = found.isNotEmpty && found.first.build > mine && mine > 0 ? found.first : null;
+    _lastCheck = DateTime.now();
+    if (fresh?.build != available.value?.build) ready.value = null;
     available.value = fresh;
+    if (fresh != null) unawaited(_fetch(fresh));
     return fresh;
+  }
+
+  /// Downloads [u] quietly, so Update only has to install it.
+  static Future<void> _fetch(AppUpdate u) async {
+    if (_fetching || ready.value != null || !await platform.canDownload()) return;
+    _fetching = true;
+    error.value = null;
+    try {
+      final path = await platform.download(u, (p) => progress.value = p);
+      if (available.value?.build == u.build) ready.value = path;
+    } catch (e) {
+      error.value = '$e';
+      debugPrint('update download: $e');
+    } finally {
+      _fetching = false;
+      progress.value = null;
+    }
   }
 
   static Future<AppUpdate?> _fromServer() async {
@@ -140,14 +170,26 @@ class Updater {
   /// This build is too old to keep working: the update cannot be skipped.
   static Future<bool> forced(AppUpdate u) async => (await myBuild()) < u.min;
 
-  /// Downloads and installs. Returns a message if it could not.
+  /// Installs [u]: the store's own update, or the downloaded installer
+  /// (downloading it first if the background download has not finished).
+  /// Returns a message if it could not.
   static Future<String?> install(AppUpdate u) async {
     try {
-      return await platform.install(u, (p) => progress.value = p);
+      if (!await platform.canDownload()) return await platform.storeUpdate();
+      if (ready.value == null) {
+        if (_fetching) {
+          while (_fetching) {
+            await Future<void>.delayed(const Duration(milliseconds: 300));
+          }
+        } else {
+          await _fetch(u);
+        }
+      }
+      final path = ready.value;
+      if (path == null) return tr('Update nahi ho saka: ${error.value ?? ''}', 'Could not update: ${error.value ?? ''}');
+      return await platform.apply(path);
     } catch (e) {
       return tr('Update nahi ho saka: $e', 'Could not update: $e');
-    } finally {
-      progress.value = null;
     }
   }
 }

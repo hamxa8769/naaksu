@@ -25,6 +25,9 @@ extension ChatsDb on AppDb {
 
   /// Disappearing messages: seconds, 0 off.
   Future<void> setTimer(String id, int seconds) => _set([id], ChatsCompanion(timer: Value(seconds)));
+  Future<void> setReadReceipts(String id, int v) => _set([id], ChatsCompanion(readReceipts: Value(v)));
+  Future<void> setDeliveryReceipts(String id, int v) => _set([id], ChatsCompanion(deliveryReceipts: Value(v)));
+  Future<void> setLastSeenRule(String id, int v) => _set([id], ChatsCompanion(lastSeenRule: Value(v)));
 
   /// Live typing: my key ('' = off) and the other person's ('' = they are off).
   Future<void> setLiveKey(String id, String key) => _set([id], ChatsCompanion(liveKey: Value(key)));

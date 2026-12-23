@@ -638,4 +638,55 @@ void main() {
     final reply = await waitFor(() async => (await msgs(alice, bob.id)).where((m) => m.body.contains('mubarak')).firstOrNull, what: 'reply');
     expect(reply.body, contains('aaj chutti'));
   }, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('ticks privacy per chat, and when each message was delivered and read', () async {
+    if (!reachable) {
+      markTestSkipped('no server at ${Config.server}');
+      return;
+    }
+    final n = Random().nextInt(9000000) + 1000000;
+    final alice = await signUp('Alice', '+92316$n');
+    final bob = await signUp('Bob', '+92317$n');
+    final all = [alice, bob];
+    addTearDown(() async {
+      for (final p in all) {
+        await p.sync.stop();
+        await p.db.close();
+      }
+    });
+    for (final p in all) {
+      await waitFor(() async => p.sync.isOnline, what: '${p.name} online');
+    }
+    await alice.db.upsertContact(bob.id, '', 'Bob');
+    await bob.db.upsertContact(alice.id, '', 'Alice');
+
+    // Normal: delivered then read, each with its time.
+    await alice.sync.sendText(bob.id, 'pehla');
+    final first = await waitFor(() async => (await msgs(bob, alice.id)).where((m) => m.body == 'pehla').firstOrNull, what: 'first');
+    await waitFor(() async => ((await alice.db.messageById(first.id))!.deliveredAt ?? 0) > 0 ? true : null, what: 'delivered time');
+    await bob.sync.markRead(alice.id);
+    final read = await waitFor(() async {
+      final m = await alice.db.messageById(first.id);
+      return m!.status == MsgStatus.read && (m.readAt ?? 0) > 0 ? m : null;
+    }, what: 'read time');
+    expect(read.readAt!, greaterThanOrEqualTo(read.deliveredAt!));
+
+    // Bob turns off blue ticks for Alice only: she sees up to double ticks.
+    await bob.db.setReadReceipts(alice.id, 2);
+    await alice.sync.sendText(bob.id, 'doosra');
+    final second = await waitFor(() async => (await msgs(bob, alice.id)).where((m) => m.body == 'doosra').firstOrNull, what: 'second');
+    await waitFor(() async => (await alice.db.messageById(second.id))!.status == MsgStatus.delivered ? true : null, what: 'double tick');
+    await bob.sync.markRead(alice.id);
+    await Future<void>.delayed(const Duration(seconds: 2));
+    expect((await alice.db.messageById(second.id))!.status, MsgStatus.delivered, reason: 'no blue ticks');
+
+    // Bob turns off double ticks for Alice: one tick only.
+    await bob.db.setDeliveryReceipts(alice.id, 2);
+    await alice.sync.sendText(bob.id, 'teesra');
+    final third = await waitFor(() async => (await msgs(bob, alice.id)).where((m) => m.body == 'teesra').firstOrNull, what: 'third');
+    await bob.sync.markRead(alice.id);
+    await Future<void>.delayed(const Duration(seconds: 2));
+    final t = (await alice.db.messageById(third.id))!;
+    expect((t.status, t.deliveredAt), (MsgStatus.sent, null), reason: 'one tick only');
+  }, timeout: const Timeout(Duration(minutes: 2)));
 }

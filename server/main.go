@@ -183,6 +183,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /v1/auth/pin/reset", s.pinReset)
 	mux.HandleFunc("GET /v1/privacy", s.authed(s.getPrivacy))
 	mux.HandleFunc("PUT /v1/privacy", s.authed(s.putPrivacy))
+	mux.HandleFunc("PUT /v1/privacy/lastseen", s.authed(s.putLastSeenRule))
 	mux.HandleFunc("PUT /v1/contacts", s.authed(s.putContacts))
 	mux.HandleFunc("PUT /v1/pin", s.authed(s.putPIN))
 	mux.HandleFunc("PUT /v1/me/handle", s.authed(s.putHandle))

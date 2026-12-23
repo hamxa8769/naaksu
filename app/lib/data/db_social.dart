@@ -57,11 +57,19 @@ extension SocialDb on AppDb {
       ];
 
   /// Records one member's state and moves the bubble to the lowest of all.
-  Future<void> setGroupReceipt(String messageId, String userId, int status) {
+  Future<void> setGroupReceipt(String messageId, String userId, int status, [int? at]) {
     return transaction(() async {
       await (update(groupReceipts)
             ..where((r) => r.messageId.equals(messageId) & r.userId.equals(userId) & r.status.isSmallerThanValue(status)))
           .write(GroupReceiptsCompanion(status: Value(status)));
+      if (at != null && status >= MsgStatus.delivered) {
+        await (update(groupReceipts)..where((r) => r.messageId.equals(messageId) & r.userId.equals(userId) & r.deliveredAt.isNull()))
+            .write(GroupReceiptsCompanion(deliveredAt: Value(at)));
+        if (status == MsgStatus.read) {
+          await (update(groupReceipts)..where((r) => r.messageId.equals(messageId) & r.userId.equals(userId) & r.readAt.isNull()))
+              .write(GroupReceiptsCompanion(readAt: Value(at)));
+        }
+      }
       final all = await (select(groupReceipts)..where((r) => r.messageId.equals(messageId))).get();
       if (all.isEmpty) return;
       final lowest = all.map((r) => r.status).reduce((a, b) => a < b ? a : b);

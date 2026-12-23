@@ -938,7 +938,7 @@ class _ChatScreenState extends State<ChatScreen> {
             itemBuilder: (_) => [
               if (_editable(one)) PopupMenuItem(value: 'edit', child: Text(tr('Edit karein', 'Edit'))),
               PopupMenuItem(value: 'pin', child: Text(tr('Pin karein', 'Pin'))),
-              if (_group && one.fromMe) const PopupMenuItem(value: 'info', child: Text('Info')),
+              if (one.fromMe) const PopupMenuItem(value: 'info', child: Text('Info')),
             ],
           ),
       ],
@@ -1018,7 +1018,7 @@ class _ChatScreenState extends State<ChatScreen> {
         if (mounted) setState(_selected.clear);
       case 'info':
         setState(_selected.clear);
-        showModalBottomSheet(context: context, builder: (_) => GroupReceiptsSheet(messageId: m.id));
+        showModalBottomSheet(context: context, builder: (_) => MessageInfoSheet(messageId: m.id));
     }
   }
 }
