@@ -35,6 +35,7 @@ void main() {
     expect(L10n.known('Sara ne aap ko group se nikal diya'), 'Sara removed you from the group');
     expect(L10n.known('Aap ne Ali ko admin banaya'), 'You made Ali a group admin');
     expect(L10n.known('Ab sirf admins message bhej sakte hain'), 'Only admins can send messages now');
+    expect(L10n.known('Sara ne group video call shuru ki'), 'Sara started a group video call');
     expect(L10n.known('Ali ne aap ko group "Dost" mein add karna chaha. Aap ki privacy setting ki wajah se aap shamil nahi hue.'), 'Ali tried to add you to the group "Dost". You were not added because of your privacy setting.');
   });
 

@@ -1,6 +1,7 @@
 package com.naaksu.naaksu
 
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.PowerManager
 import android.view.WindowManager
@@ -20,6 +21,26 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> return@setMethodCallHandler result.notImplemented()
                 }
                 result.success(null)
+            }
+        // Magic voice in calls, and the service Android needs for screen sharing.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "naaksu/media")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "voiceFx" -> {
+                        VoiceFx.effect = call.arguments as String
+                        result.success(VoiceFx.install())
+                    }
+                    "screenShare" -> {
+                        val intent = Intent(this, ScreenShareService::class.java)
+                        if (call.arguments as Boolean) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
+                        } else {
+                            stopService(intent)
+                        }
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
             }
     }
 

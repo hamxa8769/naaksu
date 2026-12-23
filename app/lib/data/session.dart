@@ -4,6 +4,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../agent/agent.dart';
 import '../agent/tools.dart';
 import '../calls/call_manager.dart';
+import '../calls/group_call.dart';
 import '../config.dart';
 import '../l10n.dart';
 import 'api.dart';
@@ -27,6 +28,7 @@ class AppServices {
   final String myName;
   final String myPhone;
   late final AgentController agent = AgentController(api, AgentTools(db, sync, calls, myId));
+  late final GroupCallManager groupCalls = GroupCallManager(sync, db, calls);
   AppServices(this.db, this.api, this.sync, this.calls, this.myId, this.myName, this.myPhone);
 
   Future<void> close() async {
@@ -34,6 +36,7 @@ class AppServices {
     Notify.onReply = null;
     Notify.onRead = null;
     await calls.dispose();
+    await groupCalls.dispose();
     await sync.stop();
     await db.close();
   }
@@ -124,7 +127,9 @@ class SessionStore {
     _wireNotifications(db, sync, s['name'] ?? '');
     Push.register(api, onWake: sync.kick); // wake-ups and ringing when the app is closed
     BackupService(db, api, s['id']!).autoRun(); // daily, if turned on
-    return AppServices(db, api, sync, CallManager(sync, db), s['id']!, s['name']!, s['phone']!);
+    final services = AppServices(db, api, sync, CallManager(sync, db), s['id']!, s['name']!, s['phone']!);
+    services.groupCalls; // listens for group call invites from the start
+    return services;
   }
 }
 

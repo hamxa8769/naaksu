@@ -24,6 +24,9 @@ class Prefs {
   /// Enter sends the message (default on computers).
   static final enterSends = ValueNotifier(_desktop);
 
+  /// Magic voice used at the start of every call ("none" = my own voice).
+  static final voiceFx = ValueNotifier('none');
+
   /// Chat text size: 0.9, 1.0, 1.15 or 1.3.
   static final fontScale = ValueNotifier(1.0);
 
@@ -68,6 +71,7 @@ class Prefs {
     autoFile.value = await _read('autoFile') ?? 'wifi';
     final e = await _read('enterSends');
     enterSends.value = e == null ? _desktop : e == 'on';
+    voiceFx.value = await _read('voiceFx') ?? 'none';
     fontScale.value = double.tryParse(await _read('fontScale') ?? '') ?? 1.0;
     final d = await _read('declinedGroups');
     declinedGroups.value = {if (d != null && d.isNotEmpty) ...d.split(',')};
@@ -93,6 +97,8 @@ class Prefs {
     appLock.value = seconds;
     await _write('appLock', '$seconds');
   }
+
+  static Future<void> setVoiceFx(String v) => setString(voiceFx, 'voiceFx', v);
 
   static Future<void> setFontScale(double v) async {
     fontScale.value = v;

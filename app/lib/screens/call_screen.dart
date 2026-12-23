@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../calls/call_audio.dart';
 import '../calls/call_manager.dart';
+import '../calls/voice_fx.dart';
 import '../data/db.dart';
 import '../data/session.dart';
 import '../l10n.dart';
@@ -207,6 +208,17 @@ class _TopBar extends StatelessWidget {
             const Icon(Icons.lock_rounded, size: 13, color: Colors.white60),
             const SizedBox(width: 4),
             Flexible(child: Text('End-to-end encrypted', overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 12.5))),
+            if (info.remoteFx) ...[
+              const SizedBox(width: 8),
+              Tooltip(
+                message: tr('Un ki taraf magic voice on hai', 'They are using a voice effect'),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(10)),
+                  child: Text(tr('🎭 Voice effect', '🎭 Voice effect'), style: const TextStyle(color: Colors.white, fontSize: 12)),
+                ),
+              ),
+            ],
           ]),
         ),
         SizedBox(
@@ -350,10 +362,25 @@ class _Controls extends StatelessWidget {
             label: c.muted ? tr('Unmute', 'Unmute') : tr('Mute', 'Mute'),
             onTap: cm.toggleMute,
           ),
-          if (c.camOn) _RoundButton(icon: Icons.cameraswitch_rounded, label: tr('Palatein', 'Flip'), onTap: cm.switchCamera),
+          if (c.camOn && !c.sharing) _RoundButton(icon: Icons.cameraswitch_rounded, label: tr('Palatein', 'Flip'), onTap: cm.switchCamera),
         ]),
-        const SizedBox(height: 14),
-        _RoundButton(icon: Icons.call_end_rounded, color: Brand.crimson, label: '', onTap: cm.hangUp, size: 64, wide: true),
+        const SizedBox(height: 12),
+        Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+          _RoundButton(
+            icon: Icons.record_voice_over_rounded,
+            on: c.voiceFx != 'none',
+            label: c.voiceFx == 'none' ? tr('Magic voice', 'Magic voice') : VoiceFx.label(c.voiceFx),
+            onTap: () => pickVoiceFx(context, c.voiceFx, cm.setVoiceFx),
+          ),
+          if (c.connectedAt != null)
+            _RoundButton(
+              icon: c.sharing ? Icons.stop_screen_share_rounded : Icons.screen_share_rounded,
+              on: c.sharing,
+              label: c.sharing ? tr('Share band', 'Stop sharing') : tr('Screen share', 'Share screen'),
+              onTap: cm.toggleScreenShare,
+            ),
+          _RoundButton(icon: Icons.call_end_rounded, color: Brand.crimson, label: '', onTap: cm.hangUp, size: 64, wide: true),
+        ]),
       ]),
     );
   }
@@ -565,4 +592,39 @@ class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
       child: widget.child,
     );
   }
+}
+
+/// Chooses a magic voice (in a call, or the default in Settings).
+Future<void> pickVoiceFx(BuildContext context, String current, Future<void> Function(String id) apply) async {
+  final id = await showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    builder: (ctx) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(tr('Magic voice', 'Magic voice'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          Text(tr('Sirf mazay ke liye. Saamne wale ko pata chalta hai ke effect on hai.', 'Just for fun. The other person sees that an effect is on.'),
+              style: TextStyle(color: Theme.of(ctx).hintColor)),
+          const SizedBox(height: 12),
+          Wrap(spacing: 10, runSpacing: 10, children: [
+            for (final (fx, label, emoji) in VoiceFx.all)
+              ChoiceChip(
+                avatar: Text(emoji),
+                label: Text(label),
+                selected: fx == current,
+                onSelected: (_) => Navigator.pop(ctx, fx),
+              ),
+          ]),
+          if (!VoiceFx.supported)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(tr('Is device par abhi sirf Android phones par chalti hai.', 'For now it works on Android phones only.'), style: TextStyle(color: Theme.of(ctx).hintColor)),
+            ),
+        ]),
+      ),
+    ),
+  );
+  if (id != null) await apply(id);
 }

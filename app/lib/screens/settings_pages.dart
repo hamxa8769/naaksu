@@ -20,6 +20,8 @@ import '../widgets/common.dart';
 import '../widgets/legal_links.dart';
 import '../widgets/media_widgets.dart' show fileSize;
 import 'backup.dart';
+import 'call_screen.dart' show pickVoiceFx;
+import '../calls/voice_fx.dart';
 
 class SettingsHeader extends StatelessWidget {
   final String text;
@@ -597,6 +599,15 @@ class NotificationsPage extends StatelessWidget {
               'Messages are opened only on your phone: the Naaksu server only says "there is a new message". Muted chats do not notify, and locked chats never show their text.')),
           const Divider(),
           SettingsHeader(tr('Calls', 'Calls')),
+          ValueListenableBuilder<String>(
+            valueListenable: Prefs.voiceFx,
+            builder: (context, fx, _) => ListTile(
+              leading: const Icon(Icons.record_voice_over_rounded),
+              title: Text(tr('Magic voice', 'Magic voice')),
+              subtitle: Text(tr('Har call is awaaz mein shuru ho: ${VoiceFx.label(fx)}', 'Every call starts with: ${VoiceFx.label(fx)}')),
+              onTap: () => pickVoiceFx(context, fx, Prefs.setVoiceFx),
+            ),
+          ),
           StatefulBuilder(
             builder: (context, setState) => SwitchListTile(
               secondary: const Icon(Icons.graphic_eq_rounded),

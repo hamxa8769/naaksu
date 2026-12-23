@@ -1047,12 +1047,12 @@ class _ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
         IconButton(
           tooltip: 'Video call',
           icon: const Icon(Icons.videocam_outlined),
-          onPressed: () => group ? _groupCallsSoon(context) : s.calls.start(peerId, video: true),
+          onPressed: () => group ? _startGroupCall(context, video: true) : s.calls.start(peerId, video: true),
         ),
         IconButton(
           tooltip: 'Voice call',
           icon: const Icon(Icons.call_outlined),
-          onPressed: () => group ? _groupCallsSoon(context) : s.calls.start(peerId, video: false),
+          onPressed: () => group ? _startGroupCall(context, video: false) : s.calls.start(peerId, video: false),
         ),
         StreamBuilder<Chat?>(
           stream: s.db.watchChat(peerId),
@@ -1109,12 +1109,14 @@ class _ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
     );
   }
 
-  static void _groupCallsSoon(BuildContext context) => ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(
-      content: Text(tr('Group calls abhi nahi: pehle 1-to-1 calls. Kisi member ko seedha call karein.', 'No group calls yet. Call a member directly.')),
-      behavior: SnackBarBehavior.floating,
-    ));
+  Future<void> _startGroupCall(BuildContext context, {required bool video}) async {
+    final why = await Services.of(context).groupCalls.start(peerId, video: video);
+    if (why != null && context.mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(why), behavior: SnackBarBehavior.floating));
+    }
+  }
 }
 
 class _PersonTitle extends StatelessWidget {
