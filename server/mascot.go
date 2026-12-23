@@ -116,13 +116,12 @@ func (m *mascotAI) answer(ctx context.Context, lang, topic, text, audio, mime st
 }
 
 // speak says text in Naaksu's voice. Returns base64 audio and its type.
-func (m *mascotAI) speak(ctx context.Context, lang, text string) (string, string, error) {
-	style := "Say this in a cheerful, playful, slightly mischievous cartoon character voice: "
-	if lang == "ur" {
-		style = "Say this in a cheerful, playful, slightly mischievous cartoon character voice, in Urdu with a Pakistani accent: "
-	}
+func (m *mascotAI) speak(ctx context.Context, text string) (string, string, error) {
+	// Only the words: the speech model reads out everything it is given, so
+	// an instruction ("say this cheerfully...") would be spoken too. The
+	// voice (Puck) is already upbeat, and Urdu script makes it speak Urdu.
 	body, _ := json.Marshal(map[string]any{
-		"contents": []map[string]any{{"parts": []map[string]any{{"text": style + text}}}},
+		"contents": []map[string]any{{"parts": []map[string]any{{"text": text}}}},
 		"generationConfig": map[string]any{
 			"responseModalities": []string{"AUDIO"},
 			"speechConfig":       map[string]any{"voiceConfig": map[string]any{"prebuiltVoiceConfig": map[string]string{"voiceName": mascotVoice}}},
@@ -261,7 +260,7 @@ func (s *Server) mascotTalk(w http.ResponseWriter, r *http.Request, u *User) {
 	out := mascotReply{Heard: heard, Reply: reply}
 	if req.Voice {
 		// The words are worth more than the voice: without audio, still answer.
-		if a, mime, err := s.mascot.speak(ctx, req.Lang, speech); err == nil {
+		if a, mime, err := s.mascot.speak(ctx, speech); err == nil {
 			out.Audio, out.Mime = a, mime
 		} else {
 			log.Printf("mascot voice: %v", err)

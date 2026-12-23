@@ -47,7 +47,7 @@ func TestMascotTalk(t *testing.T) {
 		t.Fatalf("talk: %d %+v", code, out)
 	}
 	if len(seen) != 2 || !strings.Contains(seen[0], mascotChatModel) || !strings.Contains(seen[0], "settings") ||
-		!strings.Contains(seen[0], "inlineData") || !strings.Contains(seen[1], mascotTTSModel) || !strings.Contains(seen[1], "سیٹنگز") {
+		!strings.Contains(seen[0], "inlineData") || !strings.Contains(seen[1], mascotTTSModel) || !strings.Contains(seen[1], "سیٹنگز") || strings.Contains(seen[1], "Say this") {
 		t.Fatalf("calls to Gemini: %v", seen)
 	}
 
