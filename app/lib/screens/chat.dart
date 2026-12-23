@@ -25,6 +25,7 @@ import 'group.dart';
 import 'security.dart';
 import '../l10n.dart';
 import '../data/db_chats.dart';
+import '../data/prefs.dart';
 import 'chat_list.dart' show askMute, isMuted;
 import 'chat_settings.dart';
 
@@ -1287,12 +1288,14 @@ class _Bubble extends StatelessWidget {
           Flexible(child: textWithMeta(me ? tr('Aap ne ye message delete kar diya', 'You deleted this message') : tr('Ye message delete kar diya gaya', 'This message was deleted'), style: FontStyle.italic, color: c.meta)),
         ]);
       case 'voice' when media != null:
+        if (!me) MediaPrefetch.maybe(context, media, 'voice');
         content = Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
           VoiceNote(media: media, color: me ? Brand.crimson : Brand.charcoal.withValues(alpha: 0.8), meta: c.meta),
           meta,
         ]);
         pad = const EdgeInsets.fromLTRB(6, 6, 10, 6);
       case 'file' when media != null:
+        if (!me) MediaPrefetch.maybe(context, media, 'file');
         pad = const EdgeInsets.fromLTRB(5, 5, 8, 5);
         content = Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
           FileTile(media: media, meta: c.meta),
@@ -1300,13 +1303,14 @@ class _Bubble extends StatelessWidget {
           meta,
         ]);
       case 'image' || 'video' when media != null:
+        if (!me && m.kind == 'video') MediaPrefetch.maybe(context, media, 'video');
         pad = const EdgeInsets.all(4);
         content = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           Stack(children: [
             if (m.kind == 'video')
               VideoTile(media: media, radius: BorderRadius.circular(14), onOpen: onTap ?? onOpenMedia)
             else
-              EncryptedImage(media: media, radius: BorderRadius.circular(14), onOpen: onTap ?? onOpenMedia),
+              EncryptedImage(media: media, radius: BorderRadius.circular(14), onOpen: onTap ?? onOpenMedia, incoming: !me),
             if (media.caption.isEmpty)
               Positioned(
                 right: 6,
@@ -1857,9 +1861,13 @@ class _InputBar extends StatelessWidget {
               child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
                 IconButton(icon: Icon(Icons.emoji_emotions_outlined, color: hint), onPressed: () => focus.requestFocus()),
                 Expanded(
-                  child: CallbackShortcuts(
-                    // Desktop: Enter sends, Shift+Enter adds a new line.
-                    bindings: {const SingleActivator(LogicalKeyboardKey.enter): onSend},
+                  child: ValueListenableBuilder<bool>(
+                    valueListenable: Prefs.enterSends,
+                    builder: (context, enterSends, field) => CallbackShortcuts(
+                      // Settings → Chats → Enter is send: Enter sends, Shift+Enter adds a line.
+                      bindings: {if (enterSends) const SingleActivator(LogicalKeyboardKey.enter): onSend},
+                      child: field!,
+                    ),
                     child: TextField(
                       controller: controller,
                       focusNode: focus,

@@ -1,18 +1,13 @@
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:material_ui/material_ui.dart';
-import 'package:permission_handler/permission_handler.dart' show openAppSettings;
 
-import '../calls/call_manager.dart';
 import '../calls/ringer.dart';
 import '../data/api.dart';
 import '../data/backup.dart';
-import '../data/notify.dart';
 import '../data/session.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
-import 'backup.dart';
-import '../widgets/legal_links.dart';
+import 'settings_pages.dart';
 import '../widgets/profile_photo.dart';
 import 'group.dart';
 import '../l10n.dart';
@@ -104,7 +99,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final s = Services.of(context);
     final me = _me;
-    final hint = Theme.of(context).hintColor;
     return Scaffold(
       appBar: AppBar(title: const Text('Settings'), bottom: _saving ? const PreferredSize(preferredSize: Size.fromHeight(2), child: LinearProgressIndicator(minHeight: 2)) : null),
       body: ListView(children: [
@@ -162,88 +156,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onTap: AndroidRinger.askToRingOverLockScreen,
           ),
         const Divider(),
-        _Header(tr('Zuban', 'Language'), hint),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: SegmentedButton<Lang>(
-            segments: [for (final l in Lang.values) ButtonSegment(value: l, label: Text(l.label))],
-            selected: {L10n.lang.value},
-            onSelectionChanged: (v) => L10n.set(v.first),
-          ),
-        ),
-        const SizedBox(height: 8),
-        const Divider(),
-        _Header(tr('Notifications', 'Notifications'), hint),
-        for (final (pref, icon, title, sub) in [
-          (NotifyPrefs.preview, Icons.visibility_outlined, tr('Message dikhayein', 'Show message preview'), tr('Notification mein message ka text. Band ho to sirf "1 naya message".', 'The message text in the notification. Off shows only "1 new message".')),
-          (NotifyPrefs.sound, Icons.volume_up_outlined, tr('Chats ki awaaz', 'Chat sound'), tr('Naye message par awaaz', 'Play a sound for new messages')),
-          (NotifyPrefs.groups, Icons.groups_outlined, tr('Group notifications', 'Group notifications'), tr('Groups ke messages par notification', 'Notify for messages in groups')),
-          (NotifyPrefs.groupSound, Icons.notifications_active_outlined, tr('Groups ki awaaz', 'Group sound'), tr('Group ke naye message par awaaz', 'Play a sound for group messages')),
+        for (final (icon, title, sub, page) in <(IconData, String, String, Widget Function())>[
+          (Icons.key_rounded, tr('Account', 'Account'), tr('Two-step verification, security, account delete', 'Two-step verification, security, delete account'),
+              () => AccountPage(onDelete: () => _deleteAccount(s))),
+          (Icons.lock_outline_rounded, tr('Privacy', 'Privacy'), tr('Last seen, photo, read receipts, block, app lock', 'Last seen, photo, read receipts, blocked, app lock'), () => const PrivacyPage()),
+          (Icons.chat_outlined, tr('Chats', 'Chats'), tr('Theme, font size, backup, chat history', 'Theme, font size, backup, chat history'), () => const ChatsSettingsPage()),
+          (Icons.notifications_none_rounded, tr('Notifications', 'Notifications'), tr('Message, group aur call ki awaaz', 'Message, group and call tones'), () => const NotificationsPage()),
+          (Icons.data_usage_rounded, tr('Storage aur data', 'Storage and data'), tr('Auto-download, storage khali karein', 'Auto-download, manage storage'), () => const StoragePage()),
         ])
-          ValueListenableBuilder<bool>(
-            valueListenable: pref,
-            builder: (_, on, _) => SwitchListTile(
-              secondary: Icon(icon),
-              title: Text(title),
-              subtitle: Text(sub),
-              value: on,
-              onChanged: (v) => NotifyPrefs.set(pref, v),
-            ),
-          ),
-        if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
           ListTile(
-            leading: const Icon(Icons.tune_rounded),
-            title: Text(tr('Tone aur baqi settings', 'Tone and more')),
-            subtitle: Text(tr('Phone ki settings mein har qisam ki notification ki tone, vibration aur popup', 'Tone, vibration and pop-up for each kind, in the phone\'s settings')),
-            onTap: openAppSettings,
+            leading: Icon(icon),
+            title: Text(title),
+            subtitle: Text(sub),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => page())),
           ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-          child: Text(
-            tr('Message ka text sirf aap ke phone par khulta hai: Naaksu ka server sirf "naya message hai" bhejta hai. Mute aur locked chats ka text kabhi nahi dikhta.',
-                'Messages are opened only on your phone: the Naaksu server only says "there is a new message". Muted and locked chats never show their text.'),
-            style: TextStyle(color: hint, fontSize: 12.5),
-          ),
-        ),
-        const Divider(),
-        _Header(tr('Calls', 'Calls'), hint),
-        StatefulBuilder(
-          builder: (context, setState) => SwitchListTile(
-            secondary: const Icon(Icons.graphic_eq_rounded),
-            title: Text(tr('Shor kam karein', 'Noise suppression')),
-            subtitle: Text(tr('Call mein aas paas ka shor kam karta hai (agli call se)', 'Reduces background noise in calls (from the next call)')),
-            value: CallManager.noiseSuppression,
-            onChanged: (v) async {
-              await AppPrefs.setNoiseSuppression(v);
-              setState(() {});
-            },
-          ),
-        ),
-        const Divider(),
-        _Header('Theme', hint),
-        ValueListenableBuilder<ThemeMode>(
-          valueListenable: AppPrefs.themeMode,
-          builder: (_, mode, _) => Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: SegmentedButton<ThemeMode>(
-              segments: const [
-                ButtonSegment(value: ThemeMode.system, icon: Icon(Icons.brightness_auto_rounded), label: Text('System')),
-                ButtonSegment(value: ThemeMode.light, icon: Icon(Icons.light_mode_rounded), label: Text('Light')),
-                ButtonSegment(value: ThemeMode.dark, icon: Icon(Icons.dark_mode_rounded), label: Text('Dark')),
-              ],
-              selected: {mode},
-              onSelectionChanged: (v) => AppPrefs.setTheme(v.first),
+        ListTile(
+          leading: const Icon(Icons.language_rounded),
+          title: Text(tr('Zuban', 'App language')),
+          subtitle: Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: SegmentedButton<Lang>(
+              segments: [for (final l in Lang.values) ButtonSegment(value: l, label: Text(l.label))],
+              selected: {L10n.lang.value},
+              onSelectionChanged: (v) => L10n.set(v.first),
             ),
           ),
         ),
-        const SizedBox(height: 8),
-        const Divider(),
-        _Header('AI Agent', hint),
         ValueListenableBuilder<String>(
           valueListenable: AppPrefs.agentMode,
           builder: (_, mode, _) => SwitchListTile(
             secondary: const Icon(Icons.auto_awesome_rounded),
-            title: const Text('Smart mode'),
+            title: const Text('AI Agent: smart mode'),
             subtitle: Text(mode == 'smart'
                 ? tr('On: agent ki parhi hui chats us waqt ${AppPrefs.agentAI.value} ko bheji jati hain', 'On: chats the agent reads are sent to ${AppPrefs.agentAI.value} for that request')
                 : tr('Off: agent sirf phone par chalta hai (seedhe commands)', 'Off: the agent runs only on your phone (simple commands)')),
@@ -251,40 +194,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onChanged: (v) => AppPrefs.setAgentMode(v ? 'smart' : 'private'),
           ),
         ),
-        const Divider(),
         ListTile(
-          leading: const Icon(Icons.cloud_upload_outlined),
-          title: const Text('Chat backup'),
-          subtitle: Text(tr('Encrypted backup, aur naye phone par restore', 'Encrypted backup, and restore on a new phone')),
-          trailing: const Icon(Icons.chevron_right_rounded),
-          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BackupScreen())),
-        ),
-        const Divider(),
-        _Header('Privacy', hint),
-        ListTile(
-          leading: Icon(Icons.lock_rounded, color: Brand.mint),
-          title: Text('End-to-end encryption'),
-          subtitle: Text(
-            tr('Messages, voice notes, photos, status, group details aur call set-up Signal protocol se encrypted. '
-            'Server sirf ye jaanta hai ke kis ne kis ko kab message ya call ki, us mein kya tha ye nahi.', 'Messages, voice notes, photos, status, group details and call set-up are encrypted with the Signal protocol. The server only knows who messaged or called whom and when, never what was in it.'),
-          ),
-        ),
-        ListTile(
-          leading: Icon(Icons.public_rounded),
-          title: Text(tr('Profile photo, naam aur about', 'Profile photo, name and about')),
-          subtitle: Text(tr('Ye public hain: jis ke paas aap ka number ya email ho woh dekh sakta hai.', 'These are public: anyone who has your number or email can see them.')),
-        ),
-        ListTile(
-          leading: const Icon(Icons.policy_outlined),
-          title: const Text('Privacy policy'),
-          trailing: const Icon(Icons.open_in_new_rounded, size: 18),
-          onTap: () => openLegalPage(context, 'privacy'),
-        ),
-        ListTile(
-          leading: const Icon(Icons.gavel_rounded),
-          title: Text(tr("Shara'it (Terms)", 'Terms of service')),
-          trailing: const Icon(Icons.open_in_new_rounded, size: 18),
-          onTap: () => openLegalPage(context, 'terms'),
+          leading: const Icon(Icons.help_outline_rounded),
+          title: Text(tr('Madad', 'Help')),
+          subtitle: Text(tr('Aam sawal, raabta, terms aur privacy policy', 'FAQ, contact us, terms and privacy policy')),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const HelpPage())),
         ),
         const Divider(),
         ListTile(
@@ -308,12 +222,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
               widget.onSignOut();
             }
           },
-        ),
-        ListTile(
-          leading: const Icon(Icons.delete_forever_rounded, color: Brand.crimson),
-          title: Text(tr('Account delete karein', 'Delete account'), style: TextStyle(color: Brand.crimson)),
-          subtitle: Text(tr('Account, profile aur is phone ki saari chats hamesha ke liye mit jayengi', 'Your account, profile and all chats on this phone are deleted forever')),
-          onTap: () => _deleteAccount(s),
         ),
         const SizedBox(height: 24),
       ]),
@@ -377,14 +285,3 @@ extension on _SettingsScreenState {
   }
 }
 
-class _Header extends StatelessWidget {
-  final String text;
-  final Color color;
-  const _Header(this.text, this.color);
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-        child: Text(text, style: TextStyle(color: color, fontWeight: FontWeight.w600)),
-      );
-}

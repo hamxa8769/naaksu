@@ -170,6 +170,13 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /v1/auth/methods", s.signInMethods)
 	mux.HandleFunc("POST /v1/auth/request-otp", s.requestOTP)
 	mux.HandleFunc("POST /v1/auth/verify", s.verifyOTP)
+	mux.HandleFunc("POST /v1/auth/pin", s.pinLogin)
+	mux.HandleFunc("POST /v1/auth/pin/reset", s.pinReset)
+	mux.HandleFunc("GET /v1/privacy", s.authed(s.getPrivacy))
+	mux.HandleFunc("PUT /v1/privacy", s.authed(s.putPrivacy))
+	mux.HandleFunc("PUT /v1/contacts", s.authed(s.putContacts))
+	mux.HandleFunc("PUT /v1/pin", s.authed(s.putPIN))
+	mux.HandleFunc("DELETE /v1/pin", s.authed(s.deletePIN))
 	mux.HandleFunc("GET /v1/me", s.authed(s.me))
 	mux.HandleFunc("PUT /v1/me", s.authed(s.putMe))
 	mux.HandleFunc("DELETE /v1/me", s.authed(s.deleteMe))
@@ -271,13 +278,13 @@ func (s *Server) authed(next func(http.ResponseWriter, *http.Request, *User)) ht
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request, u *User) { writeJSON(w, http.StatusOK, u) }
 
-func (s *Server) userByID(w http.ResponseWriter, r *http.Request, _ *User) {
+func (s *Server) userByID(w http.ResponseWriter, r *http.Request, me *User) {
 	u, err := s.store.UserByID(r.PathValue("id"))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, "not found")
 		return
 	}
-	writeJSON(w, http.StatusOK, u)
+	writeJSON(w, http.StatusOK, viewOf(s.store, me.ID, u))
 }
 
 func (s *Server) ws(w http.ResponseWriter, r *http.Request) {

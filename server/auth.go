@@ -186,21 +186,21 @@ func (s *Server) verifyOTP(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	// One phone per account, like WhatsApp: two phones with different keys would
-	// each make messages to the other unreadable.
+	// Two-step verification: the code alone is not enough. The old phone
+	// stays signed in until the PIN is right.
 	if !isNew {
-		if err := s.store.RevokeSessions(u.ID); err != nil {
-			writeErr(w, http.StatusInternalServerError, "internal error")
+		if p, err := s.store.PINState(u.ID); err == nil && p.Hash != "" {
+			resp := map[string]any{"needPin": true, "ticket": newPINTicket(u.ID)}
+			if p.ResetAt > 0 {
+				resp["resetAt"] = p.ResetAt + pinResetWait.Milliseconds()
+			}
+			writeJSON(w, http.StatusOK, resp)
 			return
 		}
-		s.hub.disconnect(u.ID)
 	}
-	tok, err := s.store.CreateSession(u.ID)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "internal error")
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"token": tok, "user": u, "isNew": isNew})
+	// One phone per account, like WhatsApp: two phones with different keys would
+	// each make messages to the other unreadable.
+	s.finishLogin(w, u, isNew)
 }
 
 // putMe saves the profile: name (required), about line, photo blob id.
@@ -247,7 +247,7 @@ func (s *Server) lookup(w http.ResponseWriter, r *http.Request, me *User) {
 		writeErr(w, http.StatusNotFound, "ye "+map[bool]string{true: "email", false: "number"}[id.Email]+" Naaksu par nahi hai")
 		return
 	}
-	writeJSON(w, http.StatusOK, u)
+	writeJSON(w, http.StatusOK, viewOf(s.store, me.ID, u))
 }
 
 func clip(s string, n int) string {

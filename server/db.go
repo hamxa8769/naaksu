@@ -63,6 +63,14 @@ type DB interface {
 	Backup(userID string) (*BackupInfo, error) // ErrNotFound if none
 	DeleteBackup(userID string) (oldBlob string, err error)
 
+	// privacy settings, "My contacts", and the two-step PIN
+	Privacy(userID string) (Privacy, error)
+	SetPrivacy(userID string, p Privacy) error
+	SetContacts(owner string, ids []string) error
+	HasContact(owner, contact string) bool
+	PINState(userID string) (PIN, error)
+	SavePIN(userID string, p PIN) error
+
 	// abuse reports (reviewed by the operator)
 	SaveReport(r *Report) error
 	ReportsAbout(userID string) ([]Report, error)

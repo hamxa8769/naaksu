@@ -34,7 +34,9 @@ class NotifyPrefs {
   static Future<void> set(ValueNotifier<bool> which, bool on) async {
     which.value = on;
     final name = _all.entries.firstWhere((e) => identical(e.value, which)).key;
-    await _storage.write(key: _keys[name]!, value: on ? 'on' : 'off');
+    try {
+      await _storage.write(key: _keys[name]!, value: on ? 'on' : 'off');
+    } catch (_) {} // still applies for now
   }
 }
 

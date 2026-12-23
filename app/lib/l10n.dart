@@ -105,6 +105,7 @@ class L10n {
     (RegExp(r'^(.*) ne aap ko group "(.*)" mein shamil kiya$'), (List<String> a) => '${a[0]} added you to the group "${a[1]}"'),
     (RegExp(r'^Group ka naam "(.*)" ho gaya$'), (List<String> a) => 'The group is now called "${a[0]}"'),
     (RegExp(r'^(.*) ne group chhor diya$'), (List<String> a) => '${a[0]} left the group'),
+    (RegExp(r'^(.*) ne aap ko group "(.*)" mein add karna chaha. Aap ki privacy setting ki wajah se aap shamil nahi hue.$'), (List<String> a) => '${a[0]} tried to add you to the group "${a[1]}". You were not added because of your privacy setting.'),
     (RegExp(r'^(.*) ne live typing on ki$'), (List<String> a) => '${_who(a[0])} turned on live typing'),
     (RegExp(r'^(.*) ne live typing band ki$'), (List<String> a) => '${_who(a[0])} turned off live typing'),
     (RegExp(r'^(.*) ne disappearing messages band kar diye$'), (List<String> a) => '${_who(a[0])} turned off disappearing messages'),

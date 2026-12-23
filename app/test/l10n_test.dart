@@ -31,6 +31,7 @@ void main() {
     expect(L10n.known('kal milte hain'), 'kal milte hain');
     expect(L10n.known('Aap ne disappearing messages 7 din ke liye on kiye'), 'You turned on disappearing messages for 7 days');
     expect(L10n.known('Ali ne disappearing messages band kar diye'), 'Ali turned off disappearing messages');
+    expect(L10n.known('Ali ne aap ko group "Dost" mein add karna chaha. Aap ki privacy setting ki wajah se aap shamil nahi hue.'), 'Ali tried to add you to the group "Dost". You were not added because of your privacy setting.');
   });
 
   test('every text shows the same values in both languages', () {

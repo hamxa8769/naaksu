@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'data/prefs.dart';
 import 'data/push.dart';
 import 'data/session.dart';
 import 'screens/call_screen.dart';
 import 'screens/home.dart';
 import 'screens/onboarding.dart';
 import 'theme.dart';
+import 'widgets/app_lock.dart';
 import 'l10n.dart';
 
 void main() {
@@ -100,9 +102,19 @@ class _NaaksuAppState extends State<NaaksuApp> with WidgetsBindingObserver {
         themeMode: mode,
         home: home,
         // Calls show above every screen.
-        builder: services == null
-            ? null
-            : (context, child) => CallOverlay(child: child!),
+        builder: (context, child) {
+          // Settings → Chats → Font size, on top of the phone's own setting.
+          final scaled = ValueListenableBuilder<double>(
+            valueListenable: Prefs.fontScale,
+            builder: (context, f, _) {
+              final mq = MediaQuery.of(context);
+              return MediaQuery(data: mq.copyWith(textScaler: TextScaler.linear(mq.textScaler.scale(1) * f)), child: child!);
+            },
+          );
+          if (services == null) return scaled;
+          // Calls show above every screen, the app lock included.
+          return CallOverlay(child: AppLockGate(child: scaled));
+        },
       ),
     );
     return services == null

@@ -120,6 +120,43 @@ extension ChatsDb on AppDb {
     return rows.reversed.toList();
   }
 
+  /// Someone I have chatted with one-to-one (a "contact" for privacy).
+  Future<bool> isContact(String userId) async {
+    final c = await chat(userId);
+    return c != null && c.lastMessageId != null;
+  }
+
+  /// Everyone I have a one-to-one chat with, sorted.
+  Future<List<String>> contactIds() async {
+    final rows = await (select(chats)..where((c) => c.isGroup.equals(false) & c.lastMessageId.isNotNull())).get();
+    return [for (final c in rows) if (!c.peerId.startsWith('g_') && c.peerId != 'agent') c.peerId]..sort();
+  }
+
+  /// Whether this media is already on this device (without loading it).
+  Future<bool> hasMedia(String key) async {
+    if (key.isEmpty) return false;
+    final n = mediaCache.key.count();
+    return (await (selectOnly(mediaCache)..addColumns([n])..where(mediaCache.key.equals(key))).map((r) => r.read(n)!).getSingle()) > 0;
+  }
+
+  /// Storage: how much downloaded media each chat keeps on this device.
+  Future<List<(String chatId, int bytes, int count)>> mediaUsage() async {
+    final rows = await customSelect(
+      'SELECT m.chat_id AS chat, SUM(length(c.bytes)) AS size, COUNT(*) AS n FROM messages m '
+      "JOIN media_cache c ON c.key = coalesce(json_extract(m.body, '\$.blob'), json_extract(m.body, '\$.local')) "
+      "WHERE m.kind IN ('image', 'video', 'voice', 'file') GROUP BY m.chat_id ORDER BY size DESC",
+      readsFrom: {messages, mediaCache},
+    ).get();
+    return [for (final r in rows) (r.read<String>('chat'), r.read<int>('size'), r.read<int>('n'))];
+  }
+
+  /// Frees a chat's downloaded media (the messages stay; it downloads again when opened).
+  Future<void> freeMedia(String chatId) async {
+    final media = await (select(messages)..where((m) => m.chatId.equals(chatId) & m.kind.isIn(const ['image', 'video', 'voice', 'file']))).get();
+    final keys = [for (final m in media) MediaRef.tryParse(m.body)?.blob].whereType<String>().toList();
+    if (keys.isNotEmpty) await (delete(mediaCache)..where((c) => c.key.isIn(keys))).go();
+  }
+
   /// Groups both of us are in.
   Future<List<Group>> commonGroups(String userId) async {
     final ids = await (selectOnly(groupMembers)..addColumns([groupMembers.groupId])..where(groupMembers.userId.equals(userId)))

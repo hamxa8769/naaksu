@@ -162,6 +162,9 @@ func (h *Hub) watchers(userID string) []string {
 func (h *Hub) broadcastPresence(userID string, online bool, lastSeen int64) {
 	f := Frame{Type: "presence", User: userID, Online: &online, LastSeen: lastSeen}
 	for _, w := range h.watchers(userID) {
+		if !lastSeenVisible(h.store, userID, w) {
+			continue // their privacy setting: this watcher is not told
+		}
 		h.sendTo(w, f)
 	}
 }
@@ -371,7 +374,7 @@ func (h *Hub) handle(c *client, f *Frame) error {
 		}
 		h.mu.Unlock()
 		for _, uid := range f.Users {
-			if hidden[uid] {
+			if hidden[uid] || !lastSeenVisible(h.store, uid, me) {
 				off := false
 				c.push(Frame{Type: "presence", User: uid, Online: &off})
 				continue

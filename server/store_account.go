@@ -35,6 +35,8 @@ func (s *Store) DeleteUser(id string) (string, error) {
 		`DELETE FROM blocks WHERE blocker=?1 OR blocked=?1`,
 		`DELETE FROM push_tokens WHERE user_id=?1`,
 		`DELETE FROM backups WHERE user_id=?1`,
+		`DELETE FROM privacy WHERE user_id=?1`,
+		`DELETE FROM contacts WHERE owner=?1 OR contact=?1`,
 		`DELETE FROM users WHERE id=?1`,
 	} {
 		if _, err := tx.Exec(q, id); err != nil {
@@ -100,6 +102,10 @@ func (s *PGStore) DeleteUser(id string) (string, error) {
 	var photo, phone, email sql.NullString
 	// Everything else (sessions, keys, queue, receipts, blocks, agent usage)
 	// goes with the user row through ON DELETE CASCADE.
+	// Being in others' contact lists does not: remove that too.
+	if _, err := tx.ExecContext(c, `DELETE FROM naaksu.contacts WHERE contact = $1`, id); err != nil {
+		return "", err
+	}
 	if err := tx.QueryRowContext(c, `DELETE FROM naaksu.users WHERE id = $1 RETURNING photo, phone, email`, id).
 		Scan(&photo, &phone, &email); err != nil {
 		return "", err

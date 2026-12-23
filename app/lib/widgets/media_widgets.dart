@@ -6,9 +6,12 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../data/db_chats.dart';
 import '../data/media.dart';
+import '../data/prefs.dart';
 import '../data/session.dart';
 import '../theme.dart';
 import '../l10n.dart';
@@ -192,14 +195,44 @@ class _Wave extends StatelessWidget {
 }
 
 /// A photo from an encrypted attachment; tap for full screen.
+/// Settings → Storage and data → auto-download: may media of this kind
+/// download by itself on the current network?
+Future<bool> autoDownloadAllowed(String kind) async {
+  final policy = Prefs.autoFor(kind).value;
+  if (policy == 'always') return true;
+  if (policy == 'never') return false;
+  try {
+    final nets = await Connectivity().checkConnectivity();
+    return nets.contains(ConnectivityResult.wifi) || nets.contains(ConnectivityResult.ethernet);
+  } catch (_) {
+    return false;
+  }
+}
+
+/// Fetches an incoming video, voice note or document ahead of the tap when
+/// the auto-download setting allows it.
+class MediaPrefetch {
+  static final _asked = <String>{};
+  static void maybe(BuildContext context, MediaRef ref, String kind) {
+    if (!ref.uploaded || !_asked.add(ref.cacheKey)) return;
+    final store = Services.of(context).sync.media;
+    autoDownloadAllowed(kind).then((ok) {
+      if (ok) store.bytes(ref).catchError((Object _) => Uint8List(0));
+    });
+  }
+}
+
 class EncryptedImage extends StatefulWidget {
   final MediaRef media;
   final double maxHeight;
   final BorderRadius radius;
 
+  /// Someone else's photo: obeys the auto-download setting.
+  final bool incoming;
+
   /// Opens the full-screen viewer; without it, just this photo.
   final VoidCallback? onOpen;
-  const EncryptedImage({super.key, required this.media, this.maxHeight = 320, this.radius = BorderRadius.zero, this.onOpen});
+  const EncryptedImage({super.key, required this.media, this.maxHeight = 320, this.radius = BorderRadius.zero, this.onOpen, this.incoming = false});
 
   @override
   State<EncryptedImage> createState() => _EncryptedImageState();
@@ -209,8 +242,33 @@ class _EncryptedImageState extends State<EncryptedImage> with _MediaLoader {
   @override
   MediaRef get mediaRef => widget.media;
 
+  bool? _allowed;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_allowed != null) return;
+    if (!widget.incoming) {
+      _allowed = true;
+      return;
+    }
+    final db = Services.of(context).db;
+    () async {
+      final have = await db.hasMedia(widget.media.blob ?? widget.media.local ?? '');
+      final ok = have || await autoDownloadAllowed('image');
+      if (mounted) setState(() => _allowed = ok);
+    }();
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (_allowed == null) return _placeholder(null, '');
+    if (_allowed == false) {
+      return GestureDetector(
+        onTap: () => setState(() => _allowed = true),
+        child: _placeholder(Icons.download_rounded, fileSize(widget.media.size)),
+      );
+    }
     return FutureBuilder<Uint8List>(
       future: bytes,
       builder: (context, snap) {

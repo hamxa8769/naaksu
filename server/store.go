@@ -57,6 +57,9 @@ func OpenStore(path string) (*Store, error) {
 		err = s.migrateReports()
 	}
 	if err == nil {
+		err = s.migratePrivacy()
+	}
+	if err == nil {
 		err = s.migrateBackups()
 	}
 	if err != nil {

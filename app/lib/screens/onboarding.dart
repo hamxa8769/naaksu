@@ -152,7 +152,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   Future<void> _verify() async {
     if (_code.text.length != 6 || _busy) return;
-    final r = await _run(() => _api.verify(_handle!, _code.text));
+    (String, RemoteUser, bool)? r;
+    try {
+      r = await _run(() => _api.verify(_handle!, _code.text));
+    } on PinNeeded catch (p) {
+      if (mounted) setState(() => _busy = false);
+      r = await _pinStep(p);
+    }
     if (r == null) return;
     final (token, user, isNew) = r;
     _token = token;
@@ -166,6 +172,83 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     } else {
       await _finish(user);
     }
+  }
+
+  /// Two-step verification: the account's PIN after the code.
+  Future<(String, RemoteUser, bool)?> _pinStep(PinNeeded p) async {
+    String? error = p.resetAt > 0 ? _resetNote(p.resetAt) : null;
+    while (mounted) {
+      final pin = await _askLoginPin(error);
+      if (pin == null || !mounted) return null;
+      try {
+        if (pin == _forgot) {
+          int? waitUntil;
+          final r = await _api.resetPin(p.ticket, (at) => waitUntil = at);
+          if (r != null) return r;
+          error = _resetNote(waitUntil!);
+          continue;
+        }
+        return await _api.verifyPin(p.ticket, pin);
+      } on ApiException catch (e) {
+        if (e.data['lockedUntil'] case final int until when until > DateTime.now().millisecondsSinceEpoch) {
+          final mins = ((until - DateTime.now().millisecondsSinceEpoch) / 60000).ceil();
+          error = tr('Bohat ghalat koshishein. $mins minute baad dobara koshish karein.', 'Too many wrong tries. Try again in $mins minutes.');
+        } else if (e.data['triesLeft'] case final int left) {
+          error = tr('Ghalat PIN. $left koshishein baqi.', 'Wrong PIN. $left tries left.');
+        } else {
+          _setError(e.message);
+          return null;
+        }
+      }
+    }
+    return null;
+  }
+
+  static const _forgot = '__forgot__';
+
+  String _resetNote(int at) {
+    final d = DateTime.fromMillisecondsSinceEpoch(at);
+    return tr('PIN reset ki darkhwast mil gayi. ${d.day}/${d.month}/${d.year} ke baad PIN ke baghair login ho sakega.',
+        'PIN reset requested. After ${d.day}/${d.month}/${d.year} you can sign in without the PIN.');
+  }
+
+  Future<String?> _askLoginPin(String? error) {
+    final c = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.password_rounded),
+        title: Text(tr('Two-step verification', 'Two-step verification')),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(tr('Is account par PIN laga hai. Apna 6 hindson ka PIN likhein.', 'This account has a PIN. Enter your 6-digit PIN.')),
+          const SizedBox(height: 12),
+          TextField(
+            controller: c,
+            autofocus: true,
+            obscureText: true,
+            maxLength: 6,
+            keyboardType: TextInputType.number,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 24, letterSpacing: 8),
+            decoration: InputDecoration(counterText: '', errorText: error, errorMaxLines: 4),
+            onSubmitted: (v) {
+              if (v.length == 6) Navigator.pop(ctx, v);
+            },
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, _forgot), child: Text(tr('PIN bhool gaya', 'Forgot PIN'))),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Rehne dein', 'Cancel'))),
+          FilledButton(
+            onPressed: () {
+              if (c.text.length == 6) Navigator.pop(ctx, c.text);
+            },
+            child: Text(tr('Aage', 'Next')),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _pickPhoto() async {

@@ -20,6 +20,7 @@ import 'package:naaksu/data/db_chats.dart';
 import 'package:naaksu/data/db_social.dart';
 import 'package:naaksu/data/e2e.dart';
 import 'package:naaksu/data/media.dart';
+import 'package:naaksu/data/prefs.dart';
 import 'package:naaksu/data/sync.dart';
 
 class Phone {
@@ -405,5 +406,64 @@ void main() {
     await quiet.markRead(alice.id);
     final sent = (await msgs(alice, bob.id)).firstWhere((m) => m.body == 'teesra');
     await waitFor(() async => (await alice.db.messageById(sent.id))?.status == MsgStatus.read ? true : null, what: 'read ticks');
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('privacy, two-step PIN and who may add me to groups', () async {
+    if (!reachable) {
+      markTestSkipped('no server at ${Config.server}');
+      return;
+    }
+    final n = Random().nextInt(9000000) + 1000000;
+    final alice = await signUp('Alice', '+92313$n');
+    final bob = await signUp('Bob', '+92314$n');
+    final carol = await signUp('Carol', '+92315$n');
+    final all = [alice, bob, carol];
+    addTearDown(() async {
+      Prefs.groupAdd.value = 'all';
+      Prefs.declinedGroups.value = {};
+      for (final p in all) {
+        await p.sync.stop();
+        await p.db.close();
+      }
+    });
+    for (final p in all) {
+      await waitFor(() async => p.sync.isOnline, what: '${p.name} online');
+      for (final o in all) {
+        if (o != p) await p.db.upsertContact(o.id, '', o.name);
+      }
+    }
+    final aApi = Api()..token = alice.sync.token;
+    // About only for contacts: Alice chats with Bob, not with Carol.
+    await aApi.updateProfile(name: 'Alice', about: 'kaam par', photo: '');
+    await aApi.setPrivacy(const PrivacySettings(about: 'contacts'));
+    await alice.sync.sendText(bob.id, 'salam');
+    await waitFor(() async => (await msgs(bob, alice.id)).isNotEmpty ? true : null, what: 'first message');
+    await aApi.setContacts(await alice.db.contactIds());
+    expect((await (Api()..token = bob.sync.token).user(alice.id)).about, 'kaam par');
+    expect((await (Api()..token = carol.sync.token).user(alice.id)).about, '');
+
+    // Two-step PIN: the sign-in code alone is not enough.
+    await aApi.setPin('482910');
+    expect((await aApi.privacy()).pin, isTrue);
+    final fresh = Api();
+    final otp = await fresh.requestOtp('+92313$n');
+    PinNeeded? need;
+    try {
+      await fresh.verify('+92313$n', otp.devCode!);
+    } on PinNeeded catch (p) {
+      need = p;
+    }
+    expect(need, isNotNull);
+    await expectLater(fresh.verifyPin(need!.ticket, '000000'), throwsA(isA<ApiException>().having((e) => e.data['triesLeft'], 'tries left', 4)));
+    final (token, user, _) = await fresh.verifyPin(need.ticket, '482910');
+    expect(user.id, alice.id);
+    expect(token, isNotEmpty);
+
+    // Who can add me to groups: my contacts. Carol (no chat with Bob) cannot.
+    Prefs.groupAdd.value = 'contacts';
+    final gid = await carol.sync.createGroup('Carol ka group', [bob.id]);
+    await waitFor(() async => (await msgs(bob, carol.id)).any((m) => m.kind == 'system' && m.body.contains('privacy')) ? true : null, what: 'declined notice');
+    expect(await bob.db.group(gid), isNull);
+    expect(Prefs.declinedGroups.value, contains(gid));
   }, timeout: const Timeout(Duration(minutes: 3)));
 }

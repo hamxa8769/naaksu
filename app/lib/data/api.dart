@@ -12,9 +12,30 @@ import '../l10n.dart';
 class ApiException implements Exception {
   final int status;
   final String message;
-  ApiException(this.status, this.message);
+  final Map<String, dynamic> data; // the rest of the server's answer
+  ApiException(this.status, this.message, [this.data = const {}]);
   @override
   String toString() => message;
+}
+
+/// The sign-in code was right; the account's two-step PIN comes next.
+class PinNeeded implements Exception {
+  final String ticket;
+  final int resetAt; // a "forgot PIN" wait ends then (ms), or 0
+  PinNeeded(this.ticket, this.resetAt);
+}
+
+/// Who may see my last seen and online, profile photo, about:
+/// "all", "contacts" or "none".
+class PrivacySettings {
+  final String lastSeen, photo, about;
+  final bool pin;
+  const PrivacySettings({this.lastSeen = 'all', this.photo = 'all', this.about = 'all', this.pin = false});
+  factory PrivacySettings.fromJson(Map<String, dynamic> j) => PrivacySettings(
+      lastSeen: (j['lastSeen'] ?? 'all') as String, photo: (j['photo'] ?? 'all') as String, about: (j['about'] ?? 'all') as String, pin: j['pin'] == true);
+  Map<String, String> toJson() => {'lastSeen': lastSeen, 'photo': photo, 'about': about};
+  PrivacySettings copyWith({String? lastSeen, String? photo, String? about, bool? pin}) =>
+      PrivacySettings(lastSeen: lastSeen ?? this.lastSeen, photo: photo ?? this.photo, about: about ?? this.about, pin: pin ?? this.pin);
 }
 
 class RemoteUser {
@@ -69,7 +90,7 @@ class Api implements KeyServer, BlobServer {
     }
     final body = r.body.isEmpty ? <String, dynamic>{} : jsonDecode(r.body) as Map<String, dynamic>;
     if (r.statusCode >= 400) {
-      throw ApiException(r.statusCode, L10n.known((body['error'] ?? 'Error ${r.statusCode}') as String));
+      throw ApiException(r.statusCode, L10n.known((body['error'] ?? 'Error ${r.statusCode}') as String), body);
     }
     return body;
   }
@@ -91,10 +112,46 @@ class Api implements KeyServer, BlobServer {
   }
 
   /// Returns the session token, the account, and whether it was just created.
+  /// Throws [PinNeeded] when the account has two-step verification on.
   Future<(String, RemoteUser, bool)> verify(String handle, String code, {String name = ''}) async {
     final j = await _send(_http.post(Config.api('/v1/auth/verify'),
         headers: _headers, body: jsonEncode({...Handle(handle).json, 'code': code, 'name': name})));
+    if (j['needPin'] == true) throw PinNeeded(j['ticket'] as String, (j['resetAt'] ?? 0) as int);
     return (j['token'] as String, RemoteUser.fromJson(j['user'] as Map<String, dynamic>), j['isNew'] == true);
+  }
+
+  /// The second step: the PIN. Wrong PIN: ApiException 401 with triesLeft;
+  /// locked: 429 with lockedUntil.
+  Future<(String, RemoteUser, bool)> verifyPin(String ticket, String pin) async {
+    final j = await _send(_http.post(Config.api('/v1/auth/pin'), headers: _headers, body: jsonEncode({'ticket': ticket, 'pin': pin})));
+    return (j['token'] as String, RemoteUser.fromJson(j['user'] as Map<String, dynamic>), false);
+  }
+
+  /// "Forgot PIN": starts (or checks) the 7-day wait. Returns the session
+  /// once the wait is over, or the time it ends.
+  Future<(String, RemoteUser, bool)?> resetPin(String ticket, void Function(int resetAt) waiting) async {
+    final j = await _send(_http.post(Config.api('/v1/auth/pin/reset'), headers: _headers, body: jsonEncode({'ticket': ticket})));
+    if (j['resetAt'] case final int at) {
+      waiting(at);
+      return null;
+    }
+    return (j['token'] as String, RemoteUser.fromJson(j['user'] as Map<String, dynamic>), false);
+  }
+
+  Future<PrivacySettings> privacy() async => PrivacySettings.fromJson(await _send(_http.get(Config.api('/v1/privacy'), headers: _headers)));
+
+  Future<void> setPrivacy(PrivacySettings p) async {
+    await _send(_http.put(Config.api('/v1/privacy'), headers: _headers, body: jsonEncode(p.toJson())));
+  }
+
+  /// The people this account chats with, for "My contacts" in privacy.
+  Future<void> setContacts(List<String> ids) async {
+    await _send(_http.put(Config.api('/v1/contacts'), headers: _headers, body: jsonEncode({'ids': ids})));
+  }
+
+  Future<void> setPin(String? pin) async {
+    final url = Config.api('/v1/pin');
+    await _send(pin == null ? _http.delete(url, headers: _headers) : _http.put(url, headers: _headers, body: jsonEncode({'pin': pin})));
   }
 
   /// Registers this device for push notifications.

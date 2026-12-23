@@ -14,6 +14,7 @@ import 'db_social.dart';
 import 'e2e.dart';
 import 'media.dart';
 import 'notify.dart';
+import 'prefs.dart';
 import '../l10n.dart';
 
 enum ConnState { offline, connecting, online }
@@ -628,6 +629,22 @@ class SyncEngine {
     } catch (_) {}
   }
 
+  String _contactsSent = '';
+
+  /// The server learns the ids of the people I chat with, so that "My
+  /// contacts" in the privacy settings means them. Only when it changed.
+  Future<void> _uploadContacts() async {
+    try {
+      final ids = await db.contactIds();
+      final key = ids.join(',');
+      if (key == _contactsSent) return;
+      await api.setContacts(ids);
+      _contactsSent = key;
+    } catch (e) {
+      debugPrint('sync: contacts: $e');
+    }
+  }
+
   /// "Mark as read" from a notification, without opening the chat.
   Future<void> markRead(String chatId) => _sendReadReceipts(chatId);
 
@@ -648,6 +665,8 @@ class SyncEngine {
     final bySender = <String, List<String>>{};
     for (final m in rows) {
       final group = isGroup(m.chatId);
+      // Read receipts turned off: one-to-one chats get none (groups still do).
+      if (status == 'read' && !group && !Prefs.readReceipts.value) continue;
       final sender = group ? m.senderId : m.chatId;
       if (sender == null) continue;
       bySender.putIfAbsent(sender, () => []).add(group ? '${m.id}~$myId' : m.id);
@@ -730,12 +749,14 @@ class SyncEngine {
     if (tilde > 0) {
       await db.setGroupReceipt(id.substring(0, tilde), id.substring(tilde + 1), status);
     } else {
-      await db.advanceStatus(id, status);
+      // With my read receipts off I do not see theirs either.
+      await db.advanceStatus(id, status == MsgStatus.read && !Prefs.readReceipts.value ? MsgStatus.delivered : status);
     }
   }
 
   Future<void> _afterConnect() async {
     await _drainOutbox();
+    unawaited(_uploadContacts());
     // Read receipts made while offline.
     final unsent = await db.unsentReadReceipts();
     if (unsent.isNotEmpty) {
@@ -812,6 +833,10 @@ class SyncEngine {
       }
 
       final groupId = p.extra['g'] as String?;
+      if (groupId != null && Prefs.declinedGroups.value.contains(groupId)) {
+        delivered.add(envId); // a group I did not agree to join
+        continue;
+      }
       if (groupId != null && await db.group(groupId) == null) {
         // Message for a group we have not heard of yet: make a placeholder.
         await db.saveGroup(groupId, 'Group', from, serverTs, [myId, from]);
@@ -916,6 +941,19 @@ class SyncEngine {
         // Only an existing member (or the creator of a new group) may change it.
         if (known != null && !(await db.groupMemberIds(id)).contains(from)) return;
         if (known == null && g['by'] != from) return;
+        if (Prefs.declinedGroups.value.contains(id)) return;
+        // "Who can add me to groups: My contacts": someone I have never
+        // chatted with cannot put me in a group.
+        if (known == null && Prefs.groupAdd.value == 'contacts' && !await db.isContact(from)) {
+          await Prefs.declineGroup(id);
+          for (final u in members) {
+            if (u != myId) await _control(u, 'group_leave', {'id': id});
+          }
+          final who = (await db.contact(from))?.name ?? 'Kisi';
+          await db.ensureChat(from);
+          await db.addSystem(from, '$who ne aap ko group "${g['name']}" mein add karna chaha. Aap ki privacy setting ki wajah se aap shamil nahi hue.', ts: serverTs);
+          return;
+        }
         for (final u in members) {
           if (u != myId) await _ensureContact(u);
         }

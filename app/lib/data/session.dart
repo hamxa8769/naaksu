@@ -12,6 +12,7 @@ import 'bg_sync.dart';
 import 'db.dart';
 import 'e2e.dart';
 import 'notify.dart';
+import 'prefs.dart';
 import 'push.dart';
 import 'sync.dart';
 import '../widgets/profile_photo.dart';
@@ -59,6 +60,7 @@ class AppPrefs {
     agentMode.value = await _storage.read(key: 'naaksu.${Config.profile}.agentMode') ?? 'private';
     CallManager.noiseSuppression = await _storage.read(key: 'naaksu.prefs.noise') != 'off';
     await NotifyPrefs.load();
+    await Prefs.load();
   }
 
   static Future<void> setTheme(ThemeMode m) async {

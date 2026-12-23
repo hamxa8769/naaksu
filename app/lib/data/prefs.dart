@@ -1,0 +1,110 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+/// Settings kept on this device (Privacy, Chats, Storage and data, App lock).
+class Prefs {
+  static const _storage = FlutterSecureStorage();
+
+  /// Blue ticks. Off: others do not see when I read their messages, and I do
+  /// not see theirs (groups still get them, as on WhatsApp).
+  static final readReceipts = ValueNotifier(true);
+
+  /// Who may add me to groups: "all" or "contacts".
+  static final groupAdd = ValueNotifier('all');
+
+  /// App lock: -1 off, else seconds in the background before it locks.
+  static final appLock = ValueNotifier(-1);
+
+  /// Auto-download per kind: "always", "wifi" or "never".
+  static final autoImage = ValueNotifier('always');
+  static final autoAudio = ValueNotifier('always');
+  static final autoVideo = ValueNotifier('wifi');
+  static final autoFile = ValueNotifier('wifi');
+
+  /// Enter sends the message (default on computers).
+  static final enterSends = ValueNotifier(_desktop);
+
+  /// Chat text size: 0.9, 1.0, 1.15 or 1.3.
+  static final fontScale = ValueNotifier(1.0);
+
+  /// Groups I was added to against my "who can add me" setting: their
+  /// messages are dropped.
+  static final declinedGroups = ValueNotifier<Set<String>>({});
+
+  static bool get _desktop =>
+      !kIsWeb && (defaultTargetPlatform == TargetPlatform.windows || defaultTargetPlatform == TargetPlatform.macOS || defaultTargetPlatform == TargetPlatform.linux);
+
+  static const _p = 'naaksu.prefs.';
+
+  static Future<String?> _read(String k) async {
+    try {
+      return await _storage.read(key: '$_p$k');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Saving a setting must never break what it is part of (a missing
+  /// keystore, a test without plugins): the value still applies for now.
+  static Future<void> _write(String key, String value) async {
+    try {
+      await _storage.write(key: '$_p$key', value: value);
+    } catch (e) {
+      debugPrint('prefs: $key not saved: $e');
+    }
+  }
+
+  static Future<void> load() async {
+    readReceipts.value = await _read('readReceipts') != 'off';
+    groupAdd.value = await _read('groupAdd') ?? 'all';
+    appLock.value = int.tryParse(await _read('appLock') ?? '') ?? -1;
+    autoImage.value = await _read('autoImage') ?? 'always';
+    autoAudio.value = await _read('autoAudio') ?? 'always';
+    autoVideo.value = await _read('autoVideo') ?? 'wifi';
+    autoFile.value = await _read('autoFile') ?? 'wifi';
+    final e = await _read('enterSends');
+    enterSends.value = e == null ? _desktop : e == 'on';
+    fontScale.value = double.tryParse(await _read('fontScale') ?? '') ?? 1.0;
+    final d = await _read('declinedGroups');
+    declinedGroups.value = {if (d != null && d.isNotEmpty) ...d.split(',')};
+  }
+
+  static Future<void> setBool(ValueNotifier<bool> n, String key, bool v) async {
+    n.value = v;
+    await _write(key, v ? 'on' : 'off');
+  }
+
+  static Future<void> setString(ValueNotifier<String> n, String key, String v) async {
+    n.value = v;
+    await _write(key, v);
+  }
+
+  static Future<void> setReadReceipts(bool v) => setBool(readReceipts, 'readReceipts', v);
+  static Future<void> setGroupAdd(String v) => setString(groupAdd, 'groupAdd', v);
+  static Future<void> setEnterSends(bool v) => setBool(enterSends, 'enterSends', v);
+
+  static Future<void> setAppLock(int seconds) async {
+    appLock.value = seconds;
+    await _write('appLock', '$seconds');
+  }
+
+  static Future<void> setFontScale(double v) async {
+    fontScale.value = v;
+    await _write('fontScale', '$v');
+  }
+
+  static Future<void> declineGroup(String id) async {
+    declinedGroups.value = {...declinedGroups.value, id};
+    await _write('declinedGroups', declinedGroups.value.join(','));
+  }
+
+  /// The auto-download notifier for a message kind.
+  static ValueNotifier<String> autoFor(String kind) => switch (kind) {
+        'image' => autoImage,
+        'voice' => autoAudio,
+        'video' => autoVideo,
+        _ => autoFile,
+      };
+
+  static const autoKeys = {'image': 'autoImage', 'voice': 'autoAudio', 'video': 'autoVideo', 'file': 'autoFile'};
+}
