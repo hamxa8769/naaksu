@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/notify.dart';
@@ -8,6 +9,9 @@ import '../data/sync.dart';
 import '../theme.dart';
 import 'chat.dart';
 import 'chat_list.dart';
+import '../widgets/chat_pane.dart';
+import '../widgets/common.dart';
+import '../widgets/logo.dart';
 import 'new_chat.dart';
 import 'settings.dart';
 import 'starred.dart';
@@ -55,6 +59,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void dispose() {
     _taps?.cancel();
     _sel.dispose();
+    _open.dispose();
     super.dispose();
   }
 
@@ -70,7 +75,95 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
 
-  Widget _scaffold(BuildContext context, Set<String> sel) {
+  /// The chat open in the right-hand pane on a computer.
+  final _open = ValueNotifier<String?>(null);
+
+  Widget _scaffold(BuildContext context, Set<String> sel) => LayoutBuilder(
+        builder: (context, box) => box.maxWidth >= 900 ? _desktop(context, sel) : _phone(context, sel),
+      );
+
+  /// WhatsApp Desktop's layout: a rail, the list, and the open chat.
+  Widget _desktop(BuildContext context, Set<String> sel) {
+    final s = Services.of(context);
+    void go(int i) => setState(() {
+          _tab = i;
+          _sel.value = {};
+        });
+    return ChatPaneScope(
+      current: _open,
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.keyN, control: true): () => _newChat(context),
+          const SingleActivator(LogicalKeyboardKey.keyN, control: true, shift: true): () => startNewGroup(context),
+          const SingleActivator(LogicalKeyboardKey.keyF, control: true): () => setState(() {
+                _tab = 0;
+                _searching = true;
+              }),
+          const SingleActivator(LogicalKeyboardKey.escape): () => _open.value = null,
+          const SingleActivator(LogicalKeyboardKey.comma, control: true): () =>
+              Navigator.of(context).push(MaterialPageRoute(builder: (_) => SettingsScreen(onSignOut: widget.onSignOut))),
+          for (var i = 0; i < 4; i++) SingleActivator(LogicalKeyboardKey(LogicalKeyboardKey.digit1.keyId + i), control: true): () => go(i),
+        },
+        child: Focus(
+          autofocus: true,
+          child: Scaffold(
+            body: Row(children: [
+              NavigationRail(
+                selectedIndex: _tab,
+                onDestinationSelected: go,
+                labelType: NavigationRailLabelType.all,
+                leading: const Padding(padding: EdgeInsets.only(top: 8, bottom: 12), child: NaaksuLogo(size: 40)),
+                trailing: Expanded(
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 16),
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        IconButton(
+                          tooltip: tr('Starred messages', 'Starred messages'),
+                          icon: const Icon(Icons.star_outline_rounded),
+                          onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StarredScreen())),
+                        ),
+                        IconButton(
+                          tooltip: 'Settings (Ctrl+,)',
+                          icon: const Icon(Icons.settings_outlined),
+                          onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SettingsScreen(onSignOut: widget.onSignOut))),
+                        ),
+                        const SizedBox(height: 8),
+                        Tooltip(message: '${s.myName}\n${s.myPhone}', child: Avatar(name: s.myName, seed: s.myId, size: 36)),
+                      ]),
+                    ),
+                  ),
+                ),
+                destinations: const [
+                  NavigationRailDestination(icon: Icon(Icons.chat_bubble_outline_rounded), selectedIcon: Icon(Icons.chat_bubble_rounded), label: Text('Chats')),
+                  NavigationRailDestination(icon: Icon(Icons.blur_circular_outlined), selectedIcon: Icon(Icons.blur_circular_rounded), label: Text('Updates')),
+                  NavigationRailDestination(icon: Icon(Icons.call_outlined), selectedIcon: Icon(Icons.call_rounded), label: Text('Calls')),
+                  NavigationRailDestination(icon: Icon(Icons.auto_awesome_outlined), selectedIcon: Icon(Icons.auto_awesome_rounded), label: Text('Agent')),
+                ],
+              ),
+              const VerticalDivider(width: 1),
+              SizedBox(width: 400, child: _phone(context, sel, desktop: true)),
+              const VerticalDivider(width: 1),
+              Expanded(
+                child: ValueListenableBuilder<String?>(
+                  valueListenable: _open,
+                  builder: (context, id, _) => id == null
+                      ? const _DesktopWelcome()
+                      : Navigator(
+                          key: ValueKey(id),
+                          onGenerateRoute: (_) => MaterialPageRoute(builder: (_) => ChatScreen(peerId: id)),
+                        ),
+                ),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _phone(BuildContext context, Set<String> sel, {bool desktop = false}) {
     final s = Services.of(context);
     return Scaffold(
       appBar: sel.isNotEmpty && _tab == 0 ? chatSelectionBar(context, _sel) : AppBar(
@@ -140,7 +233,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         _ => null,
       },
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: desktop ? null : NavigationBar(
         selectedIndex: _tab,
         onDestinationSelected: (i) => setState(() {
           _tab = i;
@@ -187,9 +280,54 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _newChat(BuildContext context) async {
     final peerId = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const NewChatScreen()));
-    if (peerId != null && context.mounted) {
-      Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatScreen(peerId: peerId)));
-    }
+    if (peerId != null && context.mounted) await openChat(context, peerId);
   }
 }
 
+
+/// The right-hand pane before a chat is chosen.
+class _DesktopWelcome extends StatelessWidget {
+  const _DesktopWelcome();
+
+  @override
+  Widget build(BuildContext context) {
+    final hint = Theme.of(context).hintColor;
+    return ColoredBox(
+      color: Theme.of(context).colorScheme.surfaceContainerLowest,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const NaaksuLogo(size: 96),
+            const SizedBox(height: 20),
+            Text(tr('Naaksu computer par', 'Naaksu for desktop'), style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 10),
+            Text(tr('Baayen taraf se chat chunein, ya Ctrl+N se nayi chat shuru karein.', 'Pick a chat on the left, or press Ctrl+N to start a new one.'),
+                textAlign: TextAlign.center, style: TextStyle(color: hint)),
+            const SizedBox(height: 24),
+            Wrap(spacing: 18, runSpacing: 8, alignment: WrapAlignment.center, children: [
+              for (final (k, v) in [
+                ('Ctrl+N', tr('Nayi chat', 'New chat')),
+                ('Ctrl+Shift+N', tr('Naya group', 'New group')),
+                ('Ctrl+F', tr('Talaash', 'Search')),
+                ('Ctrl+1…4', tr('Tabs', 'Tabs')),
+                ('Esc', tr('Chat band', 'Close chat')),
+                ('Ctrl+,', 'Settings'),
+              ])
+                Text.rich(TextSpan(children: [
+                  TextSpan(text: k, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  TextSpan(text: '  $v', style: TextStyle(color: hint)),
+                ])),
+            ]),
+            const SizedBox(height: 32),
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.lock_rounded, size: 14, color: hint),
+              const SizedBox(width: 6),
+              Text(tr('Aap ke messages end-to-end encrypted hain', 'Your messages are end-to-end encrypted'), style: TextStyle(color: hint, fontSize: 13)),
+            ]),
+          ]),
+        ),
+      ),
+    );
+  }
+}

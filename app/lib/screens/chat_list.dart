@@ -6,6 +6,7 @@ import '../data/session.dart';
 import '../l10n.dart';
 import '../theme.dart';
 import '../widgets/chat_lock.dart';
+import '../widgets/chat_pane.dart';
 import '../widgets/common.dart';
 import 'chat.dart';
 import 'group.dart' show GroupAvatar;
@@ -21,6 +22,12 @@ bool isMuted(Chat c) => c.mutedUntil > DateTime.now().millisecondsSinceEpoch;
 Future<void> openChat(BuildContext context, String peerId, {bool unlocked = false}) async {
   final c = await Services.of(context).db.chat(peerId);
   if (!unlocked && (c?.locked ?? false) && !await ChatLock.unlock()) return;
+  if (!context.mounted) return;
+  final pane = ChatPaneScope.read(context);
+  if (pane != null) {
+    pane.value = peerId; // a computer: open it beside the list
+    return;
+  }
   if (context.mounted) await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatScreen(peerId: peerId)));
 }
 
@@ -165,6 +172,7 @@ class _ChatListState extends State<ChatList> {
                       online: presence[rows[i].chat.peerId]?.online ?? false,
                       typing: typing[rows[i].chat.peerId],
                       selected: selected.contains(rows[i].chat.peerId),
+                      active: ChatPaneScope.maybeOf(context)?.value == rows[i].chat.peerId,
                       onTap: () => _tap(rows[i]),
                       onHold: () => _hold(rows[i]),
                     ),
@@ -251,6 +259,7 @@ class ChatTile extends StatelessWidget {
   final ChatRow row;
   final bool online;
   final String? typing;
+  final bool active; // open in the chat pane (computers)
   final bool selected;
   final VoidCallback onTap;
   final VoidCallback onHold;
@@ -262,6 +271,7 @@ class ChatTile extends StatelessWidget {
     required this.onHold,
     this.typing,
     this.selected = false,
+    this.active = false,
   });
 
   @override
@@ -273,7 +283,7 @@ class ChatTile extends StatelessWidget {
     final unread = c.unread > 0 || c.markedUnread;
     final badge = muted ? hint : Brand.crimson;
     return Material(
-      color: selected ? Brand.crimson.withValues(alpha: 0.12) : Colors.transparent,
+      color: selected ? Brand.crimson.withValues(alpha: 0.12) : (active ? theme.colorScheme.onSurface.withValues(alpha: 0.07) : Colors.transparent),
       child: InkWell(
         onTap: onTap,
         onLongPress: onHold,
