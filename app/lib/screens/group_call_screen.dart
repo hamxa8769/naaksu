@@ -1,6 +1,8 @@
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/companion.dart';
+
 import '../calls/group_call.dart';
 import '../data/db.dart';
 import '../data/db_social.dart';
@@ -66,6 +68,7 @@ class _GroupCallScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    MascotTopics.at(context, 'call');
     final sv = Services.of(context);
     final gc = sv.groupCalls;
     return Material(

@@ -1,6 +1,8 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/companion.dart';
+
 import '../calls/ringer.dart';
 import '../config.dart';
 import '../data/api.dart';
@@ -165,6 +167,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    MascotTopics.at(context, 'settings');
     final s = Services.of(context);
     final me = _me;
     return Scaffold(

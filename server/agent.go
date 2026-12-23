@@ -159,7 +159,7 @@ const maxAgentBody = 1 << 20
 
 // agentInfo tells the app which AI smart mode uses, so the opt-in dialog can name it.
 func (s *Server) agentInfo(w http.ResponseWriter, r *http.Request, u *User) {
-	writeJSON(w, http.StatusOK, map[string]any{"enabled": s.agent != nil, "name": s.agentName})
+	writeJSON(w, http.StatusOK, map[string]any{"enabled": s.agent != nil, "name": s.agentName, "mascot": s.mascot != nil})
 }
 
 func (s *Server) agentStep(w http.ResponseWriter, r *http.Request, u *User) {

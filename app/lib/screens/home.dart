@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/companion.dart';
+
 import '../data/notify.dart';
 import '../data/session.dart';
 import '../data/sync.dart';
@@ -78,9 +80,12 @@ class _HomeScreenState extends State<HomeScreen> {
   /// The chat open in the right-hand pane on a computer.
   final _open = ValueNotifier<String?>(null);
 
-  Widget _scaffold(BuildContext context, Set<String> sel) => LayoutBuilder(
-        builder: (context, box) => box.maxWidth >= 900 ? _desktop(context, sel) : _phone(context, sel),
-      );
+  Widget _scaffold(BuildContext context, Set<String> sel) {
+    MascotTopics.at(context, const ['chats', 'updates', 'calls', 'agent'][_tab]);
+    return LayoutBuilder(
+      builder: (context, box) => box.maxWidth >= 900 ? _desktop(context, sel) : _phone(context, sel),
+    );
+  }
 
   /// WhatsApp Desktop's layout: a rail, the list, and the open chat.
   Widget _desktop(BuildContext context, Set<String> sel) {

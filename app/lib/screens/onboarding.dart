@@ -14,6 +14,7 @@ import '../theme.dart';
 import '../widgets/brand.dart';
 import '../widgets/legal_links.dart';
 import '../widgets/logo.dart';
+import '../widgets/companion.dart';
 import '../widgets/mascot.dart';
 import '../widgets/server_dialog.dart';
 
@@ -59,7 +60,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     super.initState();
     L10n.lang.addListener(_languageChanged);
     _askSignInMethods();
+    // The mascot reacts to typing and slices deleted letters (never the password).
+    _unwatch = [for (final c in [_phone, _email, _code, _name, _about]) MascotSignals.watch(c)];
   }
+
+  late final List<VoidCallback> _unwatch;
 
   Future<void> _askSignInMethods() async {
     final m = await _api.signInMethods();
@@ -85,6 +90,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   @override
   void dispose() {
     L10n.lang.removeListener(_languageChanged);
+    for (final stop in _unwatch) {
+      stop();
+    }
+    MascotSignals.pointer.value = null;
     _resendTimer?.cancel();
     for (final c in [_phone, _email, _code, _name, _about, _backupPassword]) {
       c.dispose();
@@ -325,6 +334,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   @override
   Widget build(BuildContext context) {
+    MascotTopics.at(context, 'signup'); // signup has its own mascot
     final theme = Theme.of(context);
     return PopScope(
       canPop: !_canGoBack,
@@ -335,8 +345,17 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         value: SystemUiOverlayStyle.light,
         child: Scaffold(
           backgroundColor: Brand.charcoal,
-          body: LayoutBuilder(
-            builder: (context, box) => box.maxWidth >= 840 ? _wide(theme) : _narrow(theme, box.maxHeight),
+          // The mascot's eyes follow the mouse or finger; a tap startles him.
+          body: Listener(
+            onPointerHover: (e) => MascotSignals.pointer.value = e.position,
+            onPointerMove: (e) => MascotSignals.pointer.value = e.position,
+            onPointerDown: (e) {
+              MascotSignals.pointer.value = e.position;
+              MascotSignals.taps.add(e.position);
+            },
+            child: LayoutBuilder(
+              builder: (context, box) => box.maxWidth >= 840 ? _wide(theme) : _narrow(theme, box.maxHeight),
+            ),
           ),
         ),
       ),
@@ -444,7 +463,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 height: gap,
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-                  child: Align(alignment: Alignment.bottomLeft, child: NaaksuGuide(message: _guideLine, size: 96)),
+                  child: Align(alignment: Alignment.bottomLeft, child: NaaksuGuide(message: _guideLine, voice: _guideVoice, size: 96, roam: 36)),
                 ),
               ),
             sheet,
@@ -467,11 +486,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     };
   }
 
+  /// Which recorded line goes with [_guideLine].
+  String get _guideVoice => _error != null ? 'error' : _step.name;
+
   /// The mascot, name and what Naaksu stands for.
   Widget _brandStory({required double logo}) => Column(mainAxisSize: MainAxisSize.min, children: [
         ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 440),
-          child: NaaksuGuide(message: _guideLine, size: logo * 1.25),
+          child: NaaksuGuide(message: _guideLine, voice: _guideVoice, size: logo * 1.25, roam: 70),
         ),
         const SizedBox(height: 22),
         GestureDetector(

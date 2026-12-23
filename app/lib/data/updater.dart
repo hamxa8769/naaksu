@@ -129,7 +129,7 @@ class Updater {
   /// The newest GitHub release: its latest.json says the version, notes and
   /// checksums; its assets are the installers.
   static Future<AppUpdate?> _fromGitHub() async {
-    if (repo.isEmpty) return null;
+    if (repo.isEmpty || kIsWeb) return null; // the web app reloads itself; GitHub blocks it anyway (CORS)
     try {
       final r = await http.get(Uri.parse('https://api.github.com/repos/$repo/releases/latest'),
           headers: {'Accept': 'application/vnd.github+json'}).timeout(const Duration(seconds: 10));

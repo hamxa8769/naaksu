@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/companion.dart';
+
 import '../calls/call_audio.dart';
 import '../calls/call_manager.dart';
 import '../calls/voice_fx.dart';
@@ -85,6 +87,7 @@ class _CallScreenState extends State<CallScreen> with _Ticking {
 
   @override
   Widget build(BuildContext context) {
+    MascotTopics.at(context, 'call');
     final s = Services.of(context);
     final cm = s.calls;
     final c = widget.info;

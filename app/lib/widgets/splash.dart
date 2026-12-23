@@ -55,7 +55,7 @@ class _AppSplashState extends State<AppSplash> with TickerProviderStateMixin {
                         bob: t >= 1 ? -_bounce(phase) * 3 : 0,
                         wave: t >= 1 ? 1 : 0,
                         wavePhase: phase * 2,
-                        look: 0.3,
+                        lookX: 0.3,
                       )),
                     ),
                   ),

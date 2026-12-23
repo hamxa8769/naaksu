@@ -309,6 +309,23 @@ class Api implements KeyServer, BlobServer {
 
   /// One step of the agent: sends the conversation, returns the model's reply
   /// (role, content blocks, stop_reason) in the server's common format.
+  /// One turn of talking with the mascot: [audio] (base64) or [text] in, his
+  /// answer out (heard, reply, and audio when [voice]).
+  Future<Map<String, dynamic>> mascotTalk({String? audio, String? mime, String? text, required String lang, required String topic, List<Map<String, String>> history = const [], bool voice = true}) =>
+      _send(
+          _http.post(Config.api('/v1/mascot/talk'),
+              headers: _headers,
+              body: jsonEncode({
+                'audio': ?audio,
+                'mime': ?mime,
+                'text': ?text,
+                'lang': lang,
+                'topic': topic,
+                'history': history,
+                'voice': voice,
+              })),
+          timeout: const Duration(minutes: 2));
+
   Future<Map<String, dynamic>> agentStep(List<Map<String, dynamic>> messages) async {
     final http.Response r;
     try {

@@ -9,6 +9,7 @@ import 'screens/home.dart';
 import 'screens/onboarding.dart';
 import 'theme.dart';
 import 'widgets/app_lock.dart';
+import 'widgets/companion.dart';
 import 'widgets/splash.dart';
 import 'widgets/update_ui.dart';
 import 'data/updater.dart';
@@ -113,6 +114,8 @@ class _NaaksuAppState extends State<NaaksuApp> with WidgetsBindingObserver {
         darkTheme: buildTheme(Brightness.dark),
         themeMode: mode,
         home: home,
+        navigatorKey: services == null ? null : MascotHub.keyFor(services),
+        navigatorObservers: [MascotTopics()],
         // Calls show above every screen.
         builder: (context, child) {
           // Settings → Chats → Font size, on top of the phone's own setting.
@@ -125,7 +128,8 @@ class _NaaksuAppState extends State<NaaksuApp> with WidgetsBindingObserver {
           );
           if (services == null) return UpdateGate(child: scaled);
           // Calls show above every screen, the app lock included.
-          return UpdateGate(child: CallOverlay(child: GroupCallOverlay(child: AppLockGate(child: scaled))));
+          // The mascot strolls above every screen, below calls and the app lock.
+          return UpdateGate(child: CallOverlay(child: GroupCallOverlay(child: AppLockGate(child: MascotCompanion(child: scaled)))));
         },
       ),
     );

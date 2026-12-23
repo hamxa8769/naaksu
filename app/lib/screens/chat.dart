@@ -8,6 +8,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../widgets/companion.dart';
 import 'package:record/record.dart';
 
 import '../data/db.dart';
@@ -593,6 +595,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   Widget build(BuildContext context) {
+    MascotTopics.at(context, 'chat');
     final selecting = _selected.isNotEmpty;
     return PopScope(
       canPop: !selecting && _editing == null,

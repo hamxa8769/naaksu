@@ -16,6 +16,8 @@ import 'notify.dart';
 import 'prefs.dart';
 import 'push.dart';
 import 'sync.dart';
+import '../widgets/companion.dart';
+import '../widgets/mascot_voice.dart';
 import '../widgets/profile_photo.dart';
 
 /// Everything a signed-in user needs, created once after login.
@@ -64,6 +66,8 @@ class AppPrefs {
     CallManager.noiseSuppression = await _storage.read(key: 'naaksu.prefs.noise') != 'off';
     await NotifyPrefs.load();
     await Prefs.load();
+    await MascotVoice.load();
+    await MascotHub.load();
   }
 
   static Future<void> setTheme(ThemeMode m) async {

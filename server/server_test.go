@@ -51,6 +51,12 @@ func newTestServer(t *testing.T) *httptest.Server {
 
 func newTestServerStore(t *testing.T) (*httptest.Server, DB) {
 	t.Helper()
+	ts, s := newTestServerFull(t)
+	return ts, s.store
+}
+
+func newTestServerFull(t *testing.T) (*httptest.Server, *Server) {
+	t.Helper()
 	store := testDB(t)
 	blobs, err := NewBlobStore(t.TempDir(), nil)
 	if err != nil {
@@ -59,7 +65,7 @@ func newTestServerStore(t *testing.T) (*httptest.Server, DB) {
 	s := &Server{store: store, hub: NewHub(store), blobs: blobs, dev: true}
 	ts := httptest.NewServer(s.routes())
 	t.Cleanup(ts.Close)
-	return ts, store
+	return ts, s
 }
 
 func postJSON(t *testing.T, url string, body any, out any) int {

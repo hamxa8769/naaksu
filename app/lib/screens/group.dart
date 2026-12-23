@@ -3,6 +3,8 @@ import 'package:intl/intl.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/companion.dart';
+
 import '../data/db.dart';
 import '../data/db_social.dart';
 import '../data/group_rules.dart';
@@ -111,6 +113,7 @@ class GroupInfoScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    MascotTopics.at(context, 'group');
     final s = Services.of(context);
     return Scaffold(
       appBar: AppBar(title: Text(tr('Group info', 'Group info'))),

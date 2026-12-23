@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../widgets/companion.dart';
 import 'package:flutter/services.dart';
 
 import '../data/db.dart';
@@ -162,6 +164,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
 
   @override
   Widget build(BuildContext context) {
+    MascotTopics.at(context, 'contact');
     final s = Services.of(context);
     final c = Theme.of(context).extension<ChatColors>()!;
     return Scaffold(
