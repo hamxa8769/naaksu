@@ -7,6 +7,7 @@ import '../l10n.dart';
 import '../theme.dart';
 import '../widgets/chat_lock.dart';
 import '../widgets/chat_pane.dart';
+import '../widgets/update_ui.dart';
 import '../widgets/common.dart';
 import 'chat.dart';
 import 'group.dart' show GroupAvatar;
@@ -107,6 +108,7 @@ class _ChatListState extends State<ChatList> {
             builder: (context, presence, _) => ValueListenableBuilder(
               valueListenable: s.sync.typing,
               builder: (context, typing, _) => CustomScrollView(slivers: [
+                if (widget.shelf == ChatShelf.main) const SliverToBoxAdapter(child: UpdateBanner()),
                 if (main && q.isEmpty)
                   SliverToBoxAdapter(
                     child: SingleChildScrollView(

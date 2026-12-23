@@ -58,6 +58,11 @@ android {
         versionName = flutter.versionName
     }
 
+    // The APK from our own server can install its updates (see src/sideload).
+    if (project.hasProperty("sideload")) {
+        sourceSets.getByName("release").manifest.srcFile("src/sideload/AndroidManifest.xml")
+    }
+
     buildTypes {
         release {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")

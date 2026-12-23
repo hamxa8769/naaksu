@@ -6,13 +6,17 @@
 param(
     [string]$Server = 'https://naaksu.duckdns.org',
     [ValidateSet('all', 'windows', 'android')][string]$Only = 'all',
-    [string]$TurnUrl = '', [string]$TurnUser = '', [string]$TurnPass = ''
+    [string]$TurnUrl = '', [string]$TurnUser = '', [string]$TurnPass = '',
+    # In-app update: what is new (shown in the app), and the oldest build still allowed.
+    [string]$NotesUr = 'Naye features aur behtari', [string]$NotesEn = 'New features and fixes', [int]$MinBuild = 0
 )
 $ErrorActionPreference = 'Stop'
 $app = Split-Path $PSScriptRoot
 $dist = Join-Path (Split-Path $app) 'dist'
 New-Item -ItemType Directory -Force $dist | Out-Null
-$version = ((Select-String -Path "$app\pubspec.yaml" -Pattern '^version:\s*([\d.]+)').Matches[0].Groups[1]).Value
+$m = (Select-String -Path "$app\pubspec.yaml" -Pattern '^version:\s*([\d.]+)\+(\d+)').Matches[0]
+$version = $m.Groups[1].Value
+$build = [int]$m.Groups[2].Value
 $defines = @("--dart-define=SERVER=$Server")
 if ($TurnUrl) { $defines += "--dart-define=TURN_URL=$TurnUrl", "--dart-define=TURN_USER=$TurnUser", "--dart-define=TURN_PASS=$TurnPass" }
 
@@ -41,9 +45,24 @@ try {
         if ($LASTEXITCODE) { throw 'Installer build failed' }
     }
     if ($Only -ne 'windows') {
-        & $flutter build apk --release @defines
+        # -P sideload=true: this APK may install its own updates (Play builds may not).
+        & $flutter build apk --release @defines --android-project-arg sideload=true
         if ($LASTEXITCODE) { throw 'Android build failed' }
         Copy-Item "$app\build\app\outputs\flutter-apk\app-release.apk" "$dist\Naaksu-$version.apk" -Force
     }
 } finally { Pop-Location }
+
+# latest.json for in-app updates: copy it and the installers to the server's
+# updates directory (see server/updates.go). Bump "version: x.y.z+BUILD" in
+# pubspec.yaml before every release: the app updates when BUILD is higher.
+$files = @{}; $sums = @{}
+foreach ($p in @(@('android', "Naaksu-$version.apk"), @('windows', "Naaksu-Setup-$version.exe"))) {
+    $path = Join-Path $dist $p[1]
+    if (Test-Path $path) {
+        $files[$p[0]] = $p[1]
+        $sums[$p[0]] = (Get-FileHash -Algorithm SHA256 $path).Hash.ToLower()
+    }
+}
+$latest = [ordered]@{ version = $version; build = $build; min = $MinBuild; notes = @{ ur = $NotesUr; en = $NotesEn }; files = $files; sha256 = $sums }
+$latest | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 (Join-Path $dist 'latest.json')
 Get-ChildItem $dist | ForEach-Object { '{0}  {1:N1} MB' -f $_.FullName, ($_.Length / 1MB) }

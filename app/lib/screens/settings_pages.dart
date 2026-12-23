@@ -20,6 +20,8 @@ import '../widgets/common.dart';
 import '../widgets/legal_links.dart';
 import '../widgets/media_widgets.dart' show fileSize;
 import 'backup.dart';
+import '../data/updater.dart';
+import '../widgets/update_ui.dart';
 import 'status.dart' show StatusPrivacyPage, statusAudienceName;
 import 'call_screen.dart' show pickVoiceFx;
 import '../calls/voice_fx.dart';
@@ -769,11 +771,27 @@ class HelpPage extends StatelessWidget {
             trailing: const Icon(Icons.open_in_new_rounded, size: 18),
             onTap: () => openLegalPage(context, 'privacy'),
           ),
+          FutureBuilder<String>(
+            future: Updater.myVersion(),
+            builder: (context, v) => ListTile(
+              leading: const Icon(Icons.info_outline_rounded),
+              title: Text(tr('App ki maloomat', 'App info')),
+              subtitle: Text('Naaksu ${v.data ?? version}'),
+              onTap: () => showLicensePage(context: context, applicationName: 'Naaksu', applicationVersion: v.data ?? version),
+            ),
+          ),
           ListTile(
-            leading: const Icon(Icons.info_outline_rounded),
-            title: Text(tr('App ki maloomat', 'App info')),
-            subtitle: const Text('Naaksu $version'),
-            onTap: () => showLicensePage(context: context, applicationName: 'Naaksu', applicationVersion: version),
+            leading: const Icon(Icons.system_update_rounded),
+            title: Text(tr('Update check karein', 'Check for updates')),
+            onTap: () async {
+              final u = await Updater.check();
+              if (!context.mounted) return;
+              if (u == null) {
+                _toast(context, tr('Aap ke paas naya tareen version hai', 'You have the latest version'));
+              } else {
+                await showUpdateDialog(context, u);
+              }
+            },
           ),
         ]),
       );

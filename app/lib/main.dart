@@ -9,6 +9,8 @@ import 'screens/home.dart';
 import 'screens/onboarding.dart';
 import 'theme.dart';
 import 'widgets/app_lock.dart';
+import 'widgets/update_ui.dart';
+import 'data/updater.dart';
 import 'l10n.dart';
 
 void main() {
@@ -37,6 +39,7 @@ class _NaaksuAppState extends State<NaaksuApp> with WidgetsBindingObserver {
 
   Future<void> _restore() async {
     await AppPrefs.load();
+    Updater.start(); // in-app updates: is a newer version out?
     final s = await SessionStore.load();
     final services = _services = s == null ? null : _open(s);
     // Opened by accepting a call: show the call, not the chats.
@@ -112,9 +115,9 @@ class _NaaksuAppState extends State<NaaksuApp> with WidgetsBindingObserver {
               return MediaQuery(data: mq.copyWith(textScaler: TextScaler.linear(mq.textScaler.scale(1) * f)), child: child!);
             },
           );
-          if (services == null) return scaled;
+          if (services == null) return UpdateGate(child: scaled);
           // Calls show above every screen, the app lock included.
-          return CallOverlay(child: GroupCallOverlay(child: AppLockGate(child: scaled)));
+          return UpdateGate(child: CallOverlay(child: GroupCallOverlay(child: AppLockGate(child: scaled))));
         },
       ),
     );

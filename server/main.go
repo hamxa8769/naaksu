@@ -27,6 +27,7 @@ type Server struct {
 	limits     *abuseLimits
 	adminEmail string       // where abuse reports are mailed (optional)
 	review     *reviewLogin // store reviewers' fixed-code account (REVIEW_LOGIN), or nil
+	updates    updates      // in-app updates: latest.json and installers
 	dev        bool         // dev mode: OTP code is returned in the API response instead of sent by SMS
 }
 
@@ -35,6 +36,7 @@ func main() {
 	dbPath := flag.String("db", "chat.db", "SQLite database path")
 	dev := flag.Bool("dev", true, "dev mode: return OTP codes in API responses (no SMS)")
 	blobDir := flag.String("blobs", "blobs", "directory for encrypted attachments (when Supabase Storage is not set)")
+	updateDir := flag.String("updates", "updates", "directory with latest.json and the app installers for in-app updates")
 	bucket := flag.String("bucket", "naaksu-blobs", "private Supabase Storage bucket for attachments")
 	agentOn := flag.Bool("agent", true, "enable the AI agent proxy")
 	provider := flag.String("agent-provider", "auto", "auto (Gemini if GEMINI_API_KEY is set, else Claude), claude or gemini")
@@ -96,7 +98,7 @@ func main() {
 		pg.StartCleanup()
 	}
 	mail.Pass = os.Getenv("SMTP_PASS") // secrets via environment, not flags
-	s := &Server{store: store, hub: NewHub(store), blobs: blobs, mail: mail, dev: *dev, adminEmail: *adminEmail}
+	s := &Server{store: store, hub: NewHub(store), blobs: blobs, mail: mail, dev: *dev, adminEmail: *adminEmail, updates: updates{dir: *updateDir}}
 	if *dev && os.Getenv("NAAKSU_TEST_LIMITS") == "1" {
 		// Local test runs sign up dozens of accounts from one address.
 		s.limits = looseLimits()
@@ -172,6 +174,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /terms", servePage("terms.html"))
 	mux.HandleFunc("GET /delete-account", servePage("delete-account.html"))
 	mux.HandleFunc("GET /support", servePage("support.html"))
+	mux.HandleFunc("GET /v1/app/version", s.updates.version)
+	mux.HandleFunc("GET /downloads/{name}", s.updates.download)
 	mux.HandleFunc("GET /v1/auth/methods", s.signInMethods)
 	mux.HandleFunc("POST /v1/auth/request-otp", s.requestOTP)
 	mux.HandleFunc("POST /v1/auth/verify", s.verifyOTP)

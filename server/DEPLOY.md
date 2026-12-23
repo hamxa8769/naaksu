@@ -88,3 +88,15 @@ api.aapkadomain.com {
 ## Ek hi server process
 
 Real-time connections (WebSocket) server ki memory mein hain. Abhi ek hi process chalayein; do copies ek doosre ke users tak messages live nahi pahuncha sakti.
+
+## App ke andar update (in-app update)
+
+Naya version release karne ka tareeqa:
+
+1. `app/pubspec.yaml` mein `version: 1.0.1+2` jaisa naya number likhein. Aakhri hissa (`+2`) har release par barhayein: app isi se pehchanti hai ke update naya hai.
+2. Installers banayein, saath "kya naya hai" bhi:
+   `powershell -ExecutionPolicy Bypass -File app\tool\build_installers.ps1 -NotesUr "Naye stickers" -NotesEn "New stickers"`
+   Purane version ko band karna ho to `-MinBuild 2` bhi dein (us se purani app update ke baghair nahi chalegi).
+3. `dist\` se `latest.json`, `Naaksu-x.y.z.apk` aur `Naaksu-Setup-x.y.z.exe` server ke `updates/` folder mein copy karein (server ke chalne wale folder mein, ya `-updates /path`).
+
+Phir app khud batati hai: Android (seedhi APK) aur Windows par download, SHA-256 ki jaanch aur install; Google Play wali app Play ka apna update kholti hai; web page dobara load hota hai.
