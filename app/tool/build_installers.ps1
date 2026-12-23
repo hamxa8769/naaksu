@@ -69,8 +69,8 @@ $latest | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 (Join-Path $dist 
 Get-ChildItem $dist | ForEach-Object { '{0}  {1:N1} MB' -f $_.FullName, ($_.Length / 1MB) }
 
 if ($PublishLocal) {
-    $updates = Join-Path (Split-Path $app) local-data\updates
+    $updates = Join-Path (Split-Path $app) 'local-data\updates'
     New-Item -ItemType Directory -Force $updates | Out-Null
-    foreach ($f in @(latest.json) + @($files.Values)) { Copy-Item (Join-Path $dist $f) $updates -Force }
-    "Published to $updates: apps connected to local-server see the update."
+    foreach ($f in @('latest.json') + @($files.Values)) { Copy-Item (Join-Path $dist $f) $updates -Force }
+    "Published to ${updates}: apps connected to local-server see the update."
 }
