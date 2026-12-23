@@ -14,11 +14,14 @@ class AppUpdate {
   final String version;
   final int build, min;
   final String notes;
-  final String? file; // installer for this platform, served at /downloads/<file>
+  final String? file; // installer for this platform
   final String? sha256;
-  const AppUpdate({required this.version, required this.build, required this.min, required this.notes, this.file, this.sha256});
+  final Uri? source; // where the file is; null = our server's /downloads/<file>
+  const AppUpdate({required this.version, required this.build, required this.min, required this.notes, this.file, this.sha256, this.source});
 
-  Uri? get url => file == null ? null : Config.api('/downloads/$file');
+  Uri? get url => file == null ? null : (source ?? Config.api('/downloads/$file'));
+
+  AppUpdate withSource(Uri? u) => AppUpdate(version: version, build: build, min: min, notes: notes, file: file, sha256: sha256, source: u);
 }
 
 /// In-app updates: the server says what the newest version is; the app
@@ -66,18 +69,54 @@ class Updater {
     _timer = Timer.periodic(const Duration(hours: 12), (_) => check());
   }
 
-  /// Asks the server. Null when this is the newest version.
+  /// Releases are also published on GitHub (the public repository), so the
+  /// app finds updates even while no Naaksu server is online.
+  static const repo = String.fromEnvironment('UPDATE_REPO', defaultValue: 'hamxa8769/naaksu');
+
+  static String get _lang => L10n.lang.value == Lang.en ? 'en' : 'ur';
+
+  /// Asks our server and GitHub. Null when this is the newest version.
   static Future<AppUpdate?> check() async {
+    final found = (await Future.wait([_fromServer(), _fromGitHub()])).whereType<AppUpdate>().toList()
+      ..sort((a, b) => b.build.compareTo(a.build));
+    final mine = await myBuild();
+    final fresh = found.isNotEmpty && found.first.build > mine && mine > 0 ? found.first : null;
+    available.value = fresh;
+    return fresh;
+  }
+
+  static Future<AppUpdate?> _fromServer() async {
     try {
       final r = await http.get(Config.api('/v1/app/version')).timeout(const Duration(seconds: 10));
       if (r.statusCode != 200) return null;
-      final u = parse(jsonDecode(r.body) as Map<String, dynamic>, platformName, L10n.lang.value == Lang.en ? 'en' : 'ur');
-      final mine = await myBuild();
-      final fresh = u != null && u.build > mine && mine > 0 ? u : null;
-      available.value = fresh;
-      return fresh;
+      return parse(jsonDecode(r.body) as Map<String, dynamic>, platformName, _lang);
     } catch (e) {
-      debugPrint('update check: $e');
+      debugPrint('update check (server): $e');
+      return null;
+    }
+  }
+
+  /// The newest GitHub release: its latest.json says the version, notes and
+  /// checksums; its assets are the installers.
+  static Future<AppUpdate?> _fromGitHub() async {
+    if (repo.isEmpty) return null;
+    try {
+      final r = await http.get(Uri.parse('https://api.github.com/repos/$repo/releases/latest'),
+          headers: {'Accept': 'application/vnd.github+json'}).timeout(const Duration(seconds: 10));
+      if (r.statusCode != 200) return null;
+      final assets = {
+        for (final a in ((jsonDecode(r.body) as Map)['assets'] as List? ?? const []).cast<Map>())
+          a['name'] as String: a['browser_download_url'] as String,
+      };
+      final meta = assets['latest.json'];
+      if (meta == null) return null;
+      final m = await http.get(Uri.parse(meta)).timeout(const Duration(seconds: 15));
+      if (m.statusCode != 200) return null;
+      final u = parse(jsonDecode(utf8.decode(m.bodyBytes).replaceFirst('\uFEFF', '')) as Map<String, dynamic>, platformName, _lang);
+      final link = u?.file == null ? null : assets[u!.file];
+      return link == null ? null : u!.withSource(Uri.parse(link));
+    } catch (e) {
+      debugPrint('update check (GitHub): $e');
       return null;
     }
   }
