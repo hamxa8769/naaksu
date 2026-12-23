@@ -207,6 +207,11 @@ class Api implements KeyServer, BlobServer {
         body: jsonEncode({'userId': userId, 'reason': reason, 'note': note, 'messages': messages, 'block': block})));
   }
 
+  /// Part of a chat the person chose to send to support (text only).
+  Future<void> sendSupport(String note, List<Map<String, Object>> messages) async {
+    await _send(_http.post(Config.api('/v1/support'), headers: _headers, body: jsonEncode({'note': note, 'messages': messages})));
+  }
+
   /// Deletes the account and everything the server holds about it.
   Future<void> deleteAccount() async {
     await _send(_http.delete(Config.api('/v1/me'), headers: _headers, body: jsonEncode({'confirm': 'DELETE'})));

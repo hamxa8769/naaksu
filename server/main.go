@@ -30,6 +30,7 @@ type Server struct {
 	review     *reviewLogin // store reviewers' fixed-code account (REVIEW_LOGIN), or nil
 	updates    updates      // in-app updates: latest.json and installers
 	dev        bool         // dev mode: OTP code is returned in the API response instead of sent by SMS
+	admin      *adminAuth   // the admin dashboard (ADMIN_PASSWORD), nil when off
 }
 
 func main() {
@@ -131,6 +132,11 @@ func main() {
 			log.Fatalf("unknown -agent-provider %q (auto, claude, gemini)", p)
 		}
 	}
+	if p := os.Getenv("ADMIN_PASSWORD"); p != "" {
+		if s.admin = newAdminAuth(p); s.admin != nil {
+			log.Printf("admin: dashboard on at /admin")
+		}
+	}
 	if k := os.Getenv("GEMINI_API_KEY"); k != "" {
 		s.mascot = newMascotAI(k)
 		log.Printf("mascot: voice conversation on (Gemini)")
@@ -190,6 +196,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("PUT /v1/privacy", s.authed(s.putPrivacy))
 	mux.HandleFunc("PUT /v1/privacy/lastseen", s.authed(s.putLastSeenRule))
 	mux.HandleFunc("POST /v1/mascot/talk", s.authed(s.mascotTalk))
+	mux.HandleFunc("POST /v1/support", s.authed(s.postSupport))
+	s.routesForAdmin(mux)
 	mux.HandleFunc("PUT /v1/contacts", s.authed(s.putContacts))
 	mux.HandleFunc("PUT /v1/pin", s.authed(s.putPIN))
 	mux.HandleFunc("PUT /v1/me/handle", s.authed(s.putHandle))
@@ -289,6 +297,10 @@ func (s *Server) authed(next func(http.ResponseWriter, *http.Request, *User)) ht
 			writeErr(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
+		if s.store.IsBanned(u.ID) {
+			writeErr(w, http.StatusForbidden, "Yeh account band kar diya gaya hai")
+			return
+		}
 		next(w, r, u)
 	}
 }
@@ -314,6 +326,10 @@ func (s *Server) ws(w http.ResponseWriter, r *http.Request) {
 	u, err := s.store.UserForToken(tok)
 	if err != nil {
 		writeErr(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	if s.store.IsBanned(u.ID) {
+		writeErr(w, http.StatusForbidden, "Yeh account band kar diya gaya hai")
 		return
 	}
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})

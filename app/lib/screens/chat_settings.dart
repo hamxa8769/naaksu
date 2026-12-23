@@ -109,6 +109,62 @@ Future<void> exportChat(BuildContext context, String chatId, String title) async
   await saveCopy(utf8.encode(out.toString()), 'Naaksu chat - $title.txt');
 }
 
+/// The person chooses to send the last messages of this chat to Naaksu
+/// support (the only way support can see a chat: messages are end-to-end
+/// encrypted). They see exactly how much goes before agreeing.
+Future<void> sendChatToSupport(BuildContext context, String chatId, String title) async {
+  final s = Services.of(context);
+  final all = await s.db.lastMessages(chatId, 40);
+  final contacts = {for (final c in await s.db.allContacts()) c.id: c.name};
+  final msgs = [
+    for (final m in all)
+      if (m.kind != 'deleted' && m.kind != 'undecryptable')
+        {
+          'from': m.kind == 'system' ? '' : (m.fromMe ? s.myName : (contacts[m.senderId ?? m.chatId] ?? '')),
+          'me': m.fromMe,
+          'kind': m.kind,
+          'text': m.kind == 'system' ? L10n.known(m.body) : AppDb.previewOf(m),
+          'ts': m.ts,
+        },
+  ];
+  if (!context.mounted) return;
+  final note = TextEditingController();
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: Text(tr('Support ko chat bhejein', 'Send chat to support')),
+      content: SizedBox(
+        width: 400,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(tr(
+              '"$title" ke aakhri ${msgs.length} messages (sirf text; tasveerein aur files nahi) Naaksu support ko jayenge taake woh madad kar sake. Yeh sirf aap ki marzi se hota hai.',
+              'The last ${msgs.length} messages of "$title" (text only; no photos or files) go to Naaksu support so they can help. This happens only if you choose.')),
+          const SizedBox(height: 12),
+          TextField(
+            controller: note,
+            maxLength: 1000,
+            maxLines: 3,
+            decoration: InputDecoration(hintText: tr('Masla kya hai? (ikhtiyari)', 'What is the problem? (optional)'), border: const OutlineInputBorder()),
+          ),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('Rehne dein', 'Cancel'))),
+        FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(tr('Bhejein', 'Send'))),
+      ],
+    ),
+  );
+  final text = note.text.trim();
+  note.dispose();
+  if (ok != true || !context.mounted) return;
+  try {
+    await s.api.sendSupport(text, msgs);
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Support ko bhej diya', 'Sent to support'))));
+  } catch (e) {
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Nahi bhej sake: $e', 'Could not send: $e'))));
+  }
+}
+
 /// What a person's or group's info page offers for the chat itself.
 class ChatSettingsSection extends StatelessWidget {
   final String chatId;

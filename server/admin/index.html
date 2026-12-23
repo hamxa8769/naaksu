@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Naaksu Admin</title>
+<style>
+  :root { --crimson:#E63946; --mint:#1FB58A; --ink:#1B1C24; --bg:#F4F1EF; --card:#fff; --line:#E7E1DE; --muted:#7A716E; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink); }
+  button { font: inherit; cursor:pointer; }
+  .login { min-height:100vh; display:grid; place-items:center; background: radial-gradient(circle at 80% 0%, #5B1D26, var(--ink) 60%); }
+  .login form { background:#fff; padding:32px; border-radius:22px; width:min(380px, 92vw); box-shadow:0 20px 60px #0006; }
+  .logo { display:flex; align-items:center; gap:10px; font-weight:800; font-size:22px; }
+  .logo span { color:var(--crimson); }
+  .mark { width:36px; height:36px; border-radius:11px; background:var(--ink); display:grid; place-items:center; color:#fff; font-weight:900; }
+  input, select, textarea { font:inherit; padding:11px 13px; border:1px solid var(--line); border-radius:12px; width:100%; background:#fff; }
+  .btn { background:var(--crimson); color:#fff; border:0; padding:11px 16px; border-radius:12px; font-weight:700; }
+  .btn.ghost { background:transparent; color:var(--ink); border:1px solid var(--line); }
+  .btn.ok { background:var(--mint); }
+  .err { color:var(--crimson); font-size:14px; min-height:20px; margin:8px 0 0; }
+  .app { display:grid; grid-template-columns: 230px 1fr; min-height:100vh; }
+  nav { background:var(--ink); color:#fff; padding:20px 14px; display:flex; flex-direction:column; gap:4px; }
+  nav .logo { color:#fff; margin:0 6px 22px; }
+  nav button { text-align:left; background:transparent; color:#cfc8c5; border:0; padding:11px 12px; border-radius:11px; font-weight:600; }
+  nav button.on, nav button:hover { background:#ffffff14; color:#fff; }
+  nav .bottom { margin-top:auto; }
+  main { padding:26px 30px; overflow:auto; }
+  h1 { margin:0 0 4px; font-size:24px; }
+  .sub { color:var(--muted); margin:0 0 22px; font-size:14px; }
+  .cards { display:grid; grid-template-columns: repeat(auto-fill, minmax(170px,1fr)); gap:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:18px; }
+  .card .n { font-size:30px; font-weight:800; }
+  .card .l { color:var(--muted); font-size:13px; margin-top:2px; }
+  table { width:100%; border-collapse:collapse; background:#fff; border:1px solid var(--line); border-radius:16px; overflow:hidden; }
+  th, td { text-align:left; padding:11px 13px; border-bottom:1px solid var(--line); font-size:14px; vertical-align:top; }
+  th { background:#FAF8F7; color:var(--muted); font-weight:700; font-size:12.5px; text-transform:uppercase; letter-spacing:.03em; }
+  tr.click:hover td { background:#FBF6F5; cursor:pointer; }
+  .pill { display:inline-block; padding:2px 9px; border-radius:20px; font-size:12px; font-weight:700; background:#EEE; }
+  .pill.red { background:#FDE3E5; color:#B3202C; } .pill.green { background:#DDF5EC; color:#127A5C; } .pill.amber { background:#FFF1D6; color:#8A5A00; }
+  .toolbar { display:flex; gap:10px; margin-bottom:14px; }
+  .drawer { position:fixed; inset:0 0 0 auto; width:min(560px, 100vw); background:#fff; padding:24px; overflow:auto; transform:translateX(100%); transition:.2s; visibility:hidden; }
+  .drawer.open { transform:none; visibility:visible; box-shadow:-20px 0 60px #0003; }
+  .msgs { background:#F7F3F1; border-radius:14px; padding:12px; display:flex; flex-direction:column; gap:6px; max-height:340px; overflow:auto; }
+  .msg { max-width:85%; padding:7px 11px; border-radius:12px; background:#fff; font-size:14px; white-space:pre-wrap; word-break:break-word; }
+  .msg.me { align-self:flex-end; background:#FDE3E5; }
+  .msg small { display:block; color:var(--muted); font-size:11.5px; }
+  .note { background:#FFF6E5; border:1px solid #F3DDB0; padding:12px 14px; border-radius:14px; font-size:13.5px; color:#6B4A00; margin-bottom:16px; }
+  .kv { display:grid; grid-template-columns: 180px 1fr; gap:8px 14px; font-size:14px; }
+  .kv div:nth-child(odd) { color:var(--muted); }
+  .row { display:flex; gap:10px; flex-wrap:wrap; margin:14px 0; }
+  .empty { color:var(--muted); padding:20px; text-align:center; }
+  @media (max-width: 800px) { .app { grid-template-columns: 1fr; } nav { flex-direction:row; overflow:auto; } nav .logo, nav .bottom { display:none; } main { padding:18px; } }
+</style>
+</head>
+<body>
+<div id="login" class="login">
+  <form id="loginForm">
+    <div class="logo"><div class="mark">N</div>Naaksu<span>.</span> <b style="font-weight:600;color:var(--muted)">Admin</b></div>
+    <p class="sub" style="margin-top:10px">Server ke ADMIN_PASSWORD se login karein.</p>
+    <input id="pw" type="password" autocomplete="current-password" placeholder="Admin password" required>
+    <p id="loginErr" class="err"></p>
+    <button class="btn" style="width:100%" type="submit">Login</button>
+  </form>
+</div>
+
+<div id="app" class="app" hidden>
+  <nav>
+    <div class="logo"><div class="mark">N</div>Naaksu<span>.</span></div>
+    <button data-tab="overview" class="on">Overview</button>
+    <button data-tab="users">Users</button>
+    <button data-tab="reports">Reports</button>
+    <button data-tab="support">Support chats</button>
+    <button data-tab="settings">Server settings</button>
+    <div class="bottom"><button id="logout">Log out</button></div>
+  </nav>
+  <main id="main"></main>
+</div>
+
+<aside id="drawer" class="drawer"></aside>
+
+<script>
+'use strict';
+const $ = (s, el = document) => el.querySelector(s);
+let token = sessionStorage.getItem('naaksuAdmin') || '';
+
+// Everything from users is put on the page as text, never as HTML.
+function h(tag, attrs = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) el.append(k instanceof Node ? k : String(k));
+  return el;
+}
+const when = ms => ms === -1 ? 'online now' : (!ms ? '—' : new Date(ms).toLocaleString());
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, ...(opts.headers || {}) } });
+  if (r.status === 401) { logout(); throw new Error('Session expired, log in again'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+  return j;
+}
+
+function logout() { token = ''; sessionStorage.removeItem('naaksuAdmin'); $('#app').hidden = true; $('#login').hidden = false; closeDrawer(); }
+$('#logout').onclick = logout;
+
+$('#loginForm').onsubmit = async e => {
+  e.preventDefault();
+  $('#loginErr').textContent = '';
+  const r = await fetch('/v1/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: $('#pw').value }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { $('#loginErr').textContent = j.error || 'Login failed'; return; }
+  token = j.token; sessionStorage.setItem('naaksuAdmin', token); $('#pw').value = ''; start();
+};
+
+document.querySelectorAll('nav [data-tab]').forEach(b => b.onclick = () => show(b.dataset.tab));
+function show(tab) {
+  document.querySelectorAll('nav [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  closeDrawer();
+  ({ overview, users, reports, support, settings })[tab]().catch(err => { $('#main').replaceChildren(h('p', { class: 'err' }, err.message)); });
+}
+function page(title, sub, ...body) { $('#main').replaceChildren(h('h1', {}, title), h('p', { class: 'sub' }, sub), ...body); }
+
+const privacyNote = () => h('div', { class: 'note' },
+  'Messages are end-to-end encrypted on people\'s phones and are deleted from the server once delivered, so nobody here can read chats. ',
+  'You see only what people chose to send: reports (up to 5 messages) and chats they sent to support.');
+
+async function overview() {
+  const { stats: s, onlineNow } = await api('/v1/admin/stats');
+  const card = (n, l) => h('div', { class: 'card' }, h('div', { class: 'n' }, n), h('div', { class: 'l' }, l));
+  page('Overview', 'Naaksu at a glance',
+    h('div', { class: 'cards' },
+      card(s.users, 'Accounts'), card(onlineNow, 'Online now'), card(s.activeToday, 'Active in 24 hours'),
+      card(s.newThisWeek, 'New this week'), card(s.openReports, 'Open reports'), card(s.support, 'Support chats'), card(s.banned, 'Banned')));
+}
+
+let userQuery = '';
+async function users(offset = 0) {
+  const j = await api(`/v1/admin/users?q=${encodeURIComponent(userQuery)}&limit=50&offset=${offset}`);
+  const search = h('input', { placeholder: 'Search name, phone, email or id', value: userQuery });
+  search.addEventListener('keydown', e => { if (e.key === 'Enter') { userQuery = search.value; users(0); } });
+  const rows = j.users.map(u => h('tr', { class: 'click', onclick: () => openUser(u.id) },
+    h('td', {}, u.name || h('i', {}, '(no name)'), h('div', { style: 'color:var(--muted);font-size:12px' }, u.id)),
+    h('td', {}, u.phone || u.email),
+    h('td', {}, when(u.createdAt)),
+    h('td', {}, u.lastSeen === -1 ? h('span', { class: 'pill green' }, 'online') : when(u.lastSeen)),
+    h('td', {}, u.banned ? h('span', { class: 'pill red' }, 'banned') : (u.reports ? h('span', { class: 'pill amber' }, u.reports + ' reports') : ''))));
+  const more = [];
+  if (offset > 0) more.push(h('button', { class: 'btn ghost', onclick: () => users(Math.max(0, offset - 50)) }, '← Newer'));
+  if (offset + 50 < j.total) more.push(h('button', { class: 'btn ghost', onclick: () => users(offset + 50) }, 'Older →'));
+  page('Users', `${j.total} accounts`,
+    h('div', { class: 'toolbar' }, search, h('button', { class: 'btn', onclick: () => { userQuery = search.value; users(0); } }, 'Search')),
+    rows.length ? h('table', {}, h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Phone / email'), h('th', {}, 'Joined'), h('th', {}, 'Last seen'), h('th', {}, '')), rows)
+      : h('div', { class: 'empty' }, 'No accounts'),
+    h('div', { class: 'row' }, more));
+}
+
+function chatView(messages) {
+  if (!messages || !messages.length) return h('div', { class: 'empty' }, 'No messages');
+  return h('div', { class: 'msgs' }, messages.map(m => h('div', { class: 'msg' + (m.me ? ' me' : '') },
+    h('small', {}, (m.from || '') + (m.ts ? ' · ' + new Date(m.ts).toLocaleString() : '') + (m.kind && m.kind !== 'text' ? ' · ' + m.kind : '')),
+    m.text || m.body || '')));
+}
+
+function closeDrawer() { $('#drawer').classList.remove('open'); }
+async function openUser(id) {
+  const j = await api('/v1/admin/users/' + encodeURIComponent(id));
+  const u = j.user;
+  const reason = h('input', { placeholder: 'Reason (kept for the record)' });
+  const d = $('#drawer');
+  d.replaceChildren(
+    h('div', { class: 'row', style: 'justify-content:space-between;margin-top:0' }, h('h1', {}, u.name || '(no name)'), h('button', { class: 'btn ghost', onclick: closeDrawer }, 'Close')),
+    h('div', { class: 'kv' },
+      h('div', {}, 'Account id'), h('div', {}, u.id),
+      h('div', {}, 'Phone'), h('div', {}, u.phone || '—'),
+      h('div', {}, 'Email'), h('div', {}, u.email || '—'),
+      h('div', {}, 'About'), h('div', {}, u.about || '—'),
+      h('div', {}, 'Last seen'), h('div', {}, when(u.lastSeen)),
+      h('div', {}, 'Connected devices'), h('div', {}, j.devices),
+      h('div', {}, 'Status'), h('div', {}, j.banned ? h('span', { class: 'pill red' }, 'banned') : h('span', { class: 'pill green' }, 'active'))),
+    h('div', { class: 'row' }, reason),
+    h('div', { class: 'row' },
+      j.banned
+        ? h('button', { class: 'btn ok', onclick: () => act(`/v1/admin/users/${id}/ban`, { on: false }, id) }, 'Unban')
+        : h('button', { class: 'btn', onclick: () => confirm('Ban this account? They are signed out at once.') && act(`/v1/admin/users/${id}/ban`, { on: true, reason: reason.value }, id) }, 'Ban'),
+      h('button', { class: 'btn ghost', style: 'color:var(--crimson)', onclick: () => confirm('Delete this account and everything the server keeps about it? This cannot be undone.') && del(id) }, 'Delete account')),
+    privacyNote(),
+    h('h3', {}, `Reports about this person (${j.reports.length})`),
+    j.reports.length ? j.reports.map(r => h('div', { class: 'card', style: 'margin-bottom:10px' },
+      h('div', {}, h('span', { class: 'pill amber' }, r.reason), ' from ', r.reporter), r.note ? h('p', {}, r.note) : '', chatView(r.messages))) : h('div', { class: 'empty' }, 'None'),
+    h('h3', {}, `Chats they sent to support (${j.support.length})`),
+    j.support.length ? j.support.map(sp => h('div', { class: 'card', style: 'margin-bottom:10px' },
+      h('small', {}, new Date(sp.createdAt).toLocaleString()), sp.note ? h('p', {}, sp.note) : '', chatView(sp.messages))) : h('div', { class: 'empty' }, 'None'));
+  d.classList.add('open');
+}
+async function act(path, body, id) { try { await api(path, { method: 'POST', body: JSON.stringify(body) }); openUser(id); } catch (e) { alert(e.message); } }
+async function del(id) { try { await api('/v1/admin/users/' + encodeURIComponent(id), { method: 'DELETE' }); closeDrawer(); users(0); } catch (e) { alert(e.message); } }
+
+async function reports() {
+  const j = await api('/v1/admin/reports');
+  page('Reports', 'What people reported, with the messages they chose to share', privacyNote(),
+    j.reports.length ? j.reports.map(r => {
+      const sel = h('select', {}, ['open', 'reviewed', 'actioned', 'dismissed'].map(s => { const o = h('option', { value: s }, s); if (s === r.status) o.selected = true; return o; }));
+      sel.onchange = async () => { try { await api('/v1/admin/reports/' + r.id, { method: 'POST', body: JSON.stringify({ status: sel.value }) }); } catch (e) { alert(e.message); } };
+      return h('div', { class: 'card', style: 'margin-bottom:12px' },
+        h('div', { class: 'row', style: 'margin:0 0 8px;align-items:center' },
+          h('span', { class: 'pill amber' }, r.reason), h('span', {}, when(r.createdAt)),
+          h('button', { class: 'btn ghost', onclick: () => openUser(r.reported) }, 'Reported: ' + r.reported),
+          h('span', { style: 'color:var(--muted)' }, 'by ' + r.reporter), h('div', { style: 'margin-left:auto;width:150px' }, sel)),
+        r.note ? h('p', {}, r.note) : '', chatView(r.messages));
+    }) : h('div', { class: 'empty' }, 'No reports'));
+}
+
+async function support() {
+  const j = await api('/v1/admin/support');
+  page('Support chats', 'Chats people chose to send to support from the app', privacyNote(),
+    j.support.length ? j.support.map(sp => h('div', { class: 'card', style: 'margin-bottom:12px' },
+      h('div', { class: 'row', style: 'margin:0 0 8px;align-items:center' }, h('span', {}, when(sp.createdAt)),
+        h('button', { class: 'btn ghost', onclick: () => openUser(sp.userId) }, 'From: ' + sp.userId)),
+      sp.note ? h('p', {}, sp.note) : '', chatView(sp.messages))) : h('div', { class: 'empty' }, 'Nothing sent to support yet'));
+}
+
+async function settings() {
+  const s = await api('/v1/admin/settings');
+  const yes = v => v ? h('span', { class: 'pill green' }, 'on') : h('span', { class: 'pill' }, 'off');
+  const app = s.latestApp ? `${s.latestApp.version} (build ${s.latestApp.build})` : 'none published here';
+  page('Server settings', 'Set through the server\'s environment and flags; shown here to check them',
+    h('div', { class: 'card' }, h('div', { class: 'kv' },
+      h('div', {}, 'Database'), h('div', {}, s.database),
+      h('div', {}, 'Dev mode'), h('div', {}, s.devMode ? h('span', { class: 'pill red' }, 'ON: codes are shown, never use for real users') : yes(false)),
+      h('div', {}, 'AI agent'), h('div', {}, yes(s.agentOn), ' ', s.agent || ''),
+      h('div', {}, 'Agent limits'), h('div', {}, `${s.limits.agentPerMinute} a minute, ${s.limits.agentPerDay} a day per person`),
+      h('div', {}, 'Mascot voice (Gemini)'), h('div', {}, yes(s.mascotVoice)),
+      h('div', {}, 'Push notifications'), h('div', {}, yes(s.push)),
+      h('div', {}, 'Email (codes, reports)'), h('div', {}, yes(s.email)),
+      h('div', {}, 'Reports mailed to'), h('div', {}, s.reportsMail || '—'),
+      h('div', {}, 'Store review login'), h('div', {}, yes(s.reviewLogin)),
+      h('div', {}, 'Latest app (server)'), h('div', {}, app),
+      h('div', {}, 'Server host'), h('div', {}, s.host),
+      h('div', {}, 'Server time (UTC)'), h('div', {}, s.serverTime))));
+}
+
+function start() { $('#login').hidden = true; $('#app').hidden = false; show('overview'); }
+if (token) start();
+</script>
+</body>
+</html>

@@ -1149,6 +1149,8 @@ class _ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
                         : openSecurity(context, peerId);
                   case 'search':
                     onSearch();
+                  case 'support':
+                    await sendChatToSupport(context, peerId, title);
                   case 'media':
                     Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatMediaScreen(chatId: peerId, title: title)));
                   case 'mute':
@@ -1179,6 +1181,7 @@ class _ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
                 PopupMenuItem(value: 'wallpaper', child: Text(tr('Wallpaper', 'Wallpaper'))),
                 PopupMenuItem(value: 'scheduled', child: Text(tr('Scheduled messages', 'Scheduled messages'))),
                 PopupMenuItem(value: 'export', child: Text(tr('Chat export', 'Export chat'))),
+                PopupMenuItem(value: 'support', child: Text(tr('Support ko bhejein', 'Send to support'))),
                 PopupMenuItem(value: 'clear', child: Text(tr('Chat saaf karein', 'Clear chat'))),
               ],
             );

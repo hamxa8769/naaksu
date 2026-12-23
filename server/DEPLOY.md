@@ -38,6 +38,7 @@ Chats aur message history kabhi server par nahi jati (end-to-end encryption). Su
 | `SUPABASE_SERVICE_KEY` | Project Settings → API → `service_role` key (sirf server par; app ya web mein kabhi nahi) |
 | `GEMINI_API_KEY` | Google AI Studio (Smart mode) |
 | `SMTP_PASS` | email provider (sign-in codes) |
+| `ADMIN_PASSWORD` | khud banayein, kam az kam 10 harf (lamba aur random behtar). Is se `/admin` par admin dashboard khulta hai: users, reports, support chats, ban/delete, server settings. Na ho to dashboard band rehta hai. |
 
 ## 4. Aasaan tareeqa: `deploy/` folder (Oracle Cloud / koi bhi Ubuntu VPS)
 

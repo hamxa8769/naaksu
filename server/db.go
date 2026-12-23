@@ -1,6 +1,9 @@
 package main
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // DB is everything the server keeps. Two implementations:
 //   - Store   (store.go): SQLite file, for development and tests.
@@ -69,6 +72,16 @@ type DB interface {
 	SetContacts(owner string, ids []string) error
 	HasContact(owner, contact string) bool
 	LastSeenRule(owner, viewer string) string // "show", "hide" or ""
+
+	// Admin dashboard
+	AdminUsers(q string, limit, offset int) ([]AdminUser, int, error)
+	AdminStats() (AdminStats, error)
+	SetBan(userID string, on bool, reason string) error
+	IsBanned(userID string) bool
+	AllReports(limit int) ([]ReportRow, error)
+	SetReportStatus(id int64, status string) error
+	SaveSupport(userID, note string, messages json.RawMessage) error
+	SupportList(userID string, limit int) ([]SupportRow, error)
 	SetLastSeenRule(owner, viewer, mode string) error
 	PINState(userID string) (PIN, error)
 	SavePIN(userID string, p PIN) error
