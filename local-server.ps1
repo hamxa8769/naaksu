@@ -132,4 +132,4 @@ Say ("AI agent (Smart mode): " + $(if ($env:GEMINI_API_KEY) { 'on' } else { 'off
 Say ("Phone par push:        " + $(if ($fcm) { 'on' } else { 'off' }))
 Say 'Band karne ke liye Ctrl+C'
 Write-Host ''
-& $exe -addr $listen -db (Join-Path $data 'naaksu.db') -blobs (Join-Path $data 'blobs') -dev=true
+& $exe -addr $listen -db (Join-Path $data 'naaksu.db') -blobs (Join-Path $data 'blobs') -updates (Join-Path $data 'updates') -dev=true

@@ -9,6 +9,7 @@ param(
     [string]$TurnUrl = '', [string]$TurnUser = '', [string]$TurnPass = '',
     # In-app update: what is new (shown in the app), and the oldest build still allowed.
     [string]$NotesUr = 'Naye features aur behtari', [string]$NotesEn = 'New features and fixes', [int]$MinBuild = 0
+    , [switch]$PublishLocal  # also copy into local-data\updates, for apps connected to local-server
 )
 $ErrorActionPreference = 'Stop'
 $app = Split-Path $PSScriptRoot
@@ -66,3 +67,10 @@ foreach ($p in @(@('android', "Naaksu-$version.apk"), @('windows', "Naaksu-Setup
 $latest = [ordered]@{ version = $version; build = $build; min = $MinBuild; notes = @{ ur = $NotesUr; en = $NotesEn }; files = $files; sha256 = $sums }
 $latest | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 (Join-Path $dist 'latest.json')
 Get-ChildItem $dist | ForEach-Object { '{0}  {1:N1} MB' -f $_.FullName, ($_.Length / 1MB) }
+
+if ($PublishLocal) {
+    $updates = Join-Path (Split-Path $app) local-data\updates
+    New-Item -ItemType Directory -Force $updates | Out-Null
+    foreach ($f in @(latest.json) + @($files.Values)) { Copy-Item (Join-Path $dist $f) $updates -Force }
+    "Published to $updates: apps connected to local-server see the update."
+}
