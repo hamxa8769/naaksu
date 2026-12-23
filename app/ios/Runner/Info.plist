@@ -16,6 +16,8 @@
 		<string>6.0</string>
 		<key>CFBundleName</key>
 		<string>Naaksu</string>
+		<key>NSLocationWhenInUseUsageDescription</key>
+		<string>Naaksu uses your location only when you choose to share it in a chat.</string>
 		<key>NSFaceIDUsageDescription</key>
 		<string>Naaksu uses Face ID to open the chats you locked.</string>
 		<key>NSMicrophoneUsageDescription</key>

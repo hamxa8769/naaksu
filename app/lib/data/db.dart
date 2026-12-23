@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 
 import 'media.dart';
+import 'rich.dart';
 import 'connect_native.dart' if (dart.library.js_interop) 'connect_web.dart';
 
 part 'db.g.dart';
@@ -77,6 +78,7 @@ class Messages extends Table {
   BoolColumn get starred => boolean().withDefault(const Constant(false))(); // only on this phone
   BoolColumn get forwarded => boolean().withDefault(const Constant(false))();
   IntColumn get expiresAt => integer().withDefault(const Constant(0))(); // disappearing messages; 0 = kept
+  TextColumn get preview => text().withDefault(const Constant(''))(); // link preview json, made by the sender
 
   @override
   Set<Column> get primaryKey => {id};
@@ -164,6 +166,28 @@ class ControlOutbox extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+/// Votes in polls: one row per voter, the chosen option numbers.
+class PollVotes extends Table {
+  TextColumn get messageId => text()();
+  TextColumn get userId => text()();
+  TextColumn get options => text()(); // comma-separated option numbers; '' = took the vote back
+  IntColumn get ts => integer()();
+
+  @override
+  Set<Column> get primaryKey => {messageId, userId};
+}
+
+/// Messages to send later (kept on this phone until then).
+class Scheduled extends Table {
+  TextColumn get id => text()();
+  TextColumn get chatId => text()();
+  TextColumn get body => text()();
+  IntColumn get sendAt => integer()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 class Reactions extends Table {
   TextColumn get messageId => text()();
   TextColumn get userId => text()();
@@ -241,13 +265,13 @@ class ChatRow {
   }
 }
 
-@DriftDatabase(tables: [Contacts, Chats, Messages, SignalKv, SignalPreKeys, SignalSignedPreKeys, SignalSessions, SignalIdentities, MediaCache, Groups, GroupMembers, GroupReceipts, Statuses, CallLog, Reactions, ControlOutbox])
+@DriftDatabase(tables: [Contacts, Chats, Messages, SignalKv, SignalPreKeys, SignalSignedPreKeys, SignalSessions, SignalIdentities, MediaCache, Groups, GroupMembers, GroupReceipts, Statuses, CallLog, Reactions, ControlOutbox, PollVotes, Scheduled])
 class AppDb extends _$AppDb {
   AppDb(String name) : super(openConnection(name));
   AppDb.forTesting(super.e);
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   /// The newest [n] messages of a chat, oldest first.
   Future<List<Message>> lastMessages(String chatId, int n) async {
@@ -301,6 +325,12 @@ class AppDb extends _$AppDb {
             await m.addColumn(messages, messages.forwarded);
             await m.addColumn(chats, chats.pinnedMessage);
             await m.addColumn(chats, chats.pinnedUntil);
+          }
+          if (from < 7) {
+            // Link previews, polls, scheduled messages.
+            await m.addColumn(messages, messages.preview);
+            await m.createTable(pollVotes);
+            await m.createTable(scheduled);
           }
           if (from < 6) {
             // Groups: admins, description, photo, permissions, invite links.
@@ -406,6 +436,10 @@ class AppDb extends _$AppDb {
         'video' => '🎥 Video',
         'file' => '📄 ${MediaRef.tryParse(m.body)?.name ?? 'File'}',
         'deleted' => '🚫 Ye message delete kar diya gaya',
+        'location' => '📍 ${Place.tryParse(m.body)?.name.isNotEmpty ?? false ? Place.tryParse(m.body)!.name : 'Location'}',
+        'contact' => '👤 ${SharedContact.tryParse(m.body)?.name ?? 'Contact'}',
+        'poll' => '📊 ${Poll.tryParse(m.body)?.question ?? 'Poll'}',
+        'sticker' => '${Sticker.tryParse(m.body)?.emoji ?? '🖼️'} Sticker',
         _ => m.body,
       };
 
@@ -418,6 +452,7 @@ class AppDb extends _$AppDb {
     String kind = 'text',
     String? replyTo,
     bool forwarded = false,
+    String preview = '',
     List<String> groupMembers = const [],
   }) {
     return transaction(() async {
@@ -434,6 +469,7 @@ class AppDb extends _$AppDb {
         forwarded: forwarded,
         ts: now,
         expiresAt: timer > 0 ? now + timer * 1000 : 0,
+        preview: preview,
         serverTs: null,
         status: MsgStatus.pending,
         readByMe: true,

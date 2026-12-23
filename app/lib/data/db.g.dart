@@ -1664,6 +1664,18 @@ class $MessagesTable extends Messages with TableInfo<$MessagesTable, Message> {
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _previewMeta = const VerificationMeta(
+    'preview',
+  );
+  @override
+  late final GeneratedColumn<String> preview = GeneratedColumn<String>(
+    'preview',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1684,6 +1696,7 @@ class $MessagesTable extends Messages with TableInfo<$MessagesTable, Message> {
     starred,
     forwarded,
     expiresAt,
+    preview,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1812,6 +1825,12 @@ class $MessagesTable extends Messages with TableInfo<$MessagesTable, Message> {
         expiresAt.isAcceptableOrUnknown(data['expires_at']!, _expiresAtMeta),
       );
     }
+    if (data.containsKey('preview')) {
+      context.handle(
+        _previewMeta,
+        preview.isAcceptableOrUnknown(data['preview']!, _previewMeta),
+      );
+    }
     return context;
   }
 
@@ -1893,6 +1912,10 @@ class $MessagesTable extends Messages with TableInfo<$MessagesTable, Message> {
         DriftSqlType.int,
         data['${effectivePrefix}expires_at'],
       )!,
+      preview: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}preview'],
+      )!,
     );
   }
 
@@ -1921,6 +1944,7 @@ class Message extends DataClass implements Insertable<Message> {
   final bool starred;
   final bool forwarded;
   final int expiresAt;
+  final String preview;
   const Message({
     required this.id,
     required this.chatId,
@@ -1940,6 +1964,7 @@ class Message extends DataClass implements Insertable<Message> {
     required this.starred,
     required this.forwarded,
     required this.expiresAt,
+    required this.preview,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1972,6 +1997,7 @@ class Message extends DataClass implements Insertable<Message> {
     map['starred'] = Variable<bool>(starred);
     map['forwarded'] = Variable<bool>(forwarded);
     map['expires_at'] = Variable<int>(expiresAt);
+    map['preview'] = Variable<String>(preview);
     return map;
   }
 
@@ -2003,6 +2029,7 @@ class Message extends DataClass implements Insertable<Message> {
       starred: Value(starred),
       forwarded: Value(forwarded),
       expiresAt: Value(expiresAt),
+      preview: Value(preview),
     );
   }
 
@@ -2030,6 +2057,7 @@ class Message extends DataClass implements Insertable<Message> {
       starred: serializer.fromJson<bool>(json['starred']),
       forwarded: serializer.fromJson<bool>(json['forwarded']),
       expiresAt: serializer.fromJson<int>(json['expiresAt']),
+      preview: serializer.fromJson<String>(json['preview']),
     );
   }
   @override
@@ -2054,6 +2082,7 @@ class Message extends DataClass implements Insertable<Message> {
       'starred': serializer.toJson<bool>(starred),
       'forwarded': serializer.toJson<bool>(forwarded),
       'expiresAt': serializer.toJson<int>(expiresAt),
+      'preview': serializer.toJson<String>(preview),
     };
   }
 
@@ -2076,6 +2105,7 @@ class Message extends DataClass implements Insertable<Message> {
     bool? starred,
     bool? forwarded,
     int? expiresAt,
+    String? preview,
   }) => Message(
     id: id ?? this.id,
     chatId: chatId ?? this.chatId,
@@ -2095,6 +2125,7 @@ class Message extends DataClass implements Insertable<Message> {
     starred: starred ?? this.starred,
     forwarded: forwarded ?? this.forwarded,
     expiresAt: expiresAt ?? this.expiresAt,
+    preview: preview ?? this.preview,
   );
   Message copyWithCompanion(MessagesCompanion data) {
     return Message(
@@ -2118,6 +2149,7 @@ class Message extends DataClass implements Insertable<Message> {
       starred: data.starred.present ? data.starred.value : this.starred,
       forwarded: data.forwarded.present ? data.forwarded.value : this.forwarded,
       expiresAt: data.expiresAt.present ? data.expiresAt.value : this.expiresAt,
+      preview: data.preview.present ? data.preview.value : this.preview,
     );
   }
 
@@ -2141,7 +2173,8 @@ class Message extends DataClass implements Insertable<Message> {
           ..write('editedAt: $editedAt, ')
           ..write('starred: $starred, ')
           ..write('forwarded: $forwarded, ')
-          ..write('expiresAt: $expiresAt')
+          ..write('expiresAt: $expiresAt, ')
+          ..write('preview: $preview')
           ..write(')'))
         .toString();
   }
@@ -2166,6 +2199,7 @@ class Message extends DataClass implements Insertable<Message> {
     starred,
     forwarded,
     expiresAt,
+    preview,
   );
   @override
   bool operator ==(Object other) =>
@@ -2188,7 +2222,8 @@ class Message extends DataClass implements Insertable<Message> {
           other.editedAt == this.editedAt &&
           other.starred == this.starred &&
           other.forwarded == this.forwarded &&
-          other.expiresAt == this.expiresAt);
+          other.expiresAt == this.expiresAt &&
+          other.preview == this.preview);
 }
 
 class MessagesCompanion extends UpdateCompanion<Message> {
@@ -2210,6 +2245,7 @@ class MessagesCompanion extends UpdateCompanion<Message> {
   final Value<bool> starred;
   final Value<bool> forwarded;
   final Value<int> expiresAt;
+  final Value<String> preview;
   final Value<int> rowid;
   const MessagesCompanion({
     this.id = const Value.absent(),
@@ -2230,6 +2266,7 @@ class MessagesCompanion extends UpdateCompanion<Message> {
     this.starred = const Value.absent(),
     this.forwarded = const Value.absent(),
     this.expiresAt = const Value.absent(),
+    this.preview = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   MessagesCompanion.insert({
@@ -2251,6 +2288,7 @@ class MessagesCompanion extends UpdateCompanion<Message> {
     this.starred = const Value.absent(),
     this.forwarded = const Value.absent(),
     this.expiresAt = const Value.absent(),
+    this.preview = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        chatId = Value(chatId),
@@ -2276,6 +2314,7 @@ class MessagesCompanion extends UpdateCompanion<Message> {
     Expression<bool>? starred,
     Expression<bool>? forwarded,
     Expression<int>? expiresAt,
+    Expression<String>? preview,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -2297,6 +2336,7 @@ class MessagesCompanion extends UpdateCompanion<Message> {
       if (starred != null) 'starred': starred,
       if (forwarded != null) 'forwarded': forwarded,
       if (expiresAt != null) 'expires_at': expiresAt,
+      if (preview != null) 'preview': preview,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -2320,6 +2360,7 @@ class MessagesCompanion extends UpdateCompanion<Message> {
     Value<bool>? starred,
     Value<bool>? forwarded,
     Value<int>? expiresAt,
+    Value<String>? preview,
     Value<int>? rowid,
   }) {
     return MessagesCompanion(
@@ -2341,6 +2382,7 @@ class MessagesCompanion extends UpdateCompanion<Message> {
       starred: starred ?? this.starred,
       forwarded: forwarded ?? this.forwarded,
       expiresAt: expiresAt ?? this.expiresAt,
+      preview: preview ?? this.preview,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -2402,6 +2444,9 @@ class MessagesCompanion extends UpdateCompanion<Message> {
     if (expiresAt.present) {
       map['expires_at'] = Variable<int>(expiresAt.value);
     }
+    if (preview.present) {
+      map['preview'] = Variable<String>(preview.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -2429,6 +2474,7 @@ class MessagesCompanion extends UpdateCompanion<Message> {
           ..write('starred: $starred, ')
           ..write('forwarded: $forwarded, ')
           ..write('expiresAt: $expiresAt, ')
+          ..write('preview: $preview, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -6383,6 +6429,618 @@ class ControlOutboxCompanion extends UpdateCompanion<ControlOutboxData> {
   }
 }
 
+class $PollVotesTable extends PollVotes
+    with TableInfo<$PollVotesTable, PollVote> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $PollVotesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _messageIdMeta = const VerificationMeta(
+    'messageId',
+  );
+  @override
+  late final GeneratedColumn<String> messageId = GeneratedColumn<String>(
+    'message_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
+  @override
+  late final GeneratedColumn<String> userId = GeneratedColumn<String>(
+    'user_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _optionsMeta = const VerificationMeta(
+    'options',
+  );
+  @override
+  late final GeneratedColumn<String> options = GeneratedColumn<String>(
+    'options',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _tsMeta = const VerificationMeta('ts');
+  @override
+  late final GeneratedColumn<int> ts = GeneratedColumn<int>(
+    'ts',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [messageId, userId, options, ts];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'poll_votes';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<PollVote> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('message_id')) {
+      context.handle(
+        _messageIdMeta,
+        messageId.isAcceptableOrUnknown(data['message_id']!, _messageIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_messageIdMeta);
+    }
+    if (data.containsKey('user_id')) {
+      context.handle(
+        _userIdMeta,
+        userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_userIdMeta);
+    }
+    if (data.containsKey('options')) {
+      context.handle(
+        _optionsMeta,
+        options.isAcceptableOrUnknown(data['options']!, _optionsMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_optionsMeta);
+    }
+    if (data.containsKey('ts')) {
+      context.handle(_tsMeta, ts.isAcceptableOrUnknown(data['ts']!, _tsMeta));
+    } else if (isInserting) {
+      context.missing(_tsMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {messageId, userId};
+  @override
+  PollVote map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return PollVote(
+      messageId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}message_id'],
+      )!,
+      userId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}user_id'],
+      )!,
+      options: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}options'],
+      )!,
+      ts: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}ts'],
+      )!,
+    );
+  }
+
+  @override
+  $PollVotesTable createAlias(String alias) {
+    return $PollVotesTable(attachedDatabase, alias);
+  }
+}
+
+class PollVote extends DataClass implements Insertable<PollVote> {
+  final String messageId;
+  final String userId;
+  final String options;
+  final int ts;
+  const PollVote({
+    required this.messageId,
+    required this.userId,
+    required this.options,
+    required this.ts,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['message_id'] = Variable<String>(messageId);
+    map['user_id'] = Variable<String>(userId);
+    map['options'] = Variable<String>(options);
+    map['ts'] = Variable<int>(ts);
+    return map;
+  }
+
+  PollVotesCompanion toCompanion(bool nullToAbsent) {
+    return PollVotesCompanion(
+      messageId: Value(messageId),
+      userId: Value(userId),
+      options: Value(options),
+      ts: Value(ts),
+    );
+  }
+
+  factory PollVote.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return PollVote(
+      messageId: serializer.fromJson<String>(json['messageId']),
+      userId: serializer.fromJson<String>(json['userId']),
+      options: serializer.fromJson<String>(json['options']),
+      ts: serializer.fromJson<int>(json['ts']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'messageId': serializer.toJson<String>(messageId),
+      'userId': serializer.toJson<String>(userId),
+      'options': serializer.toJson<String>(options),
+      'ts': serializer.toJson<int>(ts),
+    };
+  }
+
+  PollVote copyWith({
+    String? messageId,
+    String? userId,
+    String? options,
+    int? ts,
+  }) => PollVote(
+    messageId: messageId ?? this.messageId,
+    userId: userId ?? this.userId,
+    options: options ?? this.options,
+    ts: ts ?? this.ts,
+  );
+  PollVote copyWithCompanion(PollVotesCompanion data) {
+    return PollVote(
+      messageId: data.messageId.present ? data.messageId.value : this.messageId,
+      userId: data.userId.present ? data.userId.value : this.userId,
+      options: data.options.present ? data.options.value : this.options,
+      ts: data.ts.present ? data.ts.value : this.ts,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PollVote(')
+          ..write('messageId: $messageId, ')
+          ..write('userId: $userId, ')
+          ..write('options: $options, ')
+          ..write('ts: $ts')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(messageId, userId, options, ts);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is PollVote &&
+          other.messageId == this.messageId &&
+          other.userId == this.userId &&
+          other.options == this.options &&
+          other.ts == this.ts);
+}
+
+class PollVotesCompanion extends UpdateCompanion<PollVote> {
+  final Value<String> messageId;
+  final Value<String> userId;
+  final Value<String> options;
+  final Value<int> ts;
+  final Value<int> rowid;
+  const PollVotesCompanion({
+    this.messageId = const Value.absent(),
+    this.userId = const Value.absent(),
+    this.options = const Value.absent(),
+    this.ts = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  PollVotesCompanion.insert({
+    required String messageId,
+    required String userId,
+    required String options,
+    required int ts,
+    this.rowid = const Value.absent(),
+  }) : messageId = Value(messageId),
+       userId = Value(userId),
+       options = Value(options),
+       ts = Value(ts);
+  static Insertable<PollVote> custom({
+    Expression<String>? messageId,
+    Expression<String>? userId,
+    Expression<String>? options,
+    Expression<int>? ts,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (messageId != null) 'message_id': messageId,
+      if (userId != null) 'user_id': userId,
+      if (options != null) 'options': options,
+      if (ts != null) 'ts': ts,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  PollVotesCompanion copyWith({
+    Value<String>? messageId,
+    Value<String>? userId,
+    Value<String>? options,
+    Value<int>? ts,
+    Value<int>? rowid,
+  }) {
+    return PollVotesCompanion(
+      messageId: messageId ?? this.messageId,
+      userId: userId ?? this.userId,
+      options: options ?? this.options,
+      ts: ts ?? this.ts,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (messageId.present) {
+      map['message_id'] = Variable<String>(messageId.value);
+    }
+    if (userId.present) {
+      map['user_id'] = Variable<String>(userId.value);
+    }
+    if (options.present) {
+      map['options'] = Variable<String>(options.value);
+    }
+    if (ts.present) {
+      map['ts'] = Variable<int>(ts.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PollVotesCompanion(')
+          ..write('messageId: $messageId, ')
+          ..write('userId: $userId, ')
+          ..write('options: $options, ')
+          ..write('ts: $ts, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $ScheduledTable extends Scheduled
+    with TableInfo<$ScheduledTable, ScheduledData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ScheduledTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _chatIdMeta = const VerificationMeta('chatId');
+  @override
+  late final GeneratedColumn<String> chatId = GeneratedColumn<String>(
+    'chat_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _bodyMeta = const VerificationMeta('body');
+  @override
+  late final GeneratedColumn<String> body = GeneratedColumn<String>(
+    'body',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _sendAtMeta = const VerificationMeta('sendAt');
+  @override
+  late final GeneratedColumn<int> sendAt = GeneratedColumn<int>(
+    'send_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, chatId, body, sendAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'scheduled';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ScheduledData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('chat_id')) {
+      context.handle(
+        _chatIdMeta,
+        chatId.isAcceptableOrUnknown(data['chat_id']!, _chatIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_chatIdMeta);
+    }
+    if (data.containsKey('body')) {
+      context.handle(
+        _bodyMeta,
+        body.isAcceptableOrUnknown(data['body']!, _bodyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_bodyMeta);
+    }
+    if (data.containsKey('send_at')) {
+      context.handle(
+        _sendAtMeta,
+        sendAt.isAcceptableOrUnknown(data['send_at']!, _sendAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sendAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  ScheduledData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ScheduledData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      chatId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}chat_id'],
+      )!,
+      body: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}body'],
+      )!,
+      sendAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}send_at'],
+      )!,
+    );
+  }
+
+  @override
+  $ScheduledTable createAlias(String alias) {
+    return $ScheduledTable(attachedDatabase, alias);
+  }
+}
+
+class ScheduledData extends DataClass implements Insertable<ScheduledData> {
+  final String id;
+  final String chatId;
+  final String body;
+  final int sendAt;
+  const ScheduledData({
+    required this.id,
+    required this.chatId,
+    required this.body,
+    required this.sendAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['chat_id'] = Variable<String>(chatId);
+    map['body'] = Variable<String>(body);
+    map['send_at'] = Variable<int>(sendAt);
+    return map;
+  }
+
+  ScheduledCompanion toCompanion(bool nullToAbsent) {
+    return ScheduledCompanion(
+      id: Value(id),
+      chatId: Value(chatId),
+      body: Value(body),
+      sendAt: Value(sendAt),
+    );
+  }
+
+  factory ScheduledData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ScheduledData(
+      id: serializer.fromJson<String>(json['id']),
+      chatId: serializer.fromJson<String>(json['chatId']),
+      body: serializer.fromJson<String>(json['body']),
+      sendAt: serializer.fromJson<int>(json['sendAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'chatId': serializer.toJson<String>(chatId),
+      'body': serializer.toJson<String>(body),
+      'sendAt': serializer.toJson<int>(sendAt),
+    };
+  }
+
+  ScheduledData copyWith({
+    String? id,
+    String? chatId,
+    String? body,
+    int? sendAt,
+  }) => ScheduledData(
+    id: id ?? this.id,
+    chatId: chatId ?? this.chatId,
+    body: body ?? this.body,
+    sendAt: sendAt ?? this.sendAt,
+  );
+  ScheduledData copyWithCompanion(ScheduledCompanion data) {
+    return ScheduledData(
+      id: data.id.present ? data.id.value : this.id,
+      chatId: data.chatId.present ? data.chatId.value : this.chatId,
+      body: data.body.present ? data.body.value : this.body,
+      sendAt: data.sendAt.present ? data.sendAt.value : this.sendAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ScheduledData(')
+          ..write('id: $id, ')
+          ..write('chatId: $chatId, ')
+          ..write('body: $body, ')
+          ..write('sendAt: $sendAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, chatId, body, sendAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ScheduledData &&
+          other.id == this.id &&
+          other.chatId == this.chatId &&
+          other.body == this.body &&
+          other.sendAt == this.sendAt);
+}
+
+class ScheduledCompanion extends UpdateCompanion<ScheduledData> {
+  final Value<String> id;
+  final Value<String> chatId;
+  final Value<String> body;
+  final Value<int> sendAt;
+  final Value<int> rowid;
+  const ScheduledCompanion({
+    this.id = const Value.absent(),
+    this.chatId = const Value.absent(),
+    this.body = const Value.absent(),
+    this.sendAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ScheduledCompanion.insert({
+    required String id,
+    required String chatId,
+    required String body,
+    required int sendAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       chatId = Value(chatId),
+       body = Value(body),
+       sendAt = Value(sendAt);
+  static Insertable<ScheduledData> custom({
+    Expression<String>? id,
+    Expression<String>? chatId,
+    Expression<String>? body,
+    Expression<int>? sendAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (chatId != null) 'chat_id': chatId,
+      if (body != null) 'body': body,
+      if (sendAt != null) 'send_at': sendAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ScheduledCompanion copyWith({
+    Value<String>? id,
+    Value<String>? chatId,
+    Value<String>? body,
+    Value<int>? sendAt,
+    Value<int>? rowid,
+  }) {
+    return ScheduledCompanion(
+      id: id ?? this.id,
+      chatId: chatId ?? this.chatId,
+      body: body ?? this.body,
+      sendAt: sendAt ?? this.sendAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (chatId.present) {
+      map['chat_id'] = Variable<String>(chatId.value);
+    }
+    if (body.present) {
+      map['body'] = Variable<String>(body.value);
+    }
+    if (sendAt.present) {
+      map['send_at'] = Variable<int>(sendAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ScheduledCompanion(')
+          ..write('id: $id, ')
+          ..write('chatId: $chatId, ')
+          ..write('body: $body, ')
+          ..write('sendAt: $sendAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDb extends GeneratedDatabase {
   _$AppDb(QueryExecutor e) : super(e);
   $AppDbManager get managers => $AppDbManager(this);
@@ -6405,6 +7063,8 @@ abstract class _$AppDb extends GeneratedDatabase {
   late final $CallLogTable callLog = $CallLogTable(this);
   late final $ReactionsTable reactions = $ReactionsTable(this);
   late final $ControlOutboxTable controlOutbox = $ControlOutboxTable(this);
+  late final $PollVotesTable pollVotes = $PollVotesTable(this);
+  late final $ScheduledTable scheduled = $ScheduledTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -6426,6 +7086,8 @@ abstract class _$AppDb extends GeneratedDatabase {
     callLog,
     reactions,
     controlOutbox,
+    pollVotes,
+    scheduled,
   ];
 }
 
@@ -7141,6 +7803,7 @@ typedef $$MessagesTableCreateCompanionBuilder = MessagesCompanion Function({
   Value<bool> starred,
   Value<bool> forwarded,
   Value<int> expiresAt,
+  Value<String> preview,
   Value<int> rowid,
 });
 typedef $$MessagesTableUpdateCompanionBuilder = MessagesCompanion Function({
@@ -7162,6 +7825,7 @@ typedef $$MessagesTableUpdateCompanionBuilder = MessagesCompanion Function({
   Value<bool> starred,
   Value<bool> forwarded,
   Value<int> expiresAt,
+  Value<String> preview,
   Value<int> rowid,
 });
 
@@ -7260,6 +7924,11 @@ class $$MessagesTableFilterComposer extends Composer<_$AppDb, $MessagesTable> {
 
   ColumnFilters<int> get expiresAt => $composableBuilder(
     column: $table.expiresAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get preview => $composableBuilder(
+    column: $table.preview,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -7362,6 +8031,11 @@ class $$MessagesTableOrderingComposer
     column: $table.expiresAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get preview => $composableBuilder(
+    column: $table.preview,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$MessagesTableAnnotationComposer
@@ -7428,6 +8102,9 @@ class $$MessagesTableAnnotationComposer
 
   GeneratedColumn<int> get expiresAt =>
       $composableBuilder(column: $table.expiresAt, builder: (column) => column);
+
+  GeneratedColumn<String> get preview =>
+      $composableBuilder(column: $table.preview, builder: (column) => column);
 }
 
 class $$MessagesTableTableManager
@@ -7476,6 +8153,7 @@ class $$MessagesTableTableManager
                 Value<bool> starred = const Value.absent(),
                 Value<bool> forwarded = const Value.absent(),
                 Value<int> expiresAt = const Value.absent(),
+                Value<String> preview = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => MessagesCompanion(
                 id: id,
@@ -7496,6 +8174,7 @@ class $$MessagesTableTableManager
                 starred: starred,
                 forwarded: forwarded,
                 expiresAt: expiresAt,
+                preview: preview,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -7518,6 +8197,7 @@ class $$MessagesTableTableManager
                 Value<bool> starred = const Value.absent(),
                 Value<bool> forwarded = const Value.absent(),
                 Value<int> expiresAt = const Value.absent(),
+                Value<String> preview = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => MessagesCompanion.insert(
                 id: id,
@@ -7538,6 +8218,7 @@ class $$MessagesTableTableManager
                 starred: starred,
                 forwarded: forwarded,
                 expiresAt: expiresAt,
+                preview: preview,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -9959,6 +10640,373 @@ typedef $$ControlOutboxTableProcessedTableManager =
       ControlOutboxData,
       PrefetchHooks Function()
     >;
+typedef $$PollVotesTableCreateCompanionBuilder = PollVotesCompanion Function({
+  required String messageId,
+  required String userId,
+  required String options,
+  required int ts,
+  Value<int> rowid,
+});
+typedef $$PollVotesTableUpdateCompanionBuilder = PollVotesCompanion Function({
+  Value<String> messageId,
+  Value<String> userId,
+  Value<String> options,
+  Value<int> ts,
+  Value<int> rowid,
+});
+
+class $$PollVotesTableFilterComposer
+    extends Composer<_$AppDb, $PollVotesTable> {
+  $$PollVotesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get messageId => $composableBuilder(
+    column: $table.messageId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get options => $composableBuilder(
+    column: $table.options,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get ts => $composableBuilder(
+    column: $table.ts,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$PollVotesTableOrderingComposer
+    extends Composer<_$AppDb, $PollVotesTable> {
+  $$PollVotesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get messageId => $composableBuilder(
+    column: $table.messageId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get options => $composableBuilder(
+    column: $table.options,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get ts => $composableBuilder(
+    column: $table.ts,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$PollVotesTableAnnotationComposer
+    extends Composer<_$AppDb, $PollVotesTable> {
+  $$PollVotesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get messageId =>
+      $composableBuilder(column: $table.messageId, builder: (column) => column);
+
+  GeneratedColumn<String> get userId =>
+      $composableBuilder(column: $table.userId, builder: (column) => column);
+
+  GeneratedColumn<String> get options =>
+      $composableBuilder(column: $table.options, builder: (column) => column);
+
+  GeneratedColumn<int> get ts =>
+      $composableBuilder(column: $table.ts, builder: (column) => column);
+}
+
+class $$PollVotesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDb,
+          $PollVotesTable,
+          PollVote,
+          $$PollVotesTableFilterComposer,
+          $$PollVotesTableOrderingComposer,
+          $$PollVotesTableAnnotationComposer,
+          $$PollVotesTableCreateCompanionBuilder,
+          $$PollVotesTableUpdateCompanionBuilder,
+          (PollVote, BaseReferences<_$AppDb, $PollVotesTable, PollVote>),
+          PollVote,
+          PrefetchHooks Function()
+        > {
+  $$PollVotesTableTableManager(_$AppDb db, $PollVotesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$PollVotesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$PollVotesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$PollVotesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> messageId = const Value.absent(),
+                Value<String> userId = const Value.absent(),
+                Value<String> options = const Value.absent(),
+                Value<int> ts = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => PollVotesCompanion(
+                messageId: messageId,
+                userId: userId,
+                options: options,
+                ts: ts,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String messageId,
+                required String userId,
+                required String options,
+                required int ts,
+                Value<int> rowid = const Value.absent(),
+              }) => PollVotesCompanion.insert(
+                messageId: messageId,
+                userId: userId,
+                options: options,
+                ts: ts,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$PollVotesTable, PollVote>(table),
+                  BaseReferences<_$AppDb, $PollVotesTable, PollVote>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$PollVotesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDb,
+      $PollVotesTable,
+      PollVote,
+      $$PollVotesTableFilterComposer,
+      $$PollVotesTableOrderingComposer,
+      $$PollVotesTableAnnotationComposer,
+      $$PollVotesTableCreateCompanionBuilder,
+      $$PollVotesTableUpdateCompanionBuilder,
+      (PollVote, BaseReferences<_$AppDb, $PollVotesTable, PollVote>),
+      PollVote,
+      PrefetchHooks Function()
+    >;
+typedef $$ScheduledTableCreateCompanionBuilder = ScheduledCompanion Function({
+  required String id,
+  required String chatId,
+  required String body,
+  required int sendAt,
+  Value<int> rowid,
+});
+typedef $$ScheduledTableUpdateCompanionBuilder = ScheduledCompanion Function({
+  Value<String> id,
+  Value<String> chatId,
+  Value<String> body,
+  Value<int> sendAt,
+  Value<int> rowid,
+});
+
+class $$ScheduledTableFilterComposer
+    extends Composer<_$AppDb, $ScheduledTable> {
+  $$ScheduledTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get chatId => $composableBuilder(
+    column: $table.chatId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get body => $composableBuilder(
+    column: $table.body,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get sendAt => $composableBuilder(
+    column: $table.sendAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$ScheduledTableOrderingComposer
+    extends Composer<_$AppDb, $ScheduledTable> {
+  $$ScheduledTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get chatId => $composableBuilder(
+    column: $table.chatId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get body => $composableBuilder(
+    column: $table.body,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get sendAt => $composableBuilder(
+    column: $table.sendAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$ScheduledTableAnnotationComposer
+    extends Composer<_$AppDb, $ScheduledTable> {
+  $$ScheduledTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get chatId =>
+      $composableBuilder(column: $table.chatId, builder: (column) => column);
+
+  GeneratedColumn<String> get body =>
+      $composableBuilder(column: $table.body, builder: (column) => column);
+
+  GeneratedColumn<int> get sendAt =>
+      $composableBuilder(column: $table.sendAt, builder: (column) => column);
+}
+
+class $$ScheduledTableTableManager
+    extends
+        RootTableManager<
+          _$AppDb,
+          $ScheduledTable,
+          ScheduledData,
+          $$ScheduledTableFilterComposer,
+          $$ScheduledTableOrderingComposer,
+          $$ScheduledTableAnnotationComposer,
+          $$ScheduledTableCreateCompanionBuilder,
+          $$ScheduledTableUpdateCompanionBuilder,
+          (
+            ScheduledData,
+            BaseReferences<_$AppDb, $ScheduledTable, ScheduledData>,
+          ),
+          ScheduledData,
+          PrefetchHooks Function()
+        > {
+  $$ScheduledTableTableManager(_$AppDb db, $ScheduledTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ScheduledTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ScheduledTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ScheduledTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> chatId = const Value.absent(),
+                Value<String> body = const Value.absent(),
+                Value<int> sendAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ScheduledCompanion(
+                id: id,
+                chatId: chatId,
+                body: body,
+                sendAt: sendAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String chatId,
+                required String body,
+                required int sendAt,
+                Value<int> rowid = const Value.absent(),
+              }) => ScheduledCompanion.insert(
+                id: id,
+                chatId: chatId,
+                body: body,
+                sendAt: sendAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$ScheduledTable, ScheduledData>(table),
+                  BaseReferences<_$AppDb, $ScheduledTable, ScheduledData>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$ScheduledTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDb,
+      $ScheduledTable,
+      ScheduledData,
+      $$ScheduledTableFilterComposer,
+      $$ScheduledTableOrderingComposer,
+      $$ScheduledTableAnnotationComposer,
+      $$ScheduledTableCreateCompanionBuilder,
+      $$ScheduledTableUpdateCompanionBuilder,
+      (ScheduledData, BaseReferences<_$AppDb, $ScheduledTable, ScheduledData>),
+      ScheduledData,
+      PrefetchHooks Function()
+    >;
 
 class $AppDbManager {
   final _$AppDb _db;
@@ -9995,4 +11043,8 @@ class $AppDbManager {
       $$ReactionsTableTableManager(_db, _db.reactions);
   $$ControlOutboxTableTableManager get controlOutbox =>
       $$ControlOutboxTableTableManager(_db, _db.controlOutbox);
+  $$PollVotesTableTableManager get pollVotes =>
+      $$PollVotesTableTableManager(_db, _db.pollVotes);
+  $$ScheduledTableTableManager get scheduled =>
+      $$ScheduledTableTableManager(_db, _db.scheduled);
 }

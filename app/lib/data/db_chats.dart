@@ -113,7 +113,7 @@ extension ChatsDb on AppDb {
               m.chatId.equals(chatId) &
               m.fromMe.equals(false) &
               m.readByMe.equals(false) &
-              m.kind.isIn(const ['text', 'image', 'video', 'voice', 'file']))
+              m.kind.isIn(const ['text', 'image', 'video', 'voice', 'file', 'location', 'contact', 'poll', 'sticker']))
           ..orderBy([(m) => OrderingTerm.desc(m.ts)])
           ..limit(max))
         .get();
@@ -156,6 +156,26 @@ extension ChatsDb on AppDb {
     final keys = [for (final m in media) MediaRef.tryParse(m.body)?.blob].whereType<String>().toList();
     if (keys.isNotEmpty) await (delete(mediaCache)..where((c) => c.key.isIn(keys))).go();
   }
+
+  // ---------------- polls ----------------
+
+  Future<void> saveVote(String pollId, String userId, List<int> options, int ts) =>
+      into(pollVotes).insertOnConflictUpdate(PollVotesCompanion.insert(messageId: pollId, userId: userId, options: options.join(','), ts: ts));
+
+  /// Who chose what in a poll: userId -> option numbers.
+  Stream<Map<String, List<int>>> watchVotes(String pollId) => (select(pollVotes)..where((v) => v.messageId.equals(pollId))).watch().map((rows) => {
+        for (final r in rows)
+          if (r.options.isNotEmpty) r.userId: [for (final o in r.options.split(',')) int.parse(o)],
+      });
+
+  // ---------------- scheduled messages ----------------
+
+  Future<void> addScheduled(String id, String chatId, String body, int at) =>
+      into(scheduled).insert(ScheduledCompanion.insert(id: id, chatId: chatId, body: body, sendAt: at));
+  Future<List<ScheduledData>> dueScheduled(int now) => (select(scheduled)..where((s) => s.sendAt.isSmallerOrEqualValue(now))).get();
+  Stream<List<ScheduledData>> watchScheduled(String chatId) =>
+      (select(scheduled)..where((s) => s.chatId.equals(chatId))..orderBy([(s) => OrderingTerm.asc(s.sendAt)])).watch();
+  Future<void> removeScheduled(String id) => (delete(scheduled)..where((s) => s.id.equals(id))).go();
 
   /// Groups both of us are in.
   Future<List<Group>> commonGroups(String userId) async {

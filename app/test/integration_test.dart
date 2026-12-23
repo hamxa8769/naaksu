@@ -22,6 +22,7 @@ import 'package:naaksu/data/e2e.dart';
 import 'package:naaksu/data/group_rules.dart';
 import 'package:naaksu/data/media.dart';
 import 'package:naaksu/data/prefs.dart';
+import 'package:naaksu/data/rich.dart';
 import 'package:naaksu/data/sync.dart';
 
 class Phone {
@@ -526,5 +527,67 @@ void main() {
     await waitFor(() async => (await msgs(carol, gid)).any((m) => m.kind == 'system' && m.body.contains('nikal diya')) ? true : null, what: 'Carol told');
     expect(await carol.db.groupMemberIds(gid), isNot(contains(carol.id)));
     await waitFor(() async => (await bob.db.groupMemberIds(gid)).contains(carol.id) ? null : true, what: 'Bob sees Carol gone');
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('location, contact, poll votes, sticker, link preview and a scheduled message', () async {
+    if (!reachable) {
+      markTestSkipped('no server at ${Config.server}');
+      return;
+    }
+    final n = Random().nextInt(9000000) + 1000000;
+    final alice = await signUp('Alice', '+92320$n');
+    final bob = await signUp('Bob', '+92321$n');
+    final carol = await signUp('Carol', '+92322$n');
+    final all = [alice, bob, carol];
+    addTearDown(() async {
+      for (final p in all) {
+        await p.sync.stop();
+        await p.db.close();
+      }
+    });
+    for (final p in all) {
+      await waitFor(() async => p.sync.isOnline, what: '${p.name} online');
+      for (final o in all) {
+        if (o != p) await p.db.upsertContact(o.id, '', o.name);
+      }
+    }
+    Future<Message> arrives(Phone p, String chat, bool Function(Message) test, String what) =>
+        waitFor(() async => (await msgs(p, chat)).where(test).firstOrNull, what: what);
+
+    await alice.sync.sendLocation(bob.id, const Place(24.8607, 67.0011, 'Karachi'));
+    final loc = await arrives(bob, alice.id, (m) => m.kind == 'location', 'location');
+    expect(Place.tryParse(loc.body)!.name, 'Karachi');
+    expect(AppDb.previewOf(loc), contains('Karachi'));
+
+    await alice.sync.sendContact(bob.id, SharedContact(carol.id, 'Carol', '+92322$n'));
+    final card = await arrives(bob, alice.id, (m) => m.kind == 'contact', 'contact');
+    expect(SharedContact.tryParse(card.body)!.id, carol.id);
+
+    await alice.sync.sendSticker(bob.id, const Sticker('😂'));
+    await arrives(bob, alice.id, (m) => m.kind == 'sticker', 'sticker');
+
+    // The page's title travels with the message; Bob's phone never opens the link.
+    await alice.sync.sendText(bob.id, 'parho ${Config.server}/privacy');
+    final linked = await arrives(bob, alice.id, (m) => m.body.contains('/privacy'), 'link');
+    expect(LinkPreview.tryParse(linked.preview)?.title, isNotEmpty);
+
+    // A group poll: everyone sees everyone's vote.
+    final gid = await alice.sync.createGroup('Plan', [bob.id, carol.id]);
+    await waitFor(() async => (await carol.db.groupMemberIds(gid)).length == 3 ? true : null, what: 'group');
+    await alice.sync.sendPoll(gid, const Poll('Kab milein?', ['Hafta', 'Itwar']));
+    final poll = await arrives(carol, gid, (m) => m.kind == 'poll', 'poll');
+    await bob.sync.vote(gid, (await arrives(bob, gid, (m) => m.kind == 'poll', 'poll on Bob')).id, [1]);
+    await carol.sync.vote(gid, poll.id, [0]);
+    final votes = await waitFor(() async {
+      final v = await alice.db.watchVotes(poll.id).first;
+      return v.length == 2 ? v : null;
+    }, what: 'votes on Alice');
+    expect(votes[bob.id], [1]);
+    expect(votes[carol.id], [0]);
+
+    // Scheduled: sent once it is due.
+    await alice.sync.schedule(bob.id, 'yaad dihani', DateTime.now().subtract(const Duration(seconds: 1)));
+    await alice.sync.sendDue();
+    await arrives(bob, alice.id, (m) => m.body == 'yaad dihani', 'scheduled message');
   }, timeout: const Timeout(Duration(minutes: 3)));
 }

@@ -33,6 +33,7 @@ void main() {
           starred: false,
           forwarded: false,
           expiresAt: 0,
+          preview: '',
         ),
         chatOpen: false,
       );

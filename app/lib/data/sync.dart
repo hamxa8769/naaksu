@@ -16,6 +16,7 @@ import 'media.dart';
 import 'notify.dart';
 import 'group_rules.dart';
 import 'prefs.dart';
+import 'rich.dart';
 import '../l10n.dart';
 
 enum ConnState { offline, connecting, online }
@@ -35,7 +36,7 @@ class CallSignal {
 }
 
 /// Kinds that are shown as chat messages. Everything else is control traffic.
-const _chatKinds = {'text', 'voice', 'image', 'video', 'file'};
+const _chatKinds = {'text', 'voice', 'image', 'video', 'file', 'location', 'contact', 'poll', 'sticker'};
 
 /// Opens the WebSocket, keeps it alive with backoff, and keeps the local
 /// database and the server in step. The app always writes to the local
@@ -122,7 +123,10 @@ class SyncEngine {
     // Disappearing messages go when their time is up, even while the app runs.
     db.expireMessages();
     _sweep?.cancel();
-    _sweep = Timer.periodic(const Duration(seconds: 30), (_) => db.expireMessages());
+    _sweep = Timer.periodic(const Duration(seconds: 30), (_) {
+      db.expireMessages();
+      if (!quiet) sendDue();
+    });
   }
 
   /// Make sure we are connected (app resumed, a push arrived): reconnect right
@@ -231,10 +235,36 @@ class SyncEngine {
       [for (final u in await db.groupMemberIds(groupId)) if (u != myId) u];
 
   /// Text message to a person or a group.
-  Future<void> sendText(String chatId, String text, {String? replyTo}) async {
+  Future<void> sendText(String chatId, String text, {String? replyTo, bool withPreview = true}) async {
     final body = text.trim();
     if (body.isEmpty) return;
-    await _addAndSend(chatId, 'text', body, replyTo: replyTo);
+    // A link: the preview is made here, before it goes (3 seconds at most).
+    final preview = withPreview && LinkPreview.urlRe.hasMatch(body) ? await LinkPreview.fetch(body) : null;
+    await _addAndSend(chatId, 'text', body, replyTo: replyTo, preview: preview?.encode() ?? '');
+  }
+
+  Future<void> sendLocation(String chatId, Place place) => _addAndSend(chatId, 'location', place.encode());
+  Future<void> sendContact(String chatId, SharedContact c) => _addAndSend(chatId, 'contact', c.encode());
+  Future<void> sendPoll(String chatId, Poll poll) => _addAndSend(chatId, 'poll', poll.encode());
+  Future<void> sendSticker(String chatId, Sticker s) => _addAndSend(chatId, 'sticker', s.encode());
+
+  /// My vote in a poll (option numbers; empty takes it back). Everyone in
+  /// the chat is told, encrypted.
+  Future<void> vote(String chatId, String pollId, List<int> options) async {
+    await db.saveVote(pollId, myId, options, DateTime.now().millisecondsSinceEpoch);
+    await _controlToChat(chatId, 'vote', {'m': pollId, 'o': options});
+  }
+
+  // ---------------- scheduled messages ----------------
+
+  Future<void> schedule(String chatId, String text, DateTime at) => db.addScheduled(_uuid.v4(), chatId, text.trim(), at.millisecondsSinceEpoch);
+
+  /// Sends what is due. Runs every 30 seconds while the app is open.
+  Future<void> sendDue() async {
+    for (final s in await db.dueScheduled(DateTime.now().millisecondsSinceEpoch)) {
+      await db.removeScheduled(s.id);
+      await sendText(s.chatId, s.body);
+    }
   }
 
   /// Voice note or photo. The bytes stay on this phone until the upload.
@@ -246,13 +276,14 @@ class SyncEngine {
     await _addAndSend(chatId, kind, ref.encode(), replyTo: replyTo);
   }
 
-  Future<void> _addAndSend(String chatId, String kind, String body, {String? replyTo}) async {
+  Future<void> _addAndSend(String chatId, String kind, String body, {String? replyTo, String preview = ''}) async {
     final m = await db.addOutgoing(
       id: _uuid.v4(),
       chatId: chatId,
       kind: kind,
       body: body,
       replyTo: replyTo,
+      preview: preview,
       groupMembers: isGroup(chatId) ? await _othersIn(chatId) : const [],
     );
     _queue(() => _sendMessage(m.id));
@@ -302,12 +333,13 @@ class SyncEngine {
     var m = await db.messageById(id);
     if (m == null || m.status != MsgStatus.pending) return;
     m = await _ensureUploaded(m);
-    final body = m.kind == 'text' ? m.body : (MediaRef.tryParse(m.body)?.encode(forWire: true) ?? m.body);
+    const mediaKinds = {'voice', 'image', 'video', 'file'};
+    final body = mediaKinds.contains(m.kind) ? (MediaRef.tryParse(m.body)?.encode(forWire: true) ?? m.body) : m.body;
 
     if (isGroup(m.chatId)) {
       // One encrypted copy per member still waiting. Copy ids are
       // "<message id>~<member id>" so acks and receipts find their way back.
-      final extra = {'g': m.chatId, 'id': m.id, if (m.replyTo != null) 'r': m.replyTo, if (m.forwarded) 'fw': true, ..._exp(m)};
+      final extra = {'g': m.chatId, 'id': m.id, if (m.replyTo != null) 'r': m.replyTo, if (m.forwarded) 'fw': true, ..._exp(m), ..._lp(m)};
       for (final member in await db.pendingCopies(m.id)) {
         final (kind, wire) = await e2e.encrypt(member, Plain(m.kind, body, extra));
         _write({'type': 'send', 'id': '${m.id}~$member', 'to': member, 'body': wire, 'kind': kind, 'ts': m.ts});
@@ -319,11 +351,16 @@ class SyncEngine {
     if (wire == null || kind == null) {
       // Encrypt once and keep the result, so a resend after a dropped
       // connection sends the same ciphertext.
-      final extra = {if (m.replyTo != null) 'r': m.replyTo, if (m.forwarded) 'fw': true, ..._exp(m)};
+      final extra = {if (m.replyTo != null) 'r': m.replyTo, if (m.forwarded) 'fw': true, ..._exp(m), ..._lp(m)};
       (kind, wire) = await e2e.encrypt(m.chatId, Plain(m.kind, body, extra));
       await db.setWire(m.id, wire, kind);
     }
     _write({'type': 'send', 'id': m.id, 'to': m.chatId, 'body': wire, 'kind': kind, 'ts': m.ts});
+  }
+
+  static Map<String, Object> _lp(Message m) {
+    final p = LinkPreview.tryParse(m.preview);
+    return p == null ? const {} : {'lp': p.toWire()};
   }
 
   /// Disappearing messages: how long the other phone keeps it, in seconds.
@@ -955,6 +992,7 @@ class SyncEngine {
               starred: false,
               forwarded: false,
               expiresAt: 0,
+              preview: '',
             ),
             chatOpen: activeChat == from,
           );
@@ -1004,6 +1042,7 @@ class SyncEngine {
         replyTo: p.extra['r'] as String?,
         forwarded: p.extra['fw'] == true,
         expiresAt: switch (p.extra['exp']) { final int s when s > 0 => serverTs + s * 1000, _ => 0 },
+        preview: p.kind == 'text' ? (LinkPreview.fromWire(p.extra['lp'])?.encode() ?? '') : '',
       );
       if (waiting != null) {
         await db.fillPlaceholder(m);
@@ -1011,7 +1050,7 @@ class SyncEngine {
         await db.addIncoming(m, chatOpen: open);
       }
       if (open) readNow.add(m);
-      if (!open && const {'text', 'image', 'video', 'voice', 'file'}.contains(m.kind)) fresh.add(chatId);
+      if (!open && m.kind != 'undecryptable') fresh.add(chatId);
       _clearTyping(from);
       _clearLive(from);
     }
@@ -1184,6 +1223,16 @@ class SyncEngine {
         await db.setTimer(chatId, secs);
         final who = (await db.contact(from))?.name ?? 'Kisi';
         await db.addSystem(chatId, timerNotice(who, secs), ts: serverTs);
+      case 'vote':
+        final v = j();
+        final pollId = v['m'] as String;
+        final chatId = (p.extra['g'] as String?) ?? from;
+        final poll = await db.messageById(pollId);
+        if (poll == null || poll.kind != 'poll' || poll.chatId != chatId) return;
+        if (isGroup(chatId) && !(await db.groupMemberIds(chatId)).contains(from)) return;
+        final count = Poll.tryParse(poll.body)?.options.length ?? 0;
+        final opts = {for (final o in (v['o'] as List? ?? const [])) if (o is int && o >= 0 && o < count) o}.toList();
+        await db.saveVote(pollId, from, opts, serverTs);
       case 'live':
         // They turned live typing on (with the key for their text) or off.
         final e = j();

@@ -21,6 +21,9 @@
          call (mic, camera) alive while another app is open. -->
     <!-- Locked chats open with the fingerprint or the phone's screen lock. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Sharing your location in a chat (only when you choose to). -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

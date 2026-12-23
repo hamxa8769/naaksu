@@ -18,6 +18,7 @@ Message incoming(String id, String chat, int ts) => Message(
       starred: false,
       forwarded: false,
       expiresAt: 0,
+      preview: '',
     );
 
 void main() {

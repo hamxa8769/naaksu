@@ -13,6 +13,9 @@ import 'package:record/record.dart';
 import '../data/db.dart';
 import '../data/db_social.dart';
 import '../data/group_rules.dart';
+import '../data/rich.dart';
+import '../widgets/rich_widgets.dart';
+import 'package:geolocator/geolocator.dart';
 import '../data/media.dart';
 import '../data/session.dart';
 import '../data/sync.dart';
@@ -282,6 +285,11 @@ class _ChatScreenState extends State<ChatScreen> {
               if (_hasCamera) ('camera', Icons.photo_camera_rounded, const Color(0xFFFF2E74), tr('Camera', 'Camera')),
               if (_hasCamera) ('record', Icons.videocam_rounded, const Color(0xFFE63946), tr('Video banayein', 'Record video')),
               ('gallery', Icons.photo_library_rounded, const Color(0xFFC861F9), tr('Gallery', 'Gallery')),
+              ('location', Icons.location_on_rounded, const Color(0xFF2BB673), tr('Location', 'Location')),
+              ('contact', Icons.person_rounded, const Color(0xFF009DE2), tr('Contact', 'Contact')),
+              ('poll', Icons.poll_rounded, const Color(0xFFFFB300), tr('Poll', 'Poll')),
+              ('sticker', Icons.emoji_emotions_rounded, const Color(0xFFFF7043), tr('Sticker', 'Sticker')),
+              ('schedule', Icons.schedule_send_rounded, const Color(0xFF5C6BC0), tr('Baad mein bhejein', 'Schedule')),
             ])
               InkWell(
                 borderRadius: BorderRadius.circular(16),
@@ -308,6 +316,64 @@ class _ChatScreenState extends State<ChatScreen> {
         await _camera(video: false);
       case 'record':
         await _camera(video: true);
+      case 'location':
+        await _shareLocation();
+      case 'contact':
+        if (!mounted) return;
+        final c = await pickContactToShare(context);
+        if (c != null) await _s.sync.sendContact(widget.peerId, c);
+      case 'poll':
+        if (!mounted) return;
+        final p = await createPoll(context);
+        if (p != null) await _s.sync.sendPoll(widget.peerId, p);
+      case 'sticker':
+        await _sticker();
+      case 'schedule':
+        await _scheduleMessage();
+    }
+  }
+
+  Future<void> _sticker() async {
+    final st = await pickSticker(context);
+    if (st != null) await _s.sync.sendSticker(widget.peerId, st);
+  }
+
+  Future<void> _scheduleMessage() async {
+    final r = await askSchedule(context, initial: _input.text);
+    if (r == null) return;
+    await _s.sync.schedule(widget.peerId, r.$1, r.$2);
+    if (_input.text.trim() == r.$1) _input.clear();
+    _toast(tr('Message schedule ho gaya', 'Message scheduled'));
+  }
+
+  /// Sends where I am now (asks for permission first).
+  Future<void> _shareLocation() async {
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        return _toast(tr('Phone ki location band hai', 'Location is turned off on this device'));
+      }
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) perm = await Geolocator.requestPermission();
+      if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) {
+        return _toast(tr('Location ki ijazat nahi mili', 'Location permission was not given'));
+      }
+      _toast(tr('Location dhoond rahe hain…', 'Finding your location…'));
+      final pos = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 20)));
+      if (!mounted) return;
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(tr('Ye location bhejein?', 'Send this location?')),
+          content: Text('${pos.latitude.toStringAsFixed(5)}, ${pos.longitude.toStringAsFixed(5)}\n${tr('(taqreeban ${pos.accuracy.round()} meter tak sahi)', '(accurate to about ${pos.accuracy.round()} m)')}'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Rehne dein', 'Cancel'))),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Bhejein', 'Send'))),
+          ],
+        ),
+      );
+      if (ok == true) await _s.sync.sendLocation(widget.peerId, Place(pos.latitude, pos.longitude));
+    } catch (e) {
+      _toast(tr('Location nahi mili: $e', 'Could not get the location: $e'));
     }
   }
 
@@ -664,6 +730,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   onAttach: _attach,
                   onCamera: _hasCamera ? () => _camera(video: false) : _pickPhoto,
                   onTyping: _typed,
+                  onSticker: _sticker,
                 ),
                 ),
             ]);
@@ -1016,6 +1083,8 @@ class _ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
                     await askTimer(context, peerId, c?.timer ?? 0);
                   case 'wallpaper':
                     await askWallpaper(context, peerId, c?.wallpaper ?? '');
+                  case 'scheduled':
+                    await showModalBottomSheet<void>(context: context, showDragHandle: true, builder: (_) => ScheduledSheet(chatId: peerId));
                   case 'export':
                     await exportChat(context, peerId, title);
                   case 'clear':
@@ -1029,6 +1098,7 @@ class _ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
                 PopupMenuItem(value: 'mute', child: Text(c != null && isMuted(c) ? tr('Unmute', 'Unmute notifications') : tr('Mute', 'Mute notifications'))),
                 PopupMenuItem(value: 'timer', child: Text(tr('Disappearing messages', 'Disappearing messages'))),
                 PopupMenuItem(value: 'wallpaper', child: Text(tr('Wallpaper', 'Wallpaper'))),
+                PopupMenuItem(value: 'scheduled', child: Text(tr('Scheduled messages', 'Scheduled messages'))),
                 PopupMenuItem(value: 'export', child: Text(tr('Chat export', 'Export chat'))),
                 PopupMenuItem(value: 'clear', child: Text(tr('Chat saaf karein', 'Clear chat'))),
               ],
@@ -1324,6 +1394,7 @@ class _Bubble extends StatelessWidget {
 
     final media = const {'voice', 'image', 'video', 'file'}.contains(m.kind) ? MediaRef.tryParse(m.body) : null;
     Widget content;
+    var bare = false; // a sticker: no bubble around it
     var pad = const EdgeInsets.fromLTRB(12, 7, 10, 6);
     switch (m.kind) {
       case 'deleted':
@@ -1376,12 +1447,59 @@ class _Bubble extends StatelessWidget {
           if (media.caption.isNotEmpty)
             Padding(padding: const EdgeInsets.fromLTRB(8, 6, 6, 2), child: textWithMeta(media.caption)),
         ]);
+      case 'location' when Place.tryParse(m.body) != null:
+        pad = const EdgeInsets.fromLTRB(5, 5, 8, 5);
+        content = Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
+          LocationCard(place: Place.tryParse(m.body)!, meta: c.meta),
+          const SizedBox(height: 3),
+          meta,
+        ]);
+      case 'contact' when SharedContact.tryParse(m.body) != null:
+        final sc = SharedContact.tryParse(m.body)!;
+        content = Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
+          ContactCard(
+            contact: sc,
+            meta: c.meta,
+            onMessage: () async {
+              final s = Services.of(context);
+              await s.db.upsertContact(sc.id, sc.handle, sc.name);
+              if (context.mounted) Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatScreen(peerId: sc.id)));
+            },
+          ),
+          meta,
+        ]);
+      case 'poll' when Poll.tryParse(m.body) != null:
+        content = Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
+          PollCard(m: m, poll: Poll.tryParse(m.body)!, meta: c.meta),
+          meta,
+        ]);
+      case 'sticker' when Sticker.tryParse(m.body) != null:
+        bare = true;
+        content = Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
+          StickerView(sticker: Sticker.tryParse(m.body)!),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(color: bg.withValues(alpha: 0.85), borderRadius: BorderRadius.circular(10)),
+            child: meta,
+          ),
+        ]);
       default:
-        content = textWithMeta(m.body);
+        final lp = m.kind == 'text' ? LinkPreview.tryParse(m.preview) : null;
+        content = lp == null
+            ? textWithMeta(m.body)
+            : ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 300),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+                  LinkPreviewCard(p: lp, meta: c.meta),
+                  textWithMeta(m.body),
+                ]),
+              );
     }
 
     final bubble = DecoratedBox(
-      decoration: BoxDecoration(
+      decoration: bare
+          ? const BoxDecoration()
+          : BoxDecoration(
         color: bg,
         borderRadius: radius,
         boxShadow: const [BoxShadow(color: Color(0x0F000000), blurRadius: 2, offset: Offset(0, 1))],
@@ -1870,6 +1988,7 @@ class _InputBar extends StatelessWidget {
   final VoidCallback onAttach;
   final VoidCallback onCamera;
   final VoidCallback onTyping;
+  final VoidCallback onSticker;
   final Widget? recording; // in place of the text field while recording
   final VoidCallback onMicHold;
   final void Function(Offset) onMicMove;
@@ -1884,6 +2003,7 @@ class _InputBar extends StatelessWidget {
     required this.onAttach,
     required this.onCamera,
     required this.onTyping,
+    required this.onSticker,
     required this.onMicHold,
     required this.onMicMove,
     required this.onMicRelease,
@@ -1904,7 +2024,7 @@ class _InputBar extends StatelessWidget {
             child: recording ?? Container(
               decoration: BoxDecoration(color: c.inputBar, borderRadius: BorderRadius.circular(26)),
               child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                IconButton(icon: Icon(Icons.emoji_emotions_outlined, color: hint), onPressed: () => focus.requestFocus()),
+                IconButton(tooltip: tr('Stickers', 'Stickers'), icon: Icon(Icons.emoji_emotions_outlined, color: hint), onPressed: onSticker),
                 Expanded(
                   child: ValueListenableBuilder<bool>(
                     valueListenable: Prefs.enterSends,

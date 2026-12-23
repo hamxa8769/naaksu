@@ -65,6 +65,7 @@ dependencies:
   fc_native_video_thumbnail: ^4.0.0
   flutter_local_notifications: ^23.2.0
   connectivity_plus: ^7.3.2
+  geolocator: ^14.0.1
 
 dev_dependencies:
   flutter_test:
