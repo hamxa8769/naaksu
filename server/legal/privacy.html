@@ -62,6 +62,7 @@
 <h2>4. AI assistant</h2>
 <p><strong>Private mode</strong> (default) runs on your device and sends nothing to anyone.</p>
 <p><strong>Smart mode</strong> is optional and off by default. When you turn it on and ask something, the text of your request and the chats the assistant needs to read for that request are sent through our server to the AI provider shown in the app (currently Google Gemini). That provider processes it under its own terms and privacy policy. Actions such as sending a message, calling, creating a group or posting a status always ask for your approval first. You can turn Smart mode off at any time.</p>
+<p><strong>Talking to Naaksu (the mascot)</strong> is optional. When you tap the microphone on the Naaksu buddy and agree, what you say is recorded until you stop speaking and sent through our server to Google Gemini, which works out what you said, writes an answer about using the app, and speaks it. Only that recording, the name of the screen you are on and the last few lines of that conversation are sent; your chats are not. Nothing of it is stored on our server. You can hide the buddy or turn off his voice in Settings → Chats.</p>
 
 <h2>5. Service providers</h2>
 <p>We use these providers to run Naaksu. They process data only to provide their service to us:</p>
@@ -70,7 +71,7 @@
 <li><strong>Oracle Cloud</strong>: server hosting</li>
 <li><strong>Brevo</strong>: sending sign-in code emails</li>
 <li><strong>Google Firebase Cloud Messaging</strong> (and Apple Push Notification service on iPhone): delivering "Naya message" notifications and the signal that a call is waiting. They receive your device token, never message content or who is calling.</li>
-<li><strong>Google (Gemini API)</strong>: Smart mode, only when you turn it on</li>
+<li><strong>Google (Gemini API)</strong>: Smart mode, only when you turn it on, and talking to the Naaksu buddy, only when you tap the microphone</li>
 <li>A TURN relay may carry encrypted call traffic when a direct connection is not possible. It cannot decrypt calls.</li>
 </ul>
 
