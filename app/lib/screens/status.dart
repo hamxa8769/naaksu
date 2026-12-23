@@ -6,11 +6,13 @@ import 'package:material_ui/material_ui.dart';
 import '../data/db.dart';
 import '../data/db_social.dart';
 import '../data/media.dart';
+import '../data/prefs.dart';
 import '../data/session.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/media_widgets.dart';
 import '../l10n.dart';
+import 'group.dart' show ContactPicker;
 
 const statusColors = [0xFFE63946, 0xFF1A1B24, 0xFF19C39C, 0xFF5B6CFF, 0xFFF08C00, 0xFF9C36B5];
 
@@ -22,7 +24,9 @@ class StatusTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = Services.of(context);
-    return StreamBuilder<List<StatusUpdate>>(
+    return ValueListenableBuilder<Set<String>>(
+      valueListenable: Prefs.mutedStatus,
+      builder: (context, _, _) => StreamBuilder<List<StatusUpdate>>(
       stream: s.db.watchStatuses(),
       builder: (context, snap) {
         final all = snap.data ?? const <StatusUpdate>[];
@@ -38,8 +42,10 @@ class StatusTab extends StatelessWidget {
             if (ua != ub) return ua ? -1 : 1;
             return b.value.last.ts.compareTo(a.value.last.ts);
           });
-        final unseen = people.where((p) => p.value.any((x) => !x.viewed)).toList();
-        final seen = people.where((p) => !p.value.any((x) => !x.viewed)).toList();
+        final muted = Prefs.mutedStatus.value;
+        final unseen = people.where((p) => !muted.contains(p.key) && p.value.any((x) => !x.viewed)).toList();
+        final seen = people.where((p) => !muted.contains(p.key) && !p.value.any((x) => !x.viewed)).toList();
+        final quiet = people.where((p) => muted.contains(p.key)).toList();
         return ListView(padding: const EdgeInsets.only(bottom: 96), children: [
           ListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -67,6 +73,17 @@ class StatusTab extends StatelessWidget {
           for (final p in unseen) _PersonRow(userId: p.key, items: p.value),
           if (seen.isNotEmpty) _Header(tr('Dekhe hue', 'Seen')),
           for (final p in seen) _PersonRow(userId: p.key, items: p.value),
+          if (quiet.isNotEmpty) _Header(tr('Mute kiye hue', 'Muted')),
+          for (final p in quiet) Opacity(opacity: 0.6, child: _PersonRow(userId: p.key, items: p.value)),
+          ListTile(
+            leading: const Icon(Icons.lock_outline_rounded),
+            title: Text(tr('Status privacy', 'Status privacy')),
+            subtitle: ValueListenableBuilder<String>(
+              valueListenable: Prefs.statusAudience,
+              builder: (_, a, _) => Text(statusAudienceName(a, Prefs.statusList.value.length)),
+            ),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StatusPrivacyPage())),
+          ),
           if (people.isEmpty)
             Padding(
               padding: EdgeInsets.only(top: 40),
@@ -78,6 +95,7 @@ class StatusTab extends StatelessWidget {
             ),
         ]);
       },
+    ),
     );
   }
 
@@ -119,6 +137,21 @@ class _PersonRow extends StatelessWidget {
           title: Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
           subtitle: Text(chatListTime(items.last.ts)),
           onTap: () => StatusTab._view(context, name, items),
+          onLongPress: () async {
+            final muted = Prefs.mutedStatus.value.contains(userId);
+            final ok = await showDialog<bool>(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                title: Text(muted ? tr('$name ke status unmute karein?', 'Unmute $name\'s updates?') : tr('$name ke status mute karein?', 'Mute $name\'s updates?')),
+                content: Text(tr('Mute kiye hue updates neeche alag dikhte hain.', 'Muted updates move to the bottom.')),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Nahi', 'No'))),
+                  FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(muted ? tr('Unmute', 'Unmute') : tr('Mute', 'Mute'))),
+                ],
+              ),
+            );
+            if (ok == true) await Prefs.setStatusMuted(userId, !muted);
+          },
         );
       },
     );
@@ -295,13 +328,65 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
   @override
   void dispose() {
     _progress.dispose();
+    _reply.dispose();
+    _replyFocus.dispose();
     super.dispose();
   }
 
+  final _reply = TextEditingController();
+  final _replyFocus = FocusNode();
+
   void _show(int i) {
     setState(() => _i = i);
-    Services.of(context).db.markStatusViewed(widget.items[i].id);
+    final s = Services.of(context);
+    final st = widget.items[i];
+    if (!st.viewed) s.sync.statusSeen(st);
+    s.db.markStatusViewed(st.id);
     _progress.forward(from: 0);
+  }
+
+  Future<void> _sendReply(StatusUpdate st) async {
+    final text = _reply.text.trim();
+    if (text.isEmpty) return;
+    _reply.clear();
+    await Services.of(context).sync.replyToStatus(st, text);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Jawab bhej diya', 'Reply sent'))));
+    _replyFocus.unfocus();
+    _progress.forward();
+  }
+
+  void _showViews(StatusUpdate st) {
+    final s = Services.of(context);
+    _progress.stop();
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: StreamBuilder<List<StatusView>>(
+          stream: (s.db.select(s.db.statusViews)..where((v) => v.statusId.equals(st.id))).watch(),
+          builder: (context, snap) {
+            final views = snap.data ?? const <StatusView>[];
+            return ListView(shrinkWrap: true, children: [
+              ListTile(title: Text(tr('${views.length} ne dekha', 'Viewed by ${views.length}'), style: const TextStyle(fontWeight: FontWeight.w700))),
+              for (final v in views)
+                FutureBuilder<Contact?>(
+                  future: s.db.contact(v.userId),
+                  builder: (context, c) => ListTile(
+                    leading: Avatar(name: c.data?.name ?? '', seed: v.userId, size: 40, photo: c.data?.photo ?? ''),
+                    title: Text((c.data?.name.isNotEmpty ?? false) ? c.data!.name : (c.data?.phone ?? '')),
+                    subtitle: Text(chatListTime(v.ts)),
+                  ),
+                ),
+              if (views.isEmpty)
+                Padding(padding: const EdgeInsets.all(16), child: Text(tr('Abhi kisi ne nahi dekha', 'No views yet'))),
+            ]);
+          },
+        ),
+      ),
+    ).whenComplete(() {
+      if (mounted) _progress.forward();
+    });
   }
 
   void _next() => _i + 1 < widget.items.length ? _show(_i + 1) : Navigator.pop(context);
@@ -385,8 +470,114 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
               ),
             ]),
           ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                child: mine
+                    ? Center(
+                        child: TextButton.icon(
+                          onPressed: () => _showViews(st),
+                          icon: const Icon(Icons.visibility_outlined, color: Colors.white),
+                          label: StreamBuilder<List<StatusView>>(
+                            stream: (s.db.select(s.db.statusViews)..where((v) => v.statusId.equals(st.id))).watch(),
+                            builder: (_, v) => Text('${v.data?.length ?? 0}', style: const TextStyle(color: Colors.white, fontSize: 16)),
+                          ),
+                        ),
+                      )
+                    : Row(children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _reply,
+                            focusNode: _replyFocus,
+                            style: const TextStyle(color: Colors.white),
+                            onTap: _progress.stop,
+                            onSubmitted: (_) => _sendReply(st),
+                            decoration: InputDecoration(
+                              hintText: tr('Jawab dein…', 'Reply…'),
+                              hintStyle: const TextStyle(color: Colors.white70),
+                              filled: true,
+                              fillColor: Colors.white.withValues(alpha: 0.15),
+                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
+                              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton.filled(
+                          style: IconButton.styleFrom(backgroundColor: Brand.crimson),
+                          onPressed: () => _sendReply(st),
+                          icon: const Icon(Icons.send_rounded, color: Colors.white),
+                        ),
+                      ]),
+              ),
+            ),
+          ),
         ]),
       ),
     );
+  }
+}
+
+String statusAudienceName(String a, int n) => switch (a) {
+      'except' => tr('Mere contacts, $n ke siwa', 'My contacts except $n'),
+      'only' => tr('Sirf $n logon ke saath', 'Only share with $n'),
+      _ => tr('Mere contacts', 'My contacts'),
+    };
+
+/// Who sees my status: my contacts, all but some, or only some.
+class StatusPrivacyPage extends StatelessWidget {
+  const StatusPrivacyPage({super.key});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(tr('Status privacy', 'Status privacy'))),
+        body: ValueListenableBuilder<String>(
+          valueListenable: Prefs.statusAudience,
+          builder: (context, a, _) => ListView(children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(tr('Mere status updates kaun dekhe:', 'Who can see my status updates:'), style: TextStyle(color: Theme.of(context).hintColor)),
+            ),
+            RadioGroup<String>(
+              groupValue: a,
+              onChanged: (v) => _choose(context, v!),
+              child: Column(children: [
+                RadioListTile<String>(value: 'contacts', title: Text(tr('Mere contacts', 'My contacts'))),
+                RadioListTile<String>(
+                  value: 'except',
+                  title: Text(tr('Mere contacts, in ke siwa…', 'My contacts except…')),
+                  subtitle: a == 'except' ? Text(tr('${Prefs.statusList.value.length} chune hue', '${Prefs.statusList.value.length} excluded')) : null,
+                ),
+                RadioListTile<String>(
+                  value: 'only',
+                  title: Text(tr('Sirf in ke saath…', 'Only share with…')),
+                  subtitle: a == 'only' ? Text(tr('${Prefs.statusList.value.length} chune hue', '${Prefs.statusList.value.length} included')) : null,
+                ),
+              ]),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(tr('Tabdeeli agle status se lagti hai. Status sirf chune hue logon ke phones par encrypted jata hai.', 'Changes apply to your next updates. A status is sent, encrypted, only to the chosen people\'s phones.'),
+                  style: TextStyle(color: Theme.of(context).hintColor, fontSize: 12.5)),
+            ),
+          ]),
+        ),
+      );
+
+  Future<void> _choose(BuildContext context, String audience) async {
+    if (audience == 'contacts') return Prefs.setStatusPrivacy('contacts', {});
+    final picked = await Navigator.of(context).push<List<String>>(MaterialPageRoute(
+      builder: (_) => ContactPicker(
+        title: audience == 'except' ? tr('Kis se chhupayein', 'Hide status from') : tr('Kis ko dikhayein', 'Share status with'),
+        exclude: const {},
+        action: tr('Theek', 'Done'),
+      ),
+    ));
+    if (picked == null) return;
+    await Prefs.setStatusPrivacy(audience, picked.toSet());
   }
 }

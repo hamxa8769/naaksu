@@ -7041,6 +7041,265 @@ class ScheduledCompanion extends UpdateCompanion<ScheduledData> {
   }
 }
 
+class $StatusViewsTable extends StatusViews
+    with TableInfo<$StatusViewsTable, StatusView> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $StatusViewsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _statusIdMeta = const VerificationMeta(
+    'statusId',
+  );
+  @override
+  late final GeneratedColumn<String> statusId = GeneratedColumn<String>(
+    'status_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
+  @override
+  late final GeneratedColumn<String> userId = GeneratedColumn<String>(
+    'user_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _tsMeta = const VerificationMeta('ts');
+  @override
+  late final GeneratedColumn<int> ts = GeneratedColumn<int>(
+    'ts',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [statusId, userId, ts];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'status_views';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<StatusView> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('status_id')) {
+      context.handle(
+        _statusIdMeta,
+        statusId.isAcceptableOrUnknown(data['status_id']!, _statusIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_statusIdMeta);
+    }
+    if (data.containsKey('user_id')) {
+      context.handle(
+        _userIdMeta,
+        userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_userIdMeta);
+    }
+    if (data.containsKey('ts')) {
+      context.handle(_tsMeta, ts.isAcceptableOrUnknown(data['ts']!, _tsMeta));
+    } else if (isInserting) {
+      context.missing(_tsMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {statusId, userId};
+  @override
+  StatusView map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return StatusView(
+      statusId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}status_id'],
+      )!,
+      userId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}user_id'],
+      )!,
+      ts: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}ts'],
+      )!,
+    );
+  }
+
+  @override
+  $StatusViewsTable createAlias(String alias) {
+    return $StatusViewsTable(attachedDatabase, alias);
+  }
+}
+
+class StatusView extends DataClass implements Insertable<StatusView> {
+  final String statusId;
+  final String userId;
+  final int ts;
+  const StatusView({
+    required this.statusId,
+    required this.userId,
+    required this.ts,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['status_id'] = Variable<String>(statusId);
+    map['user_id'] = Variable<String>(userId);
+    map['ts'] = Variable<int>(ts);
+    return map;
+  }
+
+  StatusViewsCompanion toCompanion(bool nullToAbsent) {
+    return StatusViewsCompanion(
+      statusId: Value(statusId),
+      userId: Value(userId),
+      ts: Value(ts),
+    );
+  }
+
+  factory StatusView.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return StatusView(
+      statusId: serializer.fromJson<String>(json['statusId']),
+      userId: serializer.fromJson<String>(json['userId']),
+      ts: serializer.fromJson<int>(json['ts']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'statusId': serializer.toJson<String>(statusId),
+      'userId': serializer.toJson<String>(userId),
+      'ts': serializer.toJson<int>(ts),
+    };
+  }
+
+  StatusView copyWith({String? statusId, String? userId, int? ts}) =>
+      StatusView(
+        statusId: statusId ?? this.statusId,
+        userId: userId ?? this.userId,
+        ts: ts ?? this.ts,
+      );
+  StatusView copyWithCompanion(StatusViewsCompanion data) {
+    return StatusView(
+      statusId: data.statusId.present ? data.statusId.value : this.statusId,
+      userId: data.userId.present ? data.userId.value : this.userId,
+      ts: data.ts.present ? data.ts.value : this.ts,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('StatusView(')
+          ..write('statusId: $statusId, ')
+          ..write('userId: $userId, ')
+          ..write('ts: $ts')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(statusId, userId, ts);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is StatusView &&
+          other.statusId == this.statusId &&
+          other.userId == this.userId &&
+          other.ts == this.ts);
+}
+
+class StatusViewsCompanion extends UpdateCompanion<StatusView> {
+  final Value<String> statusId;
+  final Value<String> userId;
+  final Value<int> ts;
+  final Value<int> rowid;
+  const StatusViewsCompanion({
+    this.statusId = const Value.absent(),
+    this.userId = const Value.absent(),
+    this.ts = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  StatusViewsCompanion.insert({
+    required String statusId,
+    required String userId,
+    required int ts,
+    this.rowid = const Value.absent(),
+  }) : statusId = Value(statusId),
+       userId = Value(userId),
+       ts = Value(ts);
+  static Insertable<StatusView> custom({
+    Expression<String>? statusId,
+    Expression<String>? userId,
+    Expression<int>? ts,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (statusId != null) 'status_id': statusId,
+      if (userId != null) 'user_id': userId,
+      if (ts != null) 'ts': ts,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  StatusViewsCompanion copyWith({
+    Value<String>? statusId,
+    Value<String>? userId,
+    Value<int>? ts,
+    Value<int>? rowid,
+  }) {
+    return StatusViewsCompanion(
+      statusId: statusId ?? this.statusId,
+      userId: userId ?? this.userId,
+      ts: ts ?? this.ts,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (statusId.present) {
+      map['status_id'] = Variable<String>(statusId.value);
+    }
+    if (userId.present) {
+      map['user_id'] = Variable<String>(userId.value);
+    }
+    if (ts.present) {
+      map['ts'] = Variable<int>(ts.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('StatusViewsCompanion(')
+          ..write('statusId: $statusId, ')
+          ..write('userId: $userId, ')
+          ..write('ts: $ts, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDb extends GeneratedDatabase {
   _$AppDb(QueryExecutor e) : super(e);
   $AppDbManager get managers => $AppDbManager(this);
@@ -7065,6 +7324,7 @@ abstract class _$AppDb extends GeneratedDatabase {
   late final $ControlOutboxTable controlOutbox = $ControlOutboxTable(this);
   late final $PollVotesTable pollVotes = $PollVotesTable(this);
   late final $ScheduledTable scheduled = $ScheduledTable(this);
+  late final $StatusViewsTable statusViews = $StatusViewsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -7088,6 +7348,7 @@ abstract class _$AppDb extends GeneratedDatabase {
     controlOutbox,
     pollVotes,
     scheduled,
+    statusViews,
   ];
 }
 
@@ -11007,6 +11268,171 @@ typedef $$ScheduledTableProcessedTableManager =
       ScheduledData,
       PrefetchHooks Function()
     >;
+typedef $$StatusViewsTableCreateCompanionBuilder =
+    StatusViewsCompanion Function({
+      required String statusId,
+      required String userId,
+      required int ts,
+      Value<int> rowid,
+    });
+typedef $$StatusViewsTableUpdateCompanionBuilder =
+    StatusViewsCompanion Function({
+      Value<String> statusId,
+      Value<String> userId,
+      Value<int> ts,
+      Value<int> rowid,
+    });
+
+class $$StatusViewsTableFilterComposer
+    extends Composer<_$AppDb, $StatusViewsTable> {
+  $$StatusViewsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get statusId => $composableBuilder(
+    column: $table.statusId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get ts => $composableBuilder(
+    column: $table.ts,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$StatusViewsTableOrderingComposer
+    extends Composer<_$AppDb, $StatusViewsTable> {
+  $$StatusViewsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get statusId => $composableBuilder(
+    column: $table.statusId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get ts => $composableBuilder(
+    column: $table.ts,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$StatusViewsTableAnnotationComposer
+    extends Composer<_$AppDb, $StatusViewsTable> {
+  $$StatusViewsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get statusId =>
+      $composableBuilder(column: $table.statusId, builder: (column) => column);
+
+  GeneratedColumn<String> get userId =>
+      $composableBuilder(column: $table.userId, builder: (column) => column);
+
+  GeneratedColumn<int> get ts =>
+      $composableBuilder(column: $table.ts, builder: (column) => column);
+}
+
+class $$StatusViewsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDb,
+          $StatusViewsTable,
+          StatusView,
+          $$StatusViewsTableFilterComposer,
+          $$StatusViewsTableOrderingComposer,
+          $$StatusViewsTableAnnotationComposer,
+          $$StatusViewsTableCreateCompanionBuilder,
+          $$StatusViewsTableUpdateCompanionBuilder,
+          (StatusView, BaseReferences<_$AppDb, $StatusViewsTable, StatusView>),
+          StatusView,
+          PrefetchHooks Function()
+        > {
+  $$StatusViewsTableTableManager(_$AppDb db, $StatusViewsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$StatusViewsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$StatusViewsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$StatusViewsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> statusId = const Value.absent(),
+                Value<String> userId = const Value.absent(),
+                Value<int> ts = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => StatusViewsCompanion(
+                statusId: statusId,
+                userId: userId,
+                ts: ts,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String statusId,
+                required String userId,
+                required int ts,
+                Value<int> rowid = const Value.absent(),
+              }) => StatusViewsCompanion.insert(
+                statusId: statusId,
+                userId: userId,
+                ts: ts,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$StatusViewsTable, StatusView>(table),
+                  BaseReferences<_$AppDb, $StatusViewsTable, StatusView>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$StatusViewsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDb,
+      $StatusViewsTable,
+      StatusView,
+      $$StatusViewsTableFilterComposer,
+      $$StatusViewsTableOrderingComposer,
+      $$StatusViewsTableAnnotationComposer,
+      $$StatusViewsTableCreateCompanionBuilder,
+      $$StatusViewsTableUpdateCompanionBuilder,
+      (StatusView, BaseReferences<_$AppDb, $StatusViewsTable, StatusView>),
+      StatusView,
+      PrefetchHooks Function()
+    >;
 
 class $AppDbManager {
   final _$AppDb _db;
@@ -11047,4 +11473,6 @@ class $AppDbManager {
       $$PollVotesTableTableManager(_db, _db.pollVotes);
   $$ScheduledTableTableManager get scheduled =>
       $$ScheduledTableTableManager(_db, _db.scheduled);
+  $$StatusViewsTableTableManager get statusViews =>
+      $$StatusViewsTableTableManager(_db, _db.statusViews);
 }

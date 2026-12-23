@@ -24,6 +24,14 @@ class Prefs {
   /// Enter sends the message (default on computers).
   static final enterSends = ValueNotifier(_desktop);
 
+  /// Status privacy: "contacts" (everyone I chat with), "except" (all of
+  /// them but [statusList]) or "only" (just [statusList]).
+  static final statusAudience = ValueNotifier('contacts');
+  static final statusList = ValueNotifier<Set<String>>({});
+
+  /// People whose status updates are muted (shown at the bottom, never first).
+  static final mutedStatus = ValueNotifier<Set<String>>({});
+
   /// Magic voice used at the start of every call ("none" = my own voice).
   static final voiceFx = ValueNotifier('none');
 
@@ -72,6 +80,10 @@ class Prefs {
     final e = await _read('enterSends');
     enterSends.value = e == null ? _desktop : e == 'on';
     voiceFx.value = await _read('voiceFx') ?? 'none';
+    statusAudience.value = await _read('statusAudience') ?? 'contacts';
+    Set<String> ids(String? raw) => {if (raw != null && raw.isNotEmpty) ...raw.split(',')};
+    statusList.value = ids(await _read('statusList'));
+    mutedStatus.value = ids(await _read('mutedStatus'));
     fontScale.value = double.tryParse(await _read('fontScale') ?? '') ?? 1.0;
     final d = await _read('declinedGroups');
     declinedGroups.value = {if (d != null && d.isNotEmpty) ...d.split(',')};
@@ -96,6 +108,18 @@ class Prefs {
   static Future<void> setAppLock(int seconds) async {
     appLock.value = seconds;
     await _write('appLock', '$seconds');
+  }
+
+  static Future<void> setStatusPrivacy(String audience, Set<String> list) async {
+    statusAudience.value = audience;
+    statusList.value = list;
+    await _write('statusAudience', audience);
+    await _write('statusList', list.join(','));
+  }
+
+  static Future<void> setStatusMuted(String userId, bool muted) async {
+    mutedStatus.value = muted ? {...mutedStatus.value, userId} : ({...mutedStatus.value}..remove(userId));
+    await _write('mutedStatus', mutedStatus.value.join(','));
   }
 
   static Future<void> setVoiceFx(String v) => setString(voiceFx, 'voiceFx', v);

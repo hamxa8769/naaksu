@@ -20,6 +20,7 @@ import '../widgets/common.dart';
 import '../widgets/legal_links.dart';
 import '../widgets/media_widgets.dart' show fileSize;
 import 'backup.dart';
+import 'status.dart' show StatusPrivacyPage, statusAudienceName;
 import 'call_screen.dart' show pickVoiceFx;
 import '../calls/voice_fx.dart';
 
@@ -305,6 +306,14 @@ class _PrivacyPageState extends State<PrivacyPage> {
                   note: tr('"Mere contacts": sirf woh log jin se aap ki chat hui ho.', '"My contacts": only people you have chatted with.'));
               if (next != null) await Prefs.setGroupAdd(next);
             },
+          ),
+        ),
+        ValueListenableBuilder<String>(
+          valueListenable: Prefs.statusAudience,
+          builder: (context, a, _) => ListTile(
+            title: Text(tr('Status', 'Status')),
+            subtitle: Text(statusAudienceName(a, Prefs.statusList.value.length)),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StatusPrivacyPage())),
           ),
         ),
         _Note(tr('"Mere contacts" ka matlab woh log jin se aap ki chat hui hai. Is ke liye server ko sirf un ke account ids pata chalte hain.',

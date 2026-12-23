@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:drift/drift.dart' show BooleanExpressionOperators;
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -606,9 +607,33 @@ class SyncEngine {
     );
     await db.saveStatus(s);
     final payload = _statusPayload(s);
-    for (final c in await db.allContacts()) {
-      await _control(c.id, 'status', payload);
+    for (final id in await statusAudience()) {
+      await _control(id, 'status', payload);
     }
+  }
+
+  /// Who gets my status updates (Settings → Privacy → Status).
+  Future<List<String>> statusAudience() async {
+    final contacts = await db.contactIds();
+    final list = Prefs.statusList.value;
+    return switch (Prefs.statusAudience.value) {
+      'except' => [for (final c in contacts) if (!list.contains(c)) c],
+      'only' => [for (final c in list) if (c != myId) c],
+      _ => contacts,
+    };
+  }
+
+  /// I opened someone's status: they see me among the viewers (only with
+  /// read receipts on, as on WhatsApp).
+  Future<void> statusSeen(StatusUpdate s) async {
+    if (s.userId == myId || !Prefs.readReceipts.value) return;
+    await _control(s.userId, 'status_seen', {'id': s.id});
+  }
+
+  /// A reply to someone's status goes to their chat, quoting it.
+  Future<void> replyToStatus(StatusUpdate s, String text) async {
+    final quote = s.kind == 'image' ? '📷 Photo' : (s.body.length > 60 ? '${s.body.substring(0, 60)}…' : s.body);
+    await sendText(s.userId, '↩️ Status: $quote\n${text.trim()}', withPreview: false);
   }
 
   static Map<String, Object> _statusPayload(StatusUpdate s) =>
@@ -619,6 +644,7 @@ class SyncEngine {
     for (final c in await db.allContacts()) {
       await _control(c.id, 'status_delete', {'id': id});
     }
+    await (db.delete(db.statusViews)..where((v) => v.statusId.equals(id))).go();
   }
 
   // ---------------- reactions, delete ----------------
@@ -1207,6 +1233,10 @@ class SyncEngine {
           ts: (s['ts'] ?? serverTs) as int,
           viewed: false,
         ));
+      case 'status_seen':
+        final id = j()['id'] as String;
+        final mine = await (db.select(db.statuses)..where((x) => x.id.equals(id) & x.userId.equals(myId))).getSingleOrNull();
+        if (mine != null) await db.into(db.statusViews).insertOnConflictUpdate(StatusViewsCompanion.insert(statusId: id, userId: from, ts: serverTs));
       case 'status_delete':
         final id = j()['id'] as String;
         await db.deleteStatus(id, onlyBy: from);

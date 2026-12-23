@@ -84,7 +84,7 @@ Sirf ek chahiye to `-Only windows` ya `-Only android`. Doosra server ho to `-Ser
 
 **Content rating (IARC questionnaire):** Category: *Social / Communication*.
 - Users can interact or exchange content: **Yes**
-- Shares user location: No · Digital purchases: No · Violence/sex/drugs/gambling in the app's own content: No
+- Shares user location: **Yes** (only when the user sends a location in a chat, end-to-end encrypted) · Digital purchases: No · Violence/sex/drugs/gambling in the app's own content: No
 - Expected result: roughly *Teen / 12+* (user-to-user communication).
 
 **Target audience:** 13 and older (not designed for children). Do not select under-13 groups.
@@ -103,12 +103,15 @@ Sirf ek chahiye to `-Only windows` ya `-Only android`. Doosra server ho to `-Ser
 | Photos → Photos (profile photo only) | Yes | No | Optional | App functionality |
 | Messages → Other in-app messages | Yes | No | Optional | App functionality (only Smart mode requests and messages a user chooses to attach to a report) |
 | Device or other IDs (push token) | Yes | No | Required for notifications | App functionality |
+| Personal info → Other info (account ids of people you chat with, for "My contacts" privacy) | Yes | No | Required | App functionality |
+
+Location bhi end-to-end encrypted jati hai aur Naaksu use parh nahi sakta, is liye "collected" nahi. Link preview bhejne wale ka phone banata hai.
 
 - Data encrypted in transit: **Yes**
 - Users can request deletion: **Yes**
 - Smart mode sends request text to Google Gemini as a **service provider** acting for Naaksu. Play's definition of "shared" excludes service providers, so "Shared: No" is correct, but the privacy policy names it.
 
-**Permissions declarations:** Play Console → App content. No SMS, call log, location or "all files" access. Two forms do apply, both because the app rings for calls:
+**Permissions declarations:** Play Console → App content. No SMS, call log or "all files" access. Location is asked only when the user taps "Location" in a chat (foreground only, never in the background). These forms apply:
 
 **Full-screen intent** (`USE_FULL_SCREEN_INTENT`): choose *Making and receiving calls*.
 > Naaksu is a messaging and calling app. The full-screen intent shows an incoming voice or video call on a locked phone, with answer and decline buttons. It is used for nothing else.
@@ -117,6 +120,11 @@ Sirf ek chahiye to `-Only windows` ya `-Only android`. Doosra server ho to `-Ser
 > Phone call: keeps a voice or video call the user started or answered connected while another app is open or the screen is off. A notification with a hang-up button is shown the whole time.
 > Microphone: the other person keeps hearing the user during that call. It stops when the call ends.
 > Camera: the same for video calls.
+
+**Foreground service: media projection** (screen sharing in a call). Recording: start a video call, tap "Share screen", allow Android's prompt, show the notification, then stop sharing.
+> Media projection: while the user shares their screen in a call they started or answered, the screen is sent to the other person. A notification says the screen is being shared until the user stops.
+
+**Biometric** (`USE_BIOMETRIC`): App lock and locked chats ask for the device's own fingerprint/face/PIN. Nothing is stored by Naaksu.
 
 ### 2.5 Testing → Production
 1. **Internal testing** track: `.aab` upload karein, apne phones par test.

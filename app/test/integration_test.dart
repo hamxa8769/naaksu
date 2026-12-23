@@ -163,6 +163,9 @@ void main() {
     expect(await bob.sync.media.bytes(ref), audio);
 
     // ---- status ----
+    // Status goes to people Bob chats with one-to-one (not every group member).
+    await bob.sync.sendText(carol.id, 'Carol, salam');
+    await waitFor(() async => (await msgs(carol, bob.id)).any((m) => m.body == 'Carol, salam') ? true : null, what: 'Bob to Carol');
     await bob.sync.postStatus(text: 'Aaj mausam acha hai', color: 0xFF19C39C);
     for (final p in [alice, carol]) {
       final s = await waitFor(
@@ -589,5 +592,50 @@ void main() {
     await alice.sync.schedule(bob.id, 'yaad dihani', DateTime.now().subtract(const Duration(seconds: 1)));
     await alice.sync.sendDue();
     await arrives(bob, alice.id, (m) => m.body == 'yaad dihani', 'scheduled message');
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('status: only chosen people get it, views come back, replies land in the chat', () async {
+    if (!reachable) {
+      markTestSkipped('no server at ${Config.server}');
+      return;
+    }
+    final n = Random().nextInt(9000000) + 1000000;
+    final alice = await signUp('Alice', '+92323$n');
+    final bob = await signUp('Bob', '+92324$n');
+    final carol = await signUp('Carol', '+92325$n');
+    final all = [alice, bob, carol];
+    addTearDown(() async {
+      Prefs.statusAudience.value = 'contacts';
+      Prefs.statusList.value = {};
+      for (final p in all) {
+        await p.sync.stop();
+        await p.db.close();
+      }
+    });
+    for (final p in all) {
+      await waitFor(() async => p.sync.isOnline, what: '${p.name} online');
+      for (final o in all) {
+        if (o != p) await p.db.upsertContact(o.id, '', o.name);
+      }
+    }
+    // Alice chats with both, then shares her status only with Bob.
+    for (final o in [bob, carol]) {
+      await alice.sync.sendText(o.id, 'salam');
+      await waitFor(() async => (await msgs(o, alice.id)).isNotEmpty ? true : null, what: 'hello to ${o.name}');
+    }
+    Prefs.statusAudience.value = 'only';
+    Prefs.statusList.value = {bob.id};
+    expect(await alice.sync.statusAudience(), [bob.id]);
+    await alice.sync.postStatus(text: 'aaj chutti');
+    final st = await waitFor(() async => (await bob.db.watchStatuses().first).where((s) => s.userId == alice.id).firstOrNull, what: 'status on Bob');
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect((await carol.db.watchStatuses().first).where((s) => s.userId == alice.id), isEmpty, reason: 'Carol was not chosen');
+
+    // Bob views it: Alice sees him among the viewers. He replies in the chat.
+    await bob.sync.statusSeen(st);
+    await waitFor(() async => (await (alice.db.select(alice.db.statusViews)..where((v) => v.statusId.equals(st.id))).get()).isNotEmpty ? true : null, what: 'view');
+    await bob.sync.replyToStatus(st, 'mubarak');
+    final reply = await waitFor(() async => (await msgs(alice, bob.id)).where((m) => m.body.contains('mubarak')).firstOrNull, what: 'reply');
+    expect(reply.body, contains('aaj chutti'));
   }, timeout: const Timeout(Duration(minutes: 3)));
 }

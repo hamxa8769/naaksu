@@ -17,11 +17,11 @@
 <p class="muted">Naaksu · Effective 18 December 2026</p>
 
 <div class="box">
-<p><strong>Mukhtasar (summary in Roman Urdu):</strong> Aap ke messages, voice notes, photos, status aur groups end-to-end encrypted hain. Naaksu ka server inhein parh nahi sakta. Server sirf itna jaanta hai: aap ka phone ya email, naam, about, profile photo, aur ye ke kis ne kis ko kab message bheja. Smart mode (AI) sirf tab chalta hai jab aap khud on karein. Account aap app ke andar se kabhi bhi delete kar sakte hain.</p>
+<p><strong>Mukhtasar (summary in Roman Urdu):</strong> Aap ke messages, voice notes, photos, status aur groups end-to-end encrypted hain. Naaksu ka server inhein parh nahi sakta. Server sirf itna jaanta hai: aap ka phone ya email, naam, about, profile photo, aur ye ke kis ne kis ko kab message bheja, aur aap ki privacy settings ke liye un logon ke account ids jin se aap chat karte hain. Smart mode (AI) sirf tab chalta hai jab aap khud on karein. Account aap app ke andar se kabhi bhi delete kar sakte hain.</p>
 </div>
 
 <h2>1. What Naaksu can and cannot see</h2>
-<p>Messages, voice notes, photos, status updates, reactions, group names and members, and call set-up are end-to-end encrypted with the Signal protocol. They are encrypted on your device and can only be decrypted by the people you send them to. We do not have the keys and cannot read, listen to or show this content to anyone.</p>
+<p>Messages, voice notes, photos, videos, documents, locations and contact cards you share, polls and votes, status updates, reactions, group names, members, photos and settings, live typing, and call set-up are end-to-end encrypted with the Signal protocol. They are encrypted on your device and can only be decrypted by the people you send them to. We do not have the keys and cannot read, listen to or show this content to anyone.</p>
 
 <h2>2. Information we keep</h2>
 <table>
@@ -38,10 +38,23 @@
 <tr><td>AI agent usage count</td><td>Fair-use limits for Smart mode</td><td>2 days</td></tr>
 <tr><td>Push notification token of your device</td><td>To show "Naya message" or ring for a call when the app is closed. The notification never contains message text or the name of the caller.</td><td>Until you log out or delete your account, or 60 days unused</td></tr>
 <tr><td>Encrypted chat backup (optional, off by default)</td><td>To bring your chats to a new phone. Encrypted on your phone with your password; we cannot open it or recover the password.</td><td>Until you replace it, delete it or delete your account</td></tr>
+<tr><td>Privacy settings: who sees your last seen and online, profile photo and about</td><td>To show or hide them as you chose. We enforce these settings on our servers.</td><td>Until you change them or delete your account</td></tr>
+<tr><td>The account ids of the people you chat with one-to-one (no names, numbers or messages)</td><td>Only so that "My contacts" in the privacy settings works</td><td>Replaced whenever your phone updates it; deleted with your account</td></tr>
+<tr><td>Two-step verification PIN (optional)</td><td>Asked when you sign in on a new phone. Stored only as a salted one-way hash; we cannot see the PIN.</td><td>Until you turn it off or delete your account</td></tr>
 <tr><td>Your block list</td><td>So blocked people cannot reach you</td><td>Until you unblock or delete your account</td></tr>
 <tr><td>Abuse reports you file</td><td>Safety review. Includes the reason, your note, and up to 5 recent messages only if you choose to share them.</td><td>Up to 1 year</td></tr>
 </table>
 <p>We do not upload your address book. We do not sell your information and we do not show ads.</p>
+
+<h2>2a. Features that work on your phone</h2>
+<ul>
+<li><strong>Notifications:</strong> the push only wakes your phone. Your phone then fetches and decrypts the messages and writes the notification itself. While it fetches, you are not shown as online.</li>
+<li><strong>Link previews:</strong> when you send a link, your phone opens the page to make the preview, and the preview is sent with your message (encrypted). The person who receives it does not visit the site.</li>
+<li><strong>Location:</strong> only when you choose "Location" in a chat, once, end-to-end encrypted. Naaksu never tracks your location.</li>
+<li><strong>Magic voice and screen sharing in calls</strong> are processed on your phone; calls go directly between the phones (or through a relay that cannot decrypt them).</li>
+<li><strong>Group calls</strong> connect every member directly to every other member; we only pass the encrypted set-up messages.</li>
+<li><strong>Status privacy:</strong> a status is encrypted for, and sent to, only the people you chose.</li>
+</ul>
 
 <h2>3. On your device</h2>
 <p>Your chats, contacts and private keys are stored on your device. Protect your device with a screen lock. If you lose your device or uninstall the app, chats on it are lost unless you turned on the encrypted backup. Signing in on a new phone logs the old one out.</p>

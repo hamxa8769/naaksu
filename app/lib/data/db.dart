@@ -137,6 +137,16 @@ class Statuses extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+/// Who saw my status updates.
+class StatusViews extends Table {
+  TextColumn get statusId => text()();
+  TextColumn get userId => text()();
+  IntColumn get ts => integer()();
+
+  @override
+  Set<Column> get primaryKey => {statusId, userId};
+}
+
 class CallLog extends Table {
   TextColumn get id => text()();
   TextColumn get peerId => text()();
@@ -265,13 +275,13 @@ class ChatRow {
   }
 }
 
-@DriftDatabase(tables: [Contacts, Chats, Messages, SignalKv, SignalPreKeys, SignalSignedPreKeys, SignalSessions, SignalIdentities, MediaCache, Groups, GroupMembers, GroupReceipts, Statuses, CallLog, Reactions, ControlOutbox, PollVotes, Scheduled])
+@DriftDatabase(tables: [Contacts, Chats, Messages, SignalKv, SignalPreKeys, SignalSignedPreKeys, SignalSessions, SignalIdentities, MediaCache, Groups, GroupMembers, GroupReceipts, Statuses, CallLog, Reactions, ControlOutbox, PollVotes, Scheduled, StatusViews])
 class AppDb extends _$AppDb {
   AppDb(String name) : super(openConnection(name));
   AppDb.forTesting(super.e);
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   /// The newest [n] messages of a chat, oldest first.
   Future<List<Message>> lastMessages(String chatId, int n) async {
@@ -325,6 +335,9 @@ class AppDb extends _$AppDb {
             await m.addColumn(messages, messages.forwarded);
             await m.addColumn(chats, chats.pinnedMessage);
             await m.addColumn(chats, chats.pinnedUntil);
+          }
+          if (from < 8) {
+            await m.createTable(statusViews); // who saw my status
           }
           if (from < 7) {
             // Link previews, polls, scheduled messages.
