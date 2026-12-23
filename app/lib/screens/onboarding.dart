@@ -14,6 +14,7 @@ import '../theme.dart';
 import '../widgets/brand.dart';
 import '../widgets/legal_links.dart';
 import '../widgets/logo.dart';
+import '../widgets/common.dart';
 import '../widgets/companion.dart';
 import '../widgets/mascot.dart';
 import '../widgets/server_dialog.dart';
@@ -33,6 +34,10 @@ enum _Step { welcome, handle, code, profile, restore }
 
 class _OnboardingScreenState extends State<OnboardingScreen> {
   final _api = Api();
+
+  /// The account this device was signed in to before (one device, one account).
+  Map<String, String>? _last;
+  bool _deleting = false; // verifying in order to delete that account
   final _phone = TextEditingController(text: '+92 ');
   final _email = TextEditingController();
   final _code = TextEditingController();
@@ -60,6 +65,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     super.initState();
     L10n.lang.addListener(_languageChanged);
     _askSignInMethods();
+    SessionStore.last().then((l) => mounted ? setState(() => _last = l) : null);
     // The mascot reacts to typing and slices deleted letters (never the password).
     _unwatch = [for (final c in [_phone, _email, _code, _name, _about]) MascotSignals.watch(c)];
   }
@@ -127,6 +133,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ? tr('Email likhein', 'Enter your email')
           : tr('Pura number likhein, country code ke saath', 'Enter the full number with the country code'));
     }
+    // One device, one account: another number needs the old account deleted first.
+    final last = _last;
+    if (last != null && _plain(raw) != _plain(last['handle']!)) {
+      return _setError(tr(
+          'Is device par ${last['name']!.isEmpty ? last['handle'] : last['name']} ka account hai. Usi mein wapas aayein, ya pehle usay mita dein (pichhli screen par).',
+          'This device belongs to ${last['name']!.isEmpty ? last['handle'] : last['name']}\'s account. Sign back in to it, or delete it first (previous screen).'));
+    }
     final r = await _run(() => _api.requestOtp(raw));
     if (r == null) return;
     setState(() {
@@ -172,6 +185,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     if (r == null) return;
     final (token, user, isNew) = r;
     _token = token;
+    if (_deleting) return _deleteThenStartOver(token);
     if (isNew || user.name.isEmpty) {
       setState(() => _step = _Step.profile);
     } else if (await _hasBackupToRestore(user.id)) {
@@ -316,6 +330,74 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       if (mounted) setState(() => _busy = false);
     }
     if (ok) await _finish(user);
+  }
+
+  static String _plain(String h) => h.contains('@') ? h.trim().toLowerCase() : h.replaceAll(RegExp(r'\D'), '');
+
+  /// Continue as the account this device had: straight to its code.
+  Future<void> _comeBack() async {
+    final h = _last!['handle']!;
+    setState(() {
+      _deleting = false;
+      _useEmail = h.contains('@');
+      if (_useEmail) {
+        _email.text = h;
+      } else {
+        _phone.text = h;
+      }
+      _step = _Step.handle;
+    });
+    await _requestCode();
+  }
+
+  /// Delete the old account (it must be signed in to once more, with its
+  /// code), then sign up afresh.
+  Future<void> _deleteOld() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(tr('Purana account mitayein?', 'Delete the old account?')),
+        content: Text(tr(
+            'Is ke liye us account ka code chahiye hoga. Mitane ke baad us ki chats, groups aur backup wapas nahi aa sakte. Phir aap naya account bana sakte hain.',
+            'You will need that account\'s code. Once deleted, its chats, groups and backup cannot come back. Then you can create a new account.')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('Rehne dein', 'Cancel'))),
+          TextButton(onPressed: () => Navigator.pop(c, true), child: Text(tr('Haan, mitayein', 'Yes, delete'), style: const TextStyle(color: Brand.crimson))),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _comeBack();
+    if (mounted) setState(() => _deleting = true);
+  }
+
+  Future<void> _deleteThenStartOver(String token) async {
+    final deleted = await _run(() async {
+      _api.token = token;
+      await _api.deleteAccount();
+      final id = _last?['id'];
+      if (id != null) {
+        final db = SessionStore.openDb(id);
+        await db.wipe(); // its chats on this device go too
+        await db.close();
+      }
+      return true;
+    });
+    _api.token = null;
+    _token = null;
+    if (deleted != true || !mounted) return;
+    await SessionStore.forgetLast();
+    setState(() {
+      _last = null;
+      _deleting = false;
+      _code.clear();
+      _step = _Step.handle;
+    });
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(tr('Purana account mit gaya. Ab naya account banayein.', 'The old account is deleted. Now create a new one.')),
+          behavior: SnackBarBehavior.floating));
+    }
   }
 
   Future<void> _finish(RemoteUser user) async {
@@ -643,6 +725,36 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             style: _sub,
           ),
           const SizedBox(height: 22),
+          if (_last != null) ...[
+            // Signed out before: this device's account, one tap away.
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.6),
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Row(children: [
+                Avatar(name: _last!['name']!.isEmpty ? '?' : _last!['name']!, seed: _last!['id']!, size: 48),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(_last!['name']!.isEmpty ? tr('Aap ka account', 'Your account') : _last!['name']!,
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                    Text(_last!['handle']!, style: _sub),
+                  ]),
+                ),
+              ]),
+            ),
+            const SizedBox(height: 14),
+            _primaryButton(
+                tr('${_last!['name']!.isEmpty ? 'Is account' : _last!['name']} ke taur par jaari rakhein', 'Continue as ${_last!['name']!.isEmpty ? 'this account' : _last!['name']}'),
+                _busy ? null : _comeBack),
+            const SizedBox(height: 6),
+            TextButton(
+              onPressed: _busy ? null : _deleteOld,
+              child: Text(tr('Account mita kar naya banayein', 'Delete the account and create a new one'), style: const TextStyle(color: Brand.crimson)),
+            ),
+          ] else
           _primaryButton(tr('Shuru karein', 'Get started'), () => setState(() => _step = _Step.handle)),
           const SizedBox(height: 14),
           Text(

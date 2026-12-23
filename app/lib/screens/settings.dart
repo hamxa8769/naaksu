@@ -369,6 +369,8 @@ extension on _SettingsScreenState {
     if (!mounted) return;
     Navigator.of(context).pop();
     widget.onSignOut();
+    // Deleted: this device is free for a new account (after sign-out saved it).
+    Future<void>.delayed(const Duration(milliseconds: 500), SessionStore.forgetLast);
   }
 }
 

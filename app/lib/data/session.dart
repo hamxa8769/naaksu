@@ -110,9 +110,32 @@ class SessionStore {
     await _storage.write(key: '$_prefix.phone', value: user.handle); // phone, or email
   }
 
+  /// Signs out, remembering who it was: one device keeps one account, and
+  /// the welcome screen offers to come back to it.
   static Future<void> clear() async {
+    final id = await _storage.read(key: '$_prefix.id');
+    if (id != null) {
+      await _storage.write(key: '$_prefix.last.id', value: id);
+      await _storage.write(key: '$_prefix.last.name', value: await _storage.read(key: '$_prefix.name') ?? '');
+      await _storage.write(key: '$_prefix.last.handle', value: await _storage.read(key: '$_prefix.phone') ?? '');
+    }
     for (final k in ['token', 'id', 'name', 'phone']) {
       await _storage.delete(key: '$_prefix.$k');
+    }
+  }
+
+  /// The account this device was signed in to: id, name, handle (phone or email).
+  static Future<Map<String, String>?> last() async {
+    final id = await _storage.read(key: '$_prefix.last.id');
+    final handle = await _storage.read(key: '$_prefix.last.handle');
+    if (id == null || handle == null || handle.isEmpty) return null;
+    return {'id': id, 'name': await _storage.read(key: '$_prefix.last.name') ?? '', 'handle': handle};
+  }
+
+  /// After the account is deleted: the device is free for a new one.
+  static Future<void> forgetLast() async {
+    for (final k in ['id', 'name', 'handle']) {
+      await _storage.delete(key: '$_prefix.last.$k');
     }
   }
 
