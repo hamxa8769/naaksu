@@ -94,7 +94,7 @@ class _GroupCallScreen extends StatelessWidget {
               valueListenable: gc.peers,
               builder: (context, peers, _) {
                 final tiles = <Widget>[
-                  _Tile(name: tr('Aap', 'You'), seed: sv.myId, renderer: gc.localRenderer, showVideo: s.camOn, mirror: true, muted: s.muted),
+                  _Tile(name: tr('Aap', 'You'), avatarName: sv.myName, seed: sv.myId, renderer: gc.localRenderer, showVideo: s.camOn, mirror: true, muted: s.muted),
                   for (final p in peers.values) _PeerTile(peer: p),
                 ];
                 if (peers.isEmpty) {
@@ -102,15 +102,24 @@ class _GroupCallScreen extends StatelessWidget {
                     child: Text(tr('Doosron ka intezar…', 'Waiting for others…'), style: const TextStyle(color: Colors.white54)),
                   ));
                 }
-                final cols = tiles.length <= 2 ? 1 : 2;
-                return GridView.count(
-                  crossAxisCount: cols,
-                  padding: const EdgeInsets.all(8),
-                  mainAxisSpacing: 8,
-                  crossAxisSpacing: 8,
-                  childAspectRatio: cols == 1 ? 1.4 : 0.8,
-                  children: tiles,
-                );
+                // Everyone fits on screen: a grid shaped by the space there is.
+                return LayoutBuilder(builder: (context, box) {
+                  final n = tiles.length;
+                  final wide = box.maxWidth > box.maxHeight;
+                  final cols = n <= 1 ? 1 : (n == 2 ? (wide ? 2 : 1) : (wide ? (n <= 4 ? 2 : 3) : 2));
+                  final rows = (n / cols).ceil();
+                  final w = (box.maxWidth - 16 - 8 * (cols - 1)) / cols;
+                  final h = (box.maxHeight - 16 - 8 * (rows - 1)) / rows;
+                  return GridView.count(
+                    crossAxisCount: cols,
+                    padding: const EdgeInsets.all(8),
+                    mainAxisSpacing: 8,
+                    crossAxisSpacing: 8,
+                    physics: const NeverScrollableScrollPhysics(),
+                    childAspectRatio: (w / h).clamp(0.4, 2.5),
+                    children: tiles,
+                  );
+                });
               },
             ),
           ),
@@ -150,9 +159,10 @@ class _PeerTile extends StatelessWidget {
 
 class _Tile extends StatelessWidget {
   final String name, seed, photo;
+  final String? avatarName; // initials when it is not the label ("You")
   final RTCVideoRenderer renderer;
   final bool showVideo, mirror, muted, connecting;
-  const _Tile({required this.name, required this.seed, required this.renderer, required this.showVideo, this.photo = '', this.mirror = false, this.muted = false, this.connecting = false});
+  const _Tile({required this.name, this.avatarName, required this.seed, required this.renderer, required this.showVideo, this.photo = '', this.mirror = false, this.muted = false, this.connecting = false});
 
   @override
   Widget build(BuildContext context) => ClipRRect(
@@ -163,7 +173,7 @@ class _Tile extends StatelessWidget {
             if (showVideo)
               RTCVideoView(renderer, mirror: mirror, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)
             else
-              Center(child: Avatar(name: name, seed: seed, size: 72, photo: photo)),
+              Center(child: Avatar(name: avatarName ?? name, seed: seed, size: 72, photo: photo)),
             // Audio still plays from a hidden view when the camera is off.
             if (!showVideo) Opacity(opacity: 0, child: SizedBox(width: 1, height: 1, child: RTCVideoView(renderer))),
             Positioned(
@@ -188,13 +198,23 @@ class _Round extends StatelessWidget {
   const _Round({required this.icon, required this.color, required this.label, required this.onTap, this.iconColor = Colors.white});
 
   @override
-  Widget build(BuildContext context) => Column(mainAxisSize: MainAxisSize.min, children: [
-        Material(
-          color: color,
-          shape: const CircleBorder(),
-          child: InkWell(customBorder: const CircleBorder(), onTap: onTap, child: Padding(padding: const EdgeInsets.all(15), child: Icon(icon, color: iconColor, size: 26))),
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        label: label,
+        excludeSemantics: true,
+        // The label below the circle is part of the button too.
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Material(
+              color: color,
+              shape: const CircleBorder(),
+              child: InkWell(customBorder: const CircleBorder(), onTap: onTap, child: Padding(padding: const EdgeInsets.all(15), child: Icon(icon, color: iconColor, size: 26))),
+            ),
+            const SizedBox(height: 6),
+            Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          ]),
         ),
-        const SizedBox(height: 6),
-        Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12)),
-      ]);
+      );
 }

@@ -46,8 +46,9 @@ class Prefs {
   /// even if "who can add me" is "My contacts".
   static final joiningGroups = ValueNotifier<Set<String>>({});
 
+  /// Computers and browsers (like WhatsApp Web): Enter sends by default.
   static bool get _desktop =>
-      !kIsWeb && (defaultTargetPlatform == TargetPlatform.windows || defaultTargetPlatform == TargetPlatform.macOS || defaultTargetPlatform == TargetPlatform.linux);
+      kIsWeb || defaultTargetPlatform == TargetPlatform.windows || defaultTargetPlatform == TargetPlatform.macOS || defaultTargetPlatform == TargetPlatform.linux;
 
   static const _p = 'naaksu.prefs.';
 
