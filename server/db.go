@@ -70,6 +70,7 @@ type DB interface {
 	HasContact(owner, contact string) bool
 	PINState(userID string) (PIN, error)
 	SavePIN(userID string, p PIN) error
+	SetIdentity(userID string, id Identity) error // change number or email; ErrTaken if in use
 
 	// abuse reports (reviewed by the operator)
 	SaveReport(r *Report) error

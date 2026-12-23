@@ -2,12 +2,14 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../calls/ringer.dart';
+import '../config.dart';
 import '../data/api.dart';
 import '../data/backup.dart';
 import '../data/session.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'settings_pages.dart';
+import '../widgets/server_dialog.dart';
 import '../widgets/profile_photo.dart';
 import 'group.dart';
 import '../l10n.dart';
@@ -51,11 +53,77 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (mounted) setState(() => _canRing = ok);
   }
 
+  String? _loadError; // why the profile could not be fetched (no server)
+
   Future<void> _load() async {
     try {
       final me = await Services.of(context).api.me();
-      if (mounted) setState(() => _me = me);
-    } catch (_) {}
+      if (mounted) {
+        setState(() {
+          _me = me;
+          _loadError = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _loadError = '$e');
+    }
+  }
+
+  /// Name, about and number are kept on the server: without it they cannot
+  /// change. Say why instead of doing nothing.
+  bool _needServer() {
+    if (_me != null) return false;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(tr('Server se jur nahi sake (${Config.server}). Neeche "Server" mein sahi pata dein, ya internet check karein.',
+          'Could not reach the server (${Config.server}). Set the right address under "Server" below, or check the internet.')),
+      action: SnackBarAction(label: tr('Dobara', 'Retry'), onPressed: _load),
+    ));
+    return true;
+  }
+
+  /// Change number or email: a code goes to the new one first.
+  Future<void> _changeHandle() async {
+    if (_needServer()) return;
+    final s = Services.of(context);
+    final typed = await askText(context, title: tr('Naya number ya email', 'New number or email'), hint: tr('+923001234567 ya naam@example.com', '+923001234567 or name@example.com'));
+    if (typed == null || typed.trim().isEmpty || !mounted) return;
+    try {
+      final otp = await s.api.requestOtp(typed.trim());
+      if (!mounted) return;
+      final code = await askText(context,
+          title: tr('${otp.handle} par aaya code', 'Code sent to ${otp.handle}'), initial: otp.devCode ?? '', hint: '123456');
+      if (code == null || code.trim().isEmpty || !mounted) return;
+      final me = await s.api.changeHandle(otp.handle, code.trim());
+      await SessionStore.save(token: s.api.token!, user: me);
+      if (!mounted) return;
+      setState(() => _me = me);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Ab aap ka login ${me.handle} se hoga', 'You now sign in with ${me.handle}'))));
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  /// Another Naaksu server (for example the one on this computer). An account
+  /// lives on one server, so this logs out; chats stay on this device.
+  Future<void> _changeServer() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(tr('Server badlein?', 'Change server?')),
+        content: Text(tr(
+            'Abhi: ${Config.server}\n\nHar server ke apne accounts hain, is liye server badalne par aap log out ho jayenge aur naye server par login karna hoga. Is server ki chats is device par mehfooz rahengi.',
+            'Now: ${Config.server}\n\nEach server has its own accounts, so changing it logs you out and you sign in on the new one. Chats from this server stay on this device.')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Rehne dein', 'Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Aage', 'Continue'))),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final before = Config.server;
+    if (!await askServer(context) || !mounted || Config.server == before) return;
+    Navigator.of(context).pop();
+    widget.onSignOut();
   }
 
   Future<void> _save({String? name, String? about, String? photo}) async {
@@ -123,29 +191,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
           title: Text(tr('Naam', 'Name')),
           subtitle: Text(me?.name ?? s.myName),
           trailing: const Icon(Icons.edit_rounded, size: 20),
-          onTap: me == null
-              ? null
-              : () async {
-                  final v = await askText(context, title: tr('Aap ka naam', 'Your name'), initial: me.name);
-                  if (v != null && v.trim().isNotEmpty) await _save(name: v.trim());
-                },
+          onTap: () async {
+            if (_needServer()) return;
+            final v = await askText(context, title: tr('Aap ka naam', 'Your name'), initial: _me!.name);
+            if (v != null && v.trim().isNotEmpty) await _save(name: v.trim());
+          },
         ),
         ListTile(
           leading: const Icon(Icons.info_outline_rounded),
           title: const Text('About'),
           subtitle: Text((me?.about.isNotEmpty ?? false) ? me!.about : '—'),
           trailing: const Icon(Icons.edit_rounded, size: 20),
-          onTap: me == null
-              ? null
-              : () async {
-                  final v = await askText(context, title: 'About', initial: me.about);
-                  if (v != null) await _save(about: v.trim());
-                },
+          onTap: () async {
+            if (_needServer()) return;
+            final v = await askText(context, title: 'About', initial: _me!.about);
+            if (v != null) await _save(about: v.trim());
+          },
         ),
         ListTile(
-          leading: Icon(s.myPhone.contains('@') ? Icons.alternate_email_rounded : Icons.phone_rounded),
-          title: Text(s.myPhone.contains('@') ? 'Email' : 'Phone'),
-          subtitle: Text(s.myPhone),
+          leading: Icon((me?.handle ?? s.myPhone).contains('@') ? Icons.alternate_email_rounded : Icons.phone_rounded),
+          title: Text((me?.handle ?? s.myPhone).contains('@') ? 'Email' : 'Phone'),
+          subtitle: Text(me?.handle ?? s.myPhone),
+          trailing: const Icon(Icons.edit_rounded, size: 20),
+          onTap: _changeHandle,
+        ),
+        if (_loadError != null && me == null)
+          ListTile(
+            leading: const Icon(Icons.cloud_off_rounded, color: Brand.crimson),
+            title: Text(tr('Server se jur nahi sake', 'Cannot reach the server')),
+            subtitle: Text(Config.server),
+            trailing: TextButton(onPressed: _load, child: Text(tr('Dobara', 'Retry'))),
+          ),
+        ListTile(
+          leading: const Icon(Icons.dns_outlined),
+          title: Text(tr('Server', 'Server')),
+          subtitle: Text(Config.isBuiltInServer ? tr('Naaksu (${Config.server})', 'Naaksu (${Config.server})') : Config.server),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: _changeServer,
         ),
         if (!_canRing)
           ListTile(

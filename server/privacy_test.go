@@ -106,3 +106,34 @@ func TestPINLocksAfterTooManyTries(t *testing.T) {
 		t.Fatal("PIN hash check")
 	}
 }
+
+func TestChangeNumberOrEmail(t *testing.T) {
+	ts := newTestServer(t)
+	alice := login(t, ts.URL, "+923005550021", "Alice")
+	login(t, ts.URL, "+923005550022", "Bob")
+	code := func(email string) string {
+		var otp struct {
+			DevCode string `json:"devCode"`
+		}
+		postJSON(t, ts.URL+"/v1/auth/request-otp", map[string]string{"email": email}, &otp)
+		return otp.DevCode
+	}
+	if c := doJSON(t, "PUT", ts.URL+"/v1/me/handle", alice.Token, map[string]string{"email": "alice@new.test", "code": "000000"}, nil); c != 401 {
+		t.Fatalf("wrong code accepted: %d", c)
+	}
+	var me User
+	if c := doJSON(t, "PUT", ts.URL+"/v1/me/handle", alice.Token, map[string]string{"email": "alice@new.test", "code": code("alice@new.test")}, &me); c != 200 {
+		t.Fatalf("change: %d", c)
+	}
+	if me.Email != "alice@new.test" || me.Phone != "" {
+		t.Fatalf("now: %+v", me)
+	}
+	// The old number is free again; a number in use is refused.
+	var phone struct {
+		DevCode string `json:"devCode"`
+	}
+	postJSON(t, ts.URL+"/v1/auth/request-otp", map[string]string{"phone": "+923005550022"}, &phone)
+	if c := doJSON(t, "PUT", ts.URL+"/v1/me/handle", alice.Token, map[string]string{"phone": "+923005550022", "code": phone.DevCode}, nil); c != 409 {
+		t.Fatalf("taken number: %d", c)
+	}
+}

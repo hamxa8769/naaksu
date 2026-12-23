@@ -172,3 +172,38 @@ func (s *PGStore) SavePIN(userID string, p PIN) error {
 		userID, p.Hash, p.Fails, p.LockedUntil, p.ResetAt)
 	return err
 }
+
+// ErrTaken: another account already uses that phone number or email.
+var ErrTaken = errors.New("taken")
+
+// SetIdentity moves the account to a new phone number or email (verified by
+// a code sent there). The old one is freed.
+func (s *Store) SetIdentity(userID string, id Identity) error {
+	if u, err := s.UserByIdentity(id); err == nil && u.ID != userID {
+		return ErrTaken
+	}
+	var phone, email any
+	if id.Email {
+		email = id.Value
+	} else {
+		phone = id.Value
+	}
+	_, err := s.db.Exec(`UPDATE users SET phone=?, email=? WHERE id=?`, phone, email, userID)
+	return err
+}
+
+func (s *PGStore) SetIdentity(userID string, id Identity) error {
+	if u, err := s.UserByIdentity(id); err == nil && u.ID != userID {
+		return ErrTaken
+	}
+	var phone, email any
+	if id.Email {
+		email = id.Value
+	} else {
+		phone = id.Value
+	}
+	c, cancel := ctx()
+	defer cancel()
+	_, err := s.db.ExecContext(c, `UPDATE naaksu.users SET phone = $1, email = $2 WHERE id = $3`, phone, email, userID)
+	return err
+}

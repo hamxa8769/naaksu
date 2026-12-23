@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -342,4 +343,46 @@ func (s *Server) pinReset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.finishLogin(w, u, false)
+}
+
+// putHandle changes the account's phone number or email. The app first asks
+// for a sign-in code to the new one (/v1/auth/request-otp), then sends it here.
+func (s *Server) putHandle(w http.ResponseWriter, r *http.Request, u *User) {
+	var req struct {
+		Phone string `json:"phone"`
+		Email string `json:"email"`
+		Code  string `json:"code"`
+	}
+	if err := decode(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	id, msg := identityFrom(req.Phone, req.Email)
+	if msg != "" {
+		writeErr(w, http.StatusBadRequest, msg)
+		return
+	}
+	if !s.limits.verifyPerIP.allow(clientIP(r)) {
+		tooMany(w)
+		return
+	}
+	ok, err := s.store.VerifyOTP(id.Value, strings.TrimSpace(req.Code))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	if !ok {
+		writeErr(w, http.StatusUnauthorized, "wrong or expired code")
+		return
+	}
+	switch err := s.store.SetIdentity(u.ID, id); {
+	case errors.Is(err, ErrTaken):
+		writeErr(w, http.StatusConflict, "ye number ya email pehle se kisi aur account par hai")
+		return
+	case err != nil:
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	me, _ := s.store.UserByID(u.ID)
+	writeJSON(w, http.StatusOK, me)
 }

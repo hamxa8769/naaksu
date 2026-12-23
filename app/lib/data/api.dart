@@ -138,6 +138,11 @@ class Api implements KeyServer, BlobServer {
     return (j['token'] as String, RemoteUser.fromJson(j['user'] as Map<String, dynamic>), false);
   }
 
+  /// Moves the account to a new phone number or email; [code] was sent there
+  /// by [requestOtp]. ApiException 409 if another account uses it.
+  Future<RemoteUser> changeHandle(String handle, String code) async => RemoteUser.fromJson(await _send(
+      _http.put(Config.api('/v1/me/handle'), headers: _headers, body: jsonEncode({...Handle(handle).json, 'code': code}))));
+
   Future<PrivacySettings> privacy() async => PrivacySettings.fromJson(await _send(_http.get(Config.api('/v1/privacy'), headers: _headers)));
 
   Future<void> setPrivacy(PrivacySettings p) async {
