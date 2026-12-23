@@ -123,18 +123,25 @@ func fcmMessage(token string, kind pushKind) map[string]any {
 			},
 		}
 	}
+	// Android: data only. The app wakes up, fetches and decrypts the
+	// messages itself and shows "Ali: salam"; the push says nothing more.
+	// iPhone cannot do that without a notification extension yet, so it
+	// gets a plain alert.
 	return map[string]any{
-		"token":        token,
-		"notification": map[string]string{"title": "Naaksu", "body": "New message · Naya message"},
+		"token": token,
+		"data":  map[string]string{"type": "message"},
 		"android": map[string]any{
 			"priority":     "high",
 			"collapse_key": "naaksu",
 			"ttl":          "86400s",
-			"notification": map[string]string{
-				"tag": "naaksu-messages", // newer replaces older: one notification, not a pile
-			},
 		},
-		"data": map[string]string{"type": "message"},
+		"apns": map[string]any{
+			"headers": map[string]string{"apns-priority": "10", "apns-push-type": "alert", "apns-collapse-id": "naaksu-messages"},
+			"payload": map[string]any{"aps": map[string]any{
+				"alert": map[string]string{"title": "Naaksu", "body": "New message · Naya message"},
+				"sound": "default",
+			}},
+		},
 	}
 }
 

@@ -77,6 +77,8 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- Reply and "Mark as read" buttons on message notifications. -->
+        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver" />
     </application>
 
     <!-- Apps this app may hand work to (Android 11+ package visibility). -->

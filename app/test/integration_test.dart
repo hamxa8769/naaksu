@@ -349,4 +349,61 @@ void main() {
     await alice.sync.setLive(bob.id, false);
     await waitFor(() async => (await bob.db.chat(alice.id))!.peerLiveKey.isEmpty ? true : null, what: 'Alice off on Bob');
   }, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('a phone woken in the background fetches quietly and is told what is new', () async {
+    if (!reachable) {
+      markTestSkipped('no server at ${Config.server}');
+      return;
+    }
+    final n = Random().nextInt(9000000) + 1000000;
+    final alice = await signUp('Alice', '+92311$n');
+    final bob = await signUp('Bob', '+92312$n');
+    addTearDown(() async {
+      for (final p in [alice, bob]) {
+        await p.sync.stop();
+        await p.db.close();
+      }
+    });
+    for (final p in [alice, bob]) {
+      await waitFor(() async => p.sync.isOnline, what: '${p.name} online');
+      await p.db.upsertContact(p == alice ? bob.id : alice.id, '', p == alice ? 'Bob' : 'Alice');
+    }
+    // Alice watches Bob's online status.
+    await alice.sync.openChat(bob.id);
+    alice.sync.closeChat(bob.id);
+    // New messages in a chat that is not open are reported; in the open one not.
+    final told = <String>{};
+    bob.sync.onIncoming = told.addAll;
+    await alice.sync.sendText(bob.id, 'pehla');
+    await waitFor(() async => told.contains(alice.id) ? true : null, what: 'Bob told about Alice');
+    told.clear();
+    await bob.sync.openChat(alice.id);
+    await alice.sync.sendText(bob.id, 'doosra');
+    await waitFor(() async => (await msgs(bob, alice.id)).any((m) => m.body == 'doosra') ? true : null, what: 'second message');
+    expect(told, isEmpty, reason: 'the chat was open');
+    bob.sync.closeChat(alice.id);
+
+    // Bob's app closes. A message waits; a background fetch picks it up
+    // without Alice seeing Bob online.
+    await bob.sync.stop();
+    await waitFor(() async => alice.sync.presence.value[bob.id]?.online == false ? true : null, what: 'Bob offline');
+    await alice.sync.sendText(bob.id, 'teesra');
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    final api = Api()..token = bob.sync.token;
+    final quiet = SyncEngine(db: bob.db, api: api, e2e: E2E(bob.db, api), myId: bob.id, token: bob.sync.token, quiet: true);
+    final fresh = <String>{};
+    quiet.onIncoming = fresh.addAll;
+    quiet.start();
+    addTearDown(quiet.stop);
+    await waitFor(() async => quiet.synced.value > 0 ? true : null, what: 'synced');
+    await waitFor(() async => (await msgs(bob, alice.id)).any((m) => m.body == 'teesra') ? true : null, what: 'fetched in background');
+    expect(fresh, {alice.id});
+    expect(await bob.db.unreadForNotification(alice.id), isNotEmpty);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(alice.sync.presence.value[bob.id]?.online, isFalse, reason: 'a background fetch is not "online"');
+    // "Mark as read" from the notification: Alice sees blue ticks.
+    await quiet.markRead(alice.id);
+    final sent = (await msgs(alice, bob.id)).firstWhere((m) => m.body == 'teesra');
+    await waitFor(() async => (await alice.db.messageById(sent.id))?.status == MsgStatus.read ? true : null, what: 'read ticks');
+  }, timeout: const Timeout(Duration(minutes: 3)));
 }

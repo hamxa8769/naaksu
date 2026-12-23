@@ -98,8 +98,9 @@ func login(t *testing.T, base, phone, name string) session {
 }
 
 type wsClient struct {
-	t    *testing.T
-	conn *websocket.Conn
+	t       *testing.T
+	conn    *websocket.Conn
+	pending []Frame // read while waiting for "synced"
 }
 
 func dial(t *testing.T, base, token string) *wsClient {
@@ -116,6 +117,12 @@ func dial(t *testing.T, base, token string) *wsClient {
 	if f := c.next(); f.Type != "hello" {
 		t.Fatalf("want hello, got %+v", f)
 	}
+	// Queued messages come before "synced"; keep them for the test to read.
+	var early []Frame
+	for f := c.next(); f.Type != "synced"; f = c.next() {
+		early = append(early, f)
+	}
+	c.pending = early
 	return c
 }
 
@@ -128,6 +135,11 @@ func (c *wsClient) send(f Frame) {
 
 func (c *wsClient) next() Frame {
 	c.t.Helper()
+	if len(c.pending) > 0 {
+		f := c.pending[0]
+		c.pending = c.pending[1:]
+		return f
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_, data, err := c.conn.Read(ctx)
@@ -530,4 +542,38 @@ func TestLiveTypingIsPassedOnNotKept(t *testing.T) {
 			break
 		}
 	}
+}
+
+func TestQuietConnectionIsNotOnline(t *testing.T) {
+	ts := newTestServer(t)
+	alice := login(t, ts.URL, "+923003333333", "Alice")
+	bob := login(t, ts.URL, "+923004444444", "Bob")
+	a := dial(t, ts.URL, alice.Token)
+	a.send(Frame{Type: "presence_sub", Users: []string{bob.User.ID}})
+	if f := a.until("presence"); *f.Online {
+		t.Fatal("bob online before connecting")
+	}
+	// Bob's phone wakes up in the background: Alice is not told.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	u := "ws" + strings.TrimPrefix(ts.URL, "http") + "/v1/ws?quiet=1&token=" + bob.Token
+	q, _, err := websocket.Dial(ctx, u, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	qc := &wsClient{t: t, conn: q}
+	if f := qc.until("synced"); f.Type != "synced" {
+		t.Fatal("no synced frame")
+	}
+	a.send(Frame{Type: "presence_sub", Users: []string{bob.User.ID}})
+	if f := a.until("presence"); *f.Online {
+		t.Fatal("a quiet connection showed bob online")
+	}
+	// Bob opens the app: now he is online.
+	b := dial(t, ts.URL, bob.Token)
+	_ = b
+	if f := a.until("presence"); !*f.Online {
+		t.Fatal("bob not online after opening the app")
+	}
+	q.CloseNow()
 }

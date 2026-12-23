@@ -106,6 +106,20 @@ extension ChatsDb on AppDb {
     return (await (selectOnly(messages)..addColumns([n])..where(messages.chatId.equals(chatId) & messages.ts.isBiggerThanValue(ts))).map((r) => r.read(n)!).getSingle());
   }
 
+  /// What a chat's notification lists: unread messages from others, oldest first.
+  Future<List<Message>> unreadForNotification(String chatId, {int max = 7}) async {
+    final rows = await (select(messages)
+          ..where((m) =>
+              m.chatId.equals(chatId) &
+              m.fromMe.equals(false) &
+              m.readByMe.equals(false) &
+              m.kind.isIn(const ['text', 'image', 'video', 'voice', 'file']))
+          ..orderBy([(m) => OrderingTerm.desc(m.ts)])
+          ..limit(max))
+        .get();
+    return rows.reversed.toList();
+  }
+
   /// Groups both of us are in.
   Future<List<Group>> commonGroups(String userId) async {
     final ids = await (selectOnly(groupMembers)..addColumns([groupMembers.groupId])..where(groupMembers.userId.equals(userId)))

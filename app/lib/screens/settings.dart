@@ -1,10 +1,13 @@
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:material_ui/material_ui.dart';
+import 'package:permission_handler/permission_handler.dart' show openAppSettings;
 
 import '../calls/call_manager.dart';
 import '../calls/ringer.dart';
 import '../data/api.dart';
 import '../data/backup.dart';
+import '../data/notify.dart';
 import '../data/session.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -169,6 +172,39 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
         const SizedBox(height: 8),
+        const Divider(),
+        _Header(tr('Notifications', 'Notifications'), hint),
+        for (final (pref, icon, title, sub) in [
+          (NotifyPrefs.preview, Icons.visibility_outlined, tr('Message dikhayein', 'Show message preview'), tr('Notification mein message ka text. Band ho to sirf "1 naya message".', 'The message text in the notification. Off shows only "1 new message".')),
+          (NotifyPrefs.sound, Icons.volume_up_outlined, tr('Chats ki awaaz', 'Chat sound'), tr('Naye message par awaaz', 'Play a sound for new messages')),
+          (NotifyPrefs.groups, Icons.groups_outlined, tr('Group notifications', 'Group notifications'), tr('Groups ke messages par notification', 'Notify for messages in groups')),
+          (NotifyPrefs.groupSound, Icons.notifications_active_outlined, tr('Groups ki awaaz', 'Group sound'), tr('Group ke naye message par awaaz', 'Play a sound for group messages')),
+        ])
+          ValueListenableBuilder<bool>(
+            valueListenable: pref,
+            builder: (_, on, _) => SwitchListTile(
+              secondary: Icon(icon),
+              title: Text(title),
+              subtitle: Text(sub),
+              value: on,
+              onChanged: (v) => NotifyPrefs.set(pref, v),
+            ),
+          ),
+        if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+          ListTile(
+            leading: const Icon(Icons.tune_rounded),
+            title: Text(tr('Tone aur baqi settings', 'Tone and more')),
+            subtitle: Text(tr('Phone ki settings mein har qisam ki notification ki tone, vibration aur popup', 'Tone, vibration and pop-up for each kind, in the phone\'s settings')),
+            onTap: openAppSettings,
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Text(
+            tr('Message ka text sirf aap ke phone par khulta hai: Naaksu ka server sirf "naya message hai" bhejta hai. Mute aur locked chats ka text kabhi nahi dikhta.',
+                'Messages are opened only on your phone: the Naaksu server only says "there is a new message". Muted and locked chats never show their text.'),
+            style: TextStyle(color: hint, fontSize: 12.5),
+          ),
+        ),
         const Divider(),
         _Header(tr('Calls', 'Calls'), hint),
         StatefulBuilder(

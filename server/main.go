@@ -296,5 +296,7 @@ func (s *Server) ws(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	s.hub.Serve(r.Context(), conn, u)
+	// quiet=1: the phone woke up in the background to fetch its messages
+	// (to show them in a notification). It is not "online" for others.
+	s.hub.Serve(r.Context(), conn, u, r.URL.Query().Get("quiet") == "1")
 }

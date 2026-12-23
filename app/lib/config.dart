@@ -70,12 +70,13 @@ class Config {
   static Uri api(String path, [Map<String, String>? query]) =>
       Uri.parse(server).replace(path: path, queryParameters: query);
 
-  static Uri ws(String token) {
+  /// [quiet]: fetching in the background, not shown to others as online.
+  static Uri ws(String token, {bool quiet = false}) {
     final base = Uri.parse(server);
     return base.replace(
       scheme: base.scheme == 'https' ? 'wss' : 'ws',
       path: '/v1/ws',
-      queryParameters: {'token': token},
+      queryParameters: {'token': token, if (quiet) 'quiet': '1'},
     );
   }
 }

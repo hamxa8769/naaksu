@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
+import '../data/notify.dart';
 import '../data/session.dart';
 import '../data/sync.dart';
 import '../theme.dart';
@@ -25,11 +28,32 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   int _tab = 0;
   final _sel = ValueNotifier<Set<String>>({}); // chats chosen with a long press
+  StreamSubscription<String>? _taps;
+
+  @override
+  void initState() {
+    super.initState();
+    // A tapped notification opens its chat.
+    _taps = Notify.taps.stream.listen(_openFromNotification);
+    final first = Notify.launchedFor;
+    if (first != null && first.isNotEmpty) {
+      Notify.launchedFor = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _openFromNotification(first));
+    }
+  }
+
+  void _openFromNotification(String chatId) {
+    Notify.launchedFor = null;
+    if (!mounted) return;
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    openChat(context, chatId);
+  }
   String _query = '';
   bool _searching = false;
 
   @override
   void dispose() {
+    _taps?.cancel();
     _sel.dispose();
     super.dispose();
   }

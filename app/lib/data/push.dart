@@ -6,18 +6,22 @@ import 'package:flutter/foundation.dart';
 
 import '../calls/call_push.dart';
 import 'api.dart';
+import 'bg_sync.dart';
 
 /// Android starts this in the background when a push arrives while the app is
 /// closed, so a call can ring.
 @pragma('vm:entry-point')
 Future<void> onBackgroundPush(RemoteMessage m) async {
-  if (defaultTargetPlatform == TargetPlatform.android) await CallPush.handle(m.data);
+  if (defaultTargetPlatform != TargetPlatform.android) return;
+  if (m.data['type'] == 'message') return BgSync.fetch(); // fetch, decrypt, notify
+  await CallPush.handle(m.data);
 }
 
 /// Push notifications (Firebase Cloud Messaging; APNs on iPhone).
 ///
-/// The server sends only a wake-up ("Naya message", or "there is a call"); the
-/// message itself still comes over the encrypted connection when the app opens.
+/// The server sends only a wake-up ("there are messages", or "there is a
+/// call"). On Android the app then fetches and decrypts the messages itself
+/// and writes the notification; the push never carries any of it.
 /// Without google-services.json (or on web/desktop) this does nothing.
 class Push {
   static bool _firebaseReady = false;

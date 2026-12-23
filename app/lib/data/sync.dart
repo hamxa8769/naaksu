@@ -13,6 +13,7 @@ import 'db_chats.dart';
 import 'db_social.dart';
 import 'e2e.dart';
 import 'media.dart';
+import 'notify.dart';
 import '../l10n.dart';
 
 enum ConnState { offline, connecting, online }
@@ -60,6 +61,7 @@ class SyncEngine {
     required this.token,
     MediaStore? media,
     WebSocketChannel Function(Uri)? connect,
+    this.quiet = false,
   })  : media = media ?? MediaStore(db, api),
         _connect = connect ?? WebSocketChannel.connect {
     e2e.onIdentityChanged = (userId) {
@@ -75,6 +77,16 @@ class SyncEngine {
   final state = ValueNotifier(ConnState.offline);
   final presence = ValueNotifier<Map<String, Presence>>({});
   final typing = ValueNotifier<Map<String, String>>({}); // userId -> typing | recording
+
+  /// Woken up in the background to fetch messages: not shown as online.
+  final bool quiet;
+
+  /// Counts the times the server said "everything waiting has been sent".
+  final synced = ValueNotifier<int>(0);
+
+  /// New messages from others, in chats that are not open right now (for
+  /// notifications). Called once per batch with their chat ids.
+  void Function(Set<String> chatIds)? onIncoming;
 
   /// Live typing: what each contact is writing right now (both turned it on).
   final live = ValueNotifier<Map<String, String>>({});
@@ -175,7 +187,7 @@ class SyncEngine {
     }
     if (_stopped) return;
     try {
-      final ch = _connect(Config.ws(token));
+      final ch = _connect(Config.ws(token, quiet: quiet));
       await ch.ready.timeout(const Duration(seconds: 10));
       _ch = ch;
       _sub = ch.stream.listen(_onData, onDone: _onClosed, onError: (_) => _onClosed(), cancelOnError: true);
@@ -601,6 +613,7 @@ class SyncEngine {
 
   Future<void> openChat(String chatId) async {
     activeChat = chatId;
+    unawaited(Notify.cancelChat(chatId));
     await db.ensureChat(chatId);
     await _sendReadReceipts(chatId);
     if (!isGroup(chatId)) _write({'type': 'presence_sub', 'users': [chatId]});
@@ -614,6 +627,9 @@ class SyncEngine {
       await db.upsertContact(u.id, u.handle, u.name, about: u.about, photo: u.photo);
     } catch (_) {}
   }
+
+  /// "Mark as read" from a notification, without opening the chat.
+  Future<void> markRead(String chatId) => _sendReadReceipts(chatId);
 
   void closeChat(String chatId) {
     if (activeChat == chatId) activeChat = null;
@@ -667,6 +683,8 @@ class SyncEngine {
         if (f['serverTs'] case final int ts) _skew = ts - _now();
         state.value = ConnState.online;
         await _afterConnect();
+      case 'synced':
+        synced.value++;
       case 'message':
       case 'messages':
         await _receive((f['messages'] as List).cast<Map<String, dynamic>>());
@@ -734,6 +752,7 @@ class SyncEngine {
   Future<void> _receive(List<Map<String, dynamic>> list) async {
     final delivered = <String>[];
     final readNow = <Message>[];
+    final fresh = <String>{}; // chats with something new to notify about
     var usedPreKey = false;
     for (final e in list) {
       final envId = e['id'] as String;
@@ -823,12 +842,14 @@ class SyncEngine {
         await db.addIncoming(m, chatOpen: open);
       }
       if (open) readNow.add(m);
+      if (!open && const {'text', 'image', 'video', 'voice', 'file'}.contains(m.kind)) fresh.add(chatId);
       _clearTyping(from);
       _clearLive(from);
     }
     // Someone used one of our one-time prekeys: top up if we are running low.
     if (usedPreKey) unawaited(e2e.ensureKeys().catchError((Object e) => debugPrint('sync: key top-up failed: $e')));
     if (delivered.isNotEmpty) _write({'type': 'receipt', 'status': 'delivered', 'ids': delivered});
+    if (fresh.isNotEmpty) onIncoming?.call(fresh);
     if (readNow.isNotEmpty) {
       _receiptsFor(readNow, 'read');
       await db.markReadReceiptsSent([for (final m in readNow) m.id]);

@@ -133,6 +133,9 @@ func TestFCMRequestShape(t *testing.T) {
 	if msg["token"] != "device-1" || !strings.Contains(string(raw), `Naya message"`) || !strings.Contains(string(raw), `"priority":"high"`) {
 		t.Fatalf("message: %s", raw)
 	}
+	if _, shown := msg["notification"]; shown {
+		t.Fatal("Android must get data only: the phone writes the notification itself")
+	}
 
 	status, reply = 404, `{"error":{"status":"NOT_FOUND","details":[{"errorCode":"UNREGISTERED"}]}}`
 	if err := p.Push(context.Background(), "device-1", pushMessage); err != errTokenGone {

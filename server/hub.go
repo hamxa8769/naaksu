@@ -48,11 +48,12 @@ const (
 var allowedKinds = map[string]bool{"prekey": true, "whisper": true}
 
 type client struct {
-	user *User
-	conn *websocket.Conn
-	send chan Frame
-	done chan struct{}
-	once sync.Once
+	user  *User
+	conn  *websocket.Conn
+	send  chan Frame
+	done  chan struct{}
+	once  sync.Once
+	quiet bool // fetching in the background: not shown as online
 }
 
 func (c *client) close() { c.once.Do(func() { close(c.done) }) }
@@ -92,7 +93,7 @@ func NewHub(s DB) *Hub {
 func (h *Hub) online(userID string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return len(h.conns[userID]) > 0
+	return h.shown(h.conns[userID]) > 0
 }
 
 func (h *Hub) sendTo(userID string, f Frame) bool {
@@ -117,7 +118,18 @@ func (h *Hub) register(c *client) (first bool) {
 		h.conns[c.user.ID] = set
 	}
 	set[c] = struct{}{}
-	return len(set) == 1
+	return !c.quiet && h.shown(set) == 1
+}
+
+// shown counts the connections that make a user "online" (not the quiet ones).
+func (h *Hub) shown(set map[*client]struct{}) int {
+	n := 0
+	for o := range set {
+		if !o.quiet {
+			n++
+		}
+	}
+	return n
 }
 
 func (h *Hub) unregister(c *client) (last bool) {
@@ -133,9 +145,8 @@ func (h *Hub) unregister(c *client) (last bool) {
 	delete(set, c)
 	if len(set) == 0 {
 		delete(h.conns, c.user.ID)
-		return true
 	}
-	return false
+	return !c.quiet && h.shown(set) == 0
 }
 
 func (h *Hub) watchers(userID string) []string {
@@ -156,9 +167,9 @@ func (h *Hub) broadcastPresence(userID string, online bool, lastSeen int64) {
 }
 
 // Serve runs one connection until it closes.
-func (h *Hub) Serve(ctx context.Context, conn *websocket.Conn, u *User) {
+func (h *Hub) Serve(ctx context.Context, conn *websocket.Conn, u *User, quiet bool) {
 	conn.SetReadLimit(maxBodyBytes + 16*1024)
-	c := &client{user: u, conn: conn, send: make(chan Frame, sendQueueSize), done: make(chan struct{})}
+	c := &client{user: u, conn: conn, send: make(chan Frame, sendQueueSize), done: make(chan struct{}), quiet: quiet}
 
 	if h.register(c) {
 		h.broadcastPresence(u.ID, true, 0)
@@ -179,6 +190,9 @@ func (h *Hub) Serve(ctx context.Context, conn *websocket.Conn, u *User) {
 	// Hello, then flush whatever was queued while this user was offline.
 	c.push(Frame{Type: "hello", User: u.ID, ServerTs: nowMs()})
 	h.flush(c)
+	// Everything waiting has been sent: a phone fetching in the background
+	// may go back to sleep once it has handled these.
+	c.push(Frame{Type: "synced"})
 
 	for {
 		var f Frame

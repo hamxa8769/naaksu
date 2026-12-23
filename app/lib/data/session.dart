@@ -8,8 +8,10 @@ import '../config.dart';
 import '../l10n.dart';
 import 'api.dart';
 import 'backup.dart';
+import 'bg_sync.dart';
 import 'db.dart';
 import 'e2e.dart';
+import 'notify.dart';
 import 'push.dart';
 import 'sync.dart';
 import '../widgets/profile_photo.dart';
@@ -27,6 +29,9 @@ class AppServices {
   AppServices(this.db, this.api, this.sync, this.calls, this.myId, this.myName, this.myPhone);
 
   Future<void> close() async {
+    BgSync.unregisterApp();
+    Notify.onReply = null;
+    Notify.onRead = null;
     await calls.dispose();
     await sync.stop();
     await db.close();
@@ -53,6 +58,7 @@ class AppPrefs {
     themeMode.value = ThemeMode.values.firstWhere((m) => m.name == t, orElse: () => ThemeMode.system);
     agentMode.value = await _storage.read(key: 'naaksu.${Config.profile}.agentMode') ?? 'private';
     CallManager.noiseSuppression = await _storage.read(key: 'naaksu.prefs.noise') != 'off';
+    await NotifyPrefs.load();
   }
 
   static Future<void> setTheme(ThemeMode m) async {
@@ -109,11 +115,46 @@ class SessionStore {
     final api = Api()..token = s['token'];
     PhotoCache.api = api;
     PhotoCache.db = db;
-    final sync = SyncEngine(db: db, api: api, e2e: E2E(db, api), myId: s['id']!, token: s['token']!)..start();
+    final sync = SyncEngine(db: db, api: api, e2e: E2E(db, api), myId: s['id']!, token: s['token']!);
+    // A background fetch (woken by a push) may be running: it finishes first,
+    // so that only one connection decrypts.
+    BgSync.waitForBackground().then((_) => sync.start());
+    _wireNotifications(db, sync);
     Push.register(api, onWake: sync.kick); // wake-ups and ringing when the app is closed
     BackupService(db, api, s['id']!).autoRun(); // daily, if turned on
     return AppServices(db, api, sync, CallManager(sync, db), s['id']!, s['name']!, s['phone']!);
   }
+}
+
+/// Notifications while the app runs (in front, or in the background with its
+/// connection still open), and the work background isolates hand over.
+void _wireNotifications(AppDb db, SyncEngine sync) {
+  Notify.init();
+  sync.onIncoming = (chatIds) {
+    final inFront = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    // In front on the chat list, the list itself shows it (like WhatsApp).
+    if (inFront && sync.activeChat == null) return;
+    Notify.showChats(db, chatIds.where((c) => c != sync.activeChat));
+  };
+  Notify.onReply = (chatId, text) async {
+    await sync.sendText(chatId, text);
+    await sync.markRead(chatId);
+    await Notify.cancelChat(chatId);
+  };
+  Notify.onRead = (chatId) async {
+    await sync.markRead(chatId);
+    await Notify.cancelChat(chatId);
+  };
+  BgSync.registerApp((m) {
+    switch (m) {
+      case ['reply', final String chat, final String text]:
+        Notify.onReply!(chat, text);
+      case ['read', final String chat]:
+        Notify.onRead!(chat);
+      default:
+        sync.kick();
+    }
+  });
 }
 
 /// Makes [AppServices] reachable from any widget below it.
