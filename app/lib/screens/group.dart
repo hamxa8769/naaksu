@@ -3,6 +3,8 @@ import 'package:intl/intl.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/wide_frame.dart';
+
 import '../widgets/companion.dart';
 
 import '../data/db.dart';
@@ -34,7 +36,7 @@ class _ContactPickerState extends State<ContactPicker> {
   @override
   Widget build(BuildContext context) {
     final s = Services.of(context);
-    return Scaffold(
+    return WideFrame(child: Scaffold(
       appBar: AppBar(title: Text(widget.title)),
       floatingActionButton: _picked.isEmpty
           ? null
@@ -67,7 +69,7 @@ class _ContactPickerState extends State<ContactPicker> {
           ]);
         },
       ),
-    );
+    ));
   }
 }
 
@@ -115,7 +117,7 @@ class GroupInfoScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     MascotTopics.at(context, 'group');
     final s = Services.of(context);
-    return Scaffold(
+    return WideFrame(child: Scaffold(
       appBar: AppBar(title: Text(tr('Group info', 'Group info'))),
       body: StreamBuilder<Group?>(
         stream: s.db.watchGroup(groupId),
@@ -250,7 +252,7 @@ class GroupInfoScreen extends StatelessWidget {
           );
         },
       ),
-    );
+    ));
   }
 
   Future<void> _changePhoto(BuildContext context, Group g) async {
@@ -385,7 +387,7 @@ class _GroupSettingsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = Services.of(context);
-    return Scaffold(
+    return WideFrame(child: Scaffold(
       appBar: AppBar(title: Text(tr('Group settings', 'Group settings'))),
       body: StreamBuilder<Group?>(
         stream: s.db.watchGroup(groupId),
@@ -429,7 +431,7 @@ class _GroupSettingsPage extends StatelessWidget {
           ]);
         },
       ),
-    );
+    ));
   }
 }
 

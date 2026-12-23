@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/wide_frame.dart';
+
 import '../data/api.dart';
 import '../data/session.dart';
 import '../theme.dart';
@@ -52,7 +54,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return WideFrame(child: Scaffold(
       appBar: AppBar(title: Text(tr('Nayi chat', 'New chat'))),
       body: ListView(padding: const EdgeInsets.all(20), children: [
         Text(tr('Jis se baat karni hai us ka number ya email likhein. Woh bhi Naaksu par hona chahiye. Group ka invite link bhi yahan paste kar sakte hain.', 'Enter the number or email of the person you want to talk to. They need to be on Naaksu too. You can also paste a group invite link here.'),
@@ -89,6 +91,6 @@ class _NewChatScreenState extends State<NewChatScreen> {
           ),
         ),
       ]),
-    );
+    ));
   }
 }

@@ -1,6 +1,8 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/wide_frame.dart';
+
 import '../widgets/companion.dart';
 
 import '../calls/ringer.dart';
@@ -170,7 +172,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     MascotTopics.at(context, 'settings');
     final s = Services.of(context);
     final me = _me;
-    return Scaffold(
+    return WideFrame(child: Scaffold(
       appBar: AppBar(title: const Text('Settings'), bottom: _saving ? const PreferredSize(preferredSize: Size.fromHeight(2), child: LinearProgressIndicator(minHeight: 2)) : null),
       body: ListView(children: [
         const SizedBox(height: 16),
@@ -310,7 +312,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         const SizedBox(height: 24),
       ]),
-    );
+    ));
   }
 }
 

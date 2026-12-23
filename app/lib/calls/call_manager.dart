@@ -55,6 +55,7 @@ class CallInfo {
 
   /// I am showing my screen instead of my camera.
   final bool sharing;
+  final bool remoteSharing; // they are showing their screen
 
   const CallInfo({
     required this.id,
@@ -73,6 +74,7 @@ class CallInfo {
     this.voiceFx = 'none',
     this.remoteFx = false,
     this.sharing = false,
+    this.remoteSharing = false,
   })  : camOn = camOn ?? video,
         remoteVideo = remoteVideo ?? video;
 
@@ -92,6 +94,7 @@ class CallInfo {
     String? voiceFx,
     bool? remoteFx,
     bool? sharing,
+    bool? remoteSharing,
   }) =>
       CallInfo(
         id: id,
@@ -110,6 +113,7 @@ class CallInfo {
         voiceFx: voiceFx ?? this.voiceFx,
         remoteFx: remoteFx ?? this.remoteFx,
         sharing: sharing ?? this.sharing,
+        remoteSharing: remoteSharing ?? this.remoteSharing,
       );
 
   static const _keep = Object();
@@ -476,6 +480,7 @@ class CallManager {
       localRenderer.srcObject = screen;
       _set((c) => c.copy(sharing: true));
       _send('cam', {'on': true});
+      _send('share', {'on': true});
       await audio.setVideo(true);
       _updateProximity();
     } catch (e) {
@@ -498,6 +503,7 @@ class CallManager {
     localRenderer.srcObject = _local;
     _set((c) => c.copy(sharing: false));
     _send('cam', {'on': cam != null});
+    _send('share', {'on': false});
     await audio.setVideo(call.value?.showsVideo ?? false);
     _updateProximity();
   }
@@ -866,6 +872,8 @@ class CallManager {
         await _onReoffer(d['sdp'] as String);
       case 'reanswer':
         await _onReanswer(d['sdp'] as String);
+      case 'share':
+        _set((c) => c.copy(remoteSharing: d['on'] == true));
       case 'fx':
         _set((c) => c.copy(remoteFx: d['on'] == true));
       case 'cam':

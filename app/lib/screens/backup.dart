@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/wide_frame.dart';
+
 import '../data/backup.dart';
 import '../data/session.dart';
 import '../theme.dart';
@@ -190,7 +192,7 @@ class _BackupScreenState extends State<BackupScreen> {
   @override
   Widget build(BuildContext context) {
     final idle = _loaded && _busy == null;
-    return Scaffold(
+    return WideFrame(child: Scaffold(
       appBar: AppBar(title: const Text('Chat backup')),
       body: ListView(padding: const EdgeInsets.symmetric(vertical: 8), children: [
         if (_busy != null || !_loaded) const LinearProgressIndicator(),
@@ -239,6 +241,6 @@ class _BackupScreenState extends State<BackupScreen> {
               'Is mein messages, groups, contacts aur call log hain. Photos aur voice notes ki files nahi hotin.', 'The backup is encrypted on this phone with your password. The Naaksu server cannot read it. It holds messages, groups, contacts and the call log, but not photo and voice note files.')),
         ),
       ]),
-    );
+    ));
   }
 }

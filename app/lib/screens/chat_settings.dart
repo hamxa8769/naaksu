@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
+
+import '../widgets/wide_frame.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../data/db.dart';
@@ -235,7 +237,7 @@ class ChatPrivacyPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = Services.of(context);
     final group = SocialDb.isGroupId(chatId);
-    return Scaffold(
+    return WideFrame(child: Scaffold(
       appBar: AppBar(title: Text(tr('Privacy: $title', 'Privacy: $title'))),
       body: StreamBuilder<Chat?>(
         stream: s.db.watchChat(chatId),
@@ -295,7 +297,7 @@ class ChatPrivacyPage extends StatelessWidget {
           ]);
         },
       ),
-    );
+    ));
   }
 }
 
@@ -356,7 +358,7 @@ class ChatMediaScreen extends StatelessWidget {
     final meta = Theme.of(context).hintColor;
     return DefaultTabController(
       length: 3,
-      child: Scaffold(
+      child: WideFrame(child: Scaffold(
         appBar: AppBar(
           title: Text(title),
           bottom: TabBar(tabs: [Tab(text: tr('Media', 'Media')), Tab(text: tr('Docs', 'Docs')), Tab(text: tr('Links', 'Links'))]),
@@ -420,7 +422,7 @@ class ChatMediaScreen extends StatelessWidget {
             },
           ),
         ]),
-      ),
+      )),
     );
   }
 }

@@ -38,7 +38,10 @@ class CallOverlay extends StatelessWidget {
                 tween: Tween(begin: 0, end: 1),
                 duration: const Duration(milliseconds: 220),
                 builder: (context, t, w) => Opacity(opacity: t, child: w),
-                child: CallScreen(info: c),
+                child: OverlayHost(child: AnimatedBuilder(
+                  animation: calls.call,
+                  builder: (context, _) => calls.call.value == null ? const SizedBox.shrink() : CallScreen(info: calls.call.value!),
+                )),
               ),
             ),
         ]);
@@ -84,6 +87,21 @@ class CallScreen extends StatefulWidget {
 
 class _CallScreenState extends State<CallScreen> with _Ticking {
   bool _swapped = false; // my video big, theirs small
+  bool _chrome = true; // buttons and names shown (a tap on video hides them)
+  Timer? _hide;
+
+  /// In a video call the buttons step aside after a few quiet seconds.
+  void _poke({bool toggle = false}) {
+    setState(() => _chrome = toggle ? !_chrome : true);
+    _hide?.cancel();
+    if (_chrome) _hide = Timer(const Duration(seconds: 6), () => mounted ? setState(() => _chrome = false) : null);
+  }
+
+  @override
+  void dispose() {
+    _hide?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -96,6 +114,10 @@ class _CallScreenState extends State<CallScreen> with _Ticking {
     final mine = c.camOn && live;
     final big = (_swapped && mine) || (!theirs && mine) ? cm.localRenderer : (theirs ? cm.remoteRenderer : null);
     final small = big == cm.remoteRenderer && mine ? cm.localRenderer : (big == cm.localRenderer && theirs ? cm.remoteRenderer : null);
+    final videoCall = big != null;
+    final chrome = _chrome || !videoCall || c.phase != CallPhase.active;
+    // Their screen is shown whole (not cropped); people and my own screen fill the view.
+    final fitWhole = big == cm.remoteRenderer && c.remoteSharing;
     return Material(
       color: Brand.charcoal,
       child: StreamBuilder<Contact?>(
@@ -113,9 +135,18 @@ class _CallScreenState extends State<CallScreen> with _Ticking {
               )
             else
               Positioned.fill(
-                child: RTCVideoView(big, mirror: big == cm.localRenderer, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover),
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _poke(toggle: true),
+                  child: ColoredBox(
+                    color: Colors.black,
+                    child: RTCVideoView(big,
+                        mirror: big == cm.localRenderer && !c.sharing,
+                        objectFit: fitWhole ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain : RTCVideoViewObjectFit.RTCVideoViewObjectFitCover),
+                  ),
+                ),
               ),
-            if (big != null)
+            if (big != null && chrome)
               // Keeps the white text readable over a bright picture.
               const Positioned.fill(
                 child: IgnorePointer(
@@ -143,14 +174,28 @@ class _CallScreenState extends State<CallScreen> with _Ticking {
                     borderRadius: BorderRadius.circular(18),
                     child: ColoredBox(
                       color: Colors.black,
-                      child: RTCVideoView(small, mirror: small == cm.localRenderer, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover),
+                      child: small == cm.localRenderer && c.sharing
+                          // My own screen in a small window would just repeat itself.
+                          ? const Center(child: Icon(Icons.screen_share_rounded, color: Colors.white70, size: 34))
+                          : RTCVideoView(small, mirror: small == cm.localRenderer, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover),
                     ),
                   ),
                 ),
               ),
             SafeArea(
-              child: Column(children: [
+              child: IgnorePointer(
+                ignoring: !chrome,
+                child: AnimatedOpacity(
+                  duration: const Duration(milliseconds: 220),
+                  opacity: chrome ? 1 : 0,
+                  child: Column(children: [
                 _TopBar(info: c, onMinimize: live ? () => cm.minimized.value = true : null),
+                if (c.sharing) _ShareBanner(onStop: cm.toggleScreenShare),
+                if (c.remoteSharing && c.phase == CallPhase.active)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: _Chip(icon: Icons.screen_share_rounded, text: tr('$name apni screen dikha rahe hain', '$name is sharing their screen')),
+                  ),
                 if (c.waiting != null) _WaitingBanner(waiting: c.waiting!),
                 if (big == null) ...[
                   const Spacer(flex: 2),
@@ -178,10 +223,12 @@ class _CallScreenState extends State<CallScreen> with _Ticking {
                 if (c.phase == CallPhase.ringingIn)
                   _IncomingButtons(info: c)
                 else if (c.phase != CallPhase.ended)
-                  _Controls(info: c)
+                  _Controls(info: c, onUse: videoCall ? _poke : null)
                 else
                   const SizedBox(height: 140),
               ]),
+                ),
+              ),
             ),
           ]);
         },
@@ -334,57 +381,170 @@ class _IncomingButtons extends StatelessWidget {
   }
 }
 
+/// The call's buttons, WhatsApp style: one bar of round buttons, with the
+/// less used ones (screen share, flip, magic voice) behind "more".
 class _Controls extends StatelessWidget {
   final CallInfo info;
-  const _Controls({required this.info});
+  final VoidCallback? onUse; // any button keeps the buttons on screen
+  const _Controls({required this.info, this.onUse});
 
   @override
   Widget build(BuildContext context) {
     final cm = Services.of(context).calls;
     final c = info;
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-      padding: const EdgeInsets.fromLTRB(10, 16, 10, 14),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(30),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-      ),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-          if (cm.audio.supported) _AudioButton(calls: cm),
-          _RoundButton(
-            icon: c.camOn ? Icons.videocam_rounded : Icons.videocam_off_rounded,
-            on: c.camOn,
-            label: tr('Camera', 'Camera'),
-            onTap: cm.toggleCamera,
-          ),
-          _RoundButton(
-            icon: c.muted ? Icons.mic_off_rounded : Icons.mic_rounded,
-            on: c.muted,
-            label: c.muted ? tr('Unmute', 'Unmute') : tr('Mute', 'Mute'),
-            onTap: cm.toggleMute,
-          ),
-          if (c.camOn && !c.sharing) _RoundButton(icon: Icons.cameraswitch_rounded, label: tr('Palatein', 'Flip'), onTap: cm.switchCamera),
-        ]),
-        const SizedBox(height: 12),
-        Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-          _RoundButton(
-            icon: Icons.record_voice_over_rounded,
-            on: c.voiceFx != 'none',
-            label: c.voiceFx == 'none' ? tr('Magic voice', 'Magic voice') : VoiceFx.label(c.voiceFx),
-            onTap: () => pickVoiceFx(context, c.voiceFx, cm.setVoiceFx),
-          ),
-          if (c.connectedAt != null)
-            _RoundButton(
-              icon: c.sharing ? Icons.stop_screen_share_rounded : Icons.screen_share_rounded,
-              on: c.sharing,
-              label: c.sharing ? tr('Share band', 'Stop sharing') : tr('Screen share', 'Share screen'),
-              onTap: cm.toggleScreenShare,
+    VoidCallback use(VoidCallback f) => () {
+          onUse?.call();
+          f();
+        };
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 22),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+            decoration: BoxDecoration(
+              color: const Color(0xE61F2029),
+              borderRadius: BorderRadius.circular(40),
+              boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 24, offset: Offset(0, 8))],
             ),
-          _RoundButton(icon: Icons.call_end_rounded, color: Brand.crimson, label: '', onTap: cm.hangUp, size: 64, wide: true),
+            child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+              _BarButton(icon: Icons.more_horiz_rounded, label: tr('Aur', 'More'), onTap: use(() => _more(context, cm, c))),
+              _BarButton(
+                icon: c.camOn ? Icons.videocam_rounded : Icons.videocam_off_rounded,
+                on: c.camOn,
+                label: c.camOn ? tr('Camera band', 'Turn camera off') : tr('Camera on', 'Turn camera on'),
+                onTap: use(cm.toggleCamera),
+              ),
+              if (cm.audio.supported) _AudioButton(calls: cm, compact: true, onUse: onUse),
+              _BarButton(
+                icon: c.muted ? Icons.mic_off_rounded : Icons.mic_rounded,
+                on: c.muted,
+                label: c.muted ? tr('Unmute', 'Unmute') : tr('Mute', 'Mute'),
+                onTap: use(cm.toggleMute),
+              ),
+              _BarButton(icon: Icons.call_end_rounded, color: Brand.crimson, label: tr('Call khatam', 'End call'), onTap: cm.hangUp),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  static Future<void> _more(BuildContext context, CallManager cm, CallInfo c) => showModalBottomSheet<void>(
+        context: sheetContext(context),
+        backgroundColor: const Color(0xFF1F2029),
+        showDragHandle: true,
+        builder: (ctx) {
+          Widget item(IconData icon, String title, String? sub, VoidCallback onTap, {bool on = false}) => ListTile(
+                leading: CircleAvatar(
+                  backgroundColor: on ? Colors.white : Colors.white.withValues(alpha: 0.12),
+                  child: Icon(icon, color: on ? Brand.charcoal : Colors.white),
+                ),
+                title: Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                subtitle: sub == null ? null : Text(sub, style: const TextStyle(color: Colors.white60)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  onTap();
+                },
+              );
+          return SafeArea(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              if (c.connectedAt != null)
+                item(
+                  c.sharing ? Icons.stop_screen_share_rounded : Icons.screen_share_rounded,
+                  c.sharing ? tr('Screen share band karein', 'Stop sharing screen') : tr('Screen share karein', 'Share screen'),
+                  c.sharing ? null : tr('Doosra aap ki screen dekhega', 'They will see your screen'),
+                  cm.toggleScreenShare,
+                  on: c.sharing,
+                ),
+              if (c.camOn && !c.sharing) item(Icons.cameraswitch_rounded, tr('Camera palatein', 'Flip camera'), null, cm.switchCamera),
+              item(
+                Icons.record_voice_over_rounded,
+                tr('Magic voice', 'Magic voice'),
+                c.voiceFx == 'none' ? tr('Mazedaar awaazein', 'Fun voices') : VoiceFx.label(c.voiceFx),
+                () => pickVoiceFx(context, c.voiceFx, cm.setVoiceFx),
+                on: c.voiceFx != 'none',
+              ),
+              const SizedBox(height: 8),
+            ]),
+          );
+        },
+      );
+}
+
+/// "You are sharing your screen", with a way to stop.
+class _ShareBanner extends StatelessWidget {
+  final VoidCallback onStop;
+  const _ShareBanner({required this.onStop});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+        padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+        decoration: BoxDecoration(color: Brand.crimson, borderRadius: BorderRadius.circular(24)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.screen_share_rounded, color: Colors.white, size: 18),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(tr('Aap apni screen share kar rahe hain', 'You are sharing your screen'),
+                overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+          ),
+          const SizedBox(width: 8),
+          TextButton(
+            style: TextButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Brand.crimson, visualDensity: VisualDensity.compact),
+            onPressed: onStop,
+            child: Text(tr('Band karein', 'Stop')),
+          ),
         ]),
-      ]),
+      );
+}
+
+class _Chip extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  const _Chip({required this.icon, required this.text});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+        decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.45), borderRadius: BorderRadius.circular(16)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, color: Colors.white, size: 15),
+          const SizedBox(width: 6),
+          Text(text, style: const TextStyle(color: Colors.white, fontSize: 13)),
+        ]),
+      );
+}
+
+/// A round icon button for the call bar (its name is read out, not shown).
+class _BarButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool on;
+  final Color? color;
+  const _BarButton({required this.icon, required this.label, required this.onTap, this.on = false, this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = color ?? (on ? Colors.white : Colors.white.withValues(alpha: 0.14));
+    final fg = color != null ? Colors.white : (on ? Brand.charcoal : Colors.white);
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        button: true,
+        label: label,
+        child: Material(
+          color: bg,
+          shape: const CircleBorder(),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onTap,
+            child: SizedBox.square(dimension: 54, child: Icon(icon, color: fg, size: 26)),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -392,7 +552,9 @@ class _Controls extends StatelessWidget {
 /// Speaker on/off; with a headset around, a list to choose from.
 class _AudioButton extends StatelessWidget {
   final CallManager calls;
-  const _AudioButton({required this.calls});
+  final bool compact; // icon only, for the call bar
+  final VoidCallback? onUse;
+  const _AudioButton({required this.calls, this.compact = false, this.onUse});
 
   static IconData iconFor(AudioRoute? r) => switch (r) {
         AudioRoute.bluetooth => Icons.bluetooth_audio_rounded,
@@ -410,7 +572,7 @@ class _AudioButton extends StatelessWidget {
 
   Future<void> _pick(BuildContext context) async {
     final r = await showModalBottomSheet<AudioRoute>(
-      context: context,
+      context: sheetContext(context),
       showDragHandle: true,
       builder: (ctx) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -434,12 +596,17 @@ class _AudioButton extends StatelessWidget {
         builder: (context, _) {
           final r = calls.audio.route.value;
           final headset = calls.audio.routes.value.any((x) => x == AudioRoute.bluetooth || x == AudioRoute.wired);
-          return _RoundButton(
-            icon: iconFor(headset ? r : AudioRoute.speaker),
-            on: headset ? r != AudioRoute.earpiece : r == AudioRoute.speaker,
-            label: headset ? nameOf(r ?? AudioRoute.speaker) : tr('Speaker', 'Speaker'),
-            onTap: headset ? () => _pick(context) : calls.toggleSpeaker,
-          );
+          final icon = iconFor(headset ? r : AudioRoute.speaker);
+          final on = headset ? r != AudioRoute.earpiece : r == AudioRoute.speaker;
+          final label = headset ? nameOf(r ?? AudioRoute.speaker) : tr('Speaker', 'Speaker');
+          void tap() {
+            onUse?.call();
+            headset ? _pick(context) : calls.toggleSpeaker();
+          }
+
+          return compact
+              ? _BarButton(icon: icon, on: on, label: label, onTap: tap)
+              : _RoundButton(icon: icon, on: on, label: label, onTap: tap);
         },
       );
 }
@@ -451,7 +618,7 @@ class _RoundButton extends StatelessWidget {
   final String label;
   final VoidCallback onTap;
   final double size;
-  final bool wide;
+  static const wide = false;
   const _RoundButton({
     required this.icon,
     required this.label,
@@ -459,7 +626,6 @@ class _RoundButton extends StatelessWidget {
     this.color,
     this.on = false,
     this.size = 58,
-    this.wide = false,
   });
 
   @override
@@ -600,7 +766,7 @@ class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
 /// Chooses a magic voice (in a call, or the default in Settings).
 Future<void> pickVoiceFx(BuildContext context, String current, Future<void> Function(String id) apply) async {
   final id = await showModalBottomSheet<String>(
-    context: context,
+    context: sheetContext(context),
     showDragHandle: true,
     builder: (ctx) => SafeArea(
       child: Padding(
@@ -631,3 +797,23 @@ Future<void> pickVoiceFx(BuildContext context, String current, Future<void> Func
   );
   if (id != null) await apply(id);
 }
+
+/// A navigator of its own for a screen drawn above the app's navigator (a
+/// call), so menus and sheets it opens show on top of it, not underneath.
+class OverlayHost extends StatelessWidget {
+  final Widget child;
+  const OverlayHost({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) => Navigator(
+        onGenerateRoute: (_) => PageRouteBuilder<void>(
+          pageBuilder: (context, _, _) => child,
+          transitionDuration: Duration.zero,
+        ),
+      );
+}
+
+/// A sheet opened from a call uses the call's own navigator ([OverlayHost]);
+/// without one, the app's navigator.
+BuildContext sheetContext(BuildContext context) =>
+    Navigator.maybeOf(context) != null ? context : (MascotHub.navigator.currentContext ?? context);

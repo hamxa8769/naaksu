@@ -10,7 +10,7 @@ import '../data/session.dart';
 import '../l10n.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
-import 'call_screen.dart' show pickVoiceFx;
+import 'call_screen.dart' show pickVoiceFx, OverlayHost;
 
 /// A group call above every screen: the invitation, or the call itself.
 class GroupCallOverlay extends StatelessWidget {
@@ -24,7 +24,17 @@ class GroupCallOverlay extends StatelessWidget {
       valueListenable: gc.state,
       builder: (context, s, _) => Stack(children: [
         child,
-        if (s != null) Positioned.fill(child: s.phase == GroupCallPhase.invited ? _Invite(s: s) : _GroupCallScreen(s: s)),
+        if (s != null)
+          Positioned.fill(
+            child: OverlayHost(
+              child: ValueListenableBuilder<GroupCallState?>(
+                valueListenable: gc.state,
+                builder: (context, s, _) => s == null
+                    ? const SizedBox.shrink()
+                    : (s.phase == GroupCallPhase.invited ? _Invite(s: s) : _GroupCallScreen(s: s)),
+              ),
+            ),
+          ),
       ]),
     );
   }

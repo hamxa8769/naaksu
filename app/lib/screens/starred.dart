@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/wide_frame.dart';
+
 import '../data/db.dart';
 import '../data/db_social.dart';
 import '../data/session.dart';
@@ -14,7 +16,7 @@ class StarredScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = Services.of(context);
-    return Scaffold(
+    return WideFrame(child: Scaffold(
       appBar: AppBar(title: Text(tr('Starred messages', 'Starred messages'))),
       body: StreamBuilder<List<Message>>(
         stream: s.db.watchStarred(),
@@ -63,6 +65,6 @@ class StarredScreen extends StatelessWidget {
           );
         },
       ),
-    );
+    ));
   }
 }

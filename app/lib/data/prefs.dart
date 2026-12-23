@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -42,6 +44,21 @@ class Prefs {
   /// Groups I was added to against my "who can add me" setting: their
   /// messages are dropped.
   static final declinedGroups = ValueNotifier<Set<String>>({});
+
+  /// Unsent text left in each chat's message box (chat id -> text).
+  static final drafts = ValueNotifier<Map<String, String>>({});
+
+  static Future<void> setDraft(String chatId, String text) async {
+    final next = {...drafts.value};
+    if (text.trim().isEmpty) {
+      if (next.remove(chatId) == null) return;
+    } else {
+      if (next[chatId] == text) return;
+      next[chatId] = text;
+    }
+    drafts.value = next;
+    await _write('drafts', jsonEncode(next));
+  }
 
   /// Groups I asked to join with an invite link: their admin may add me
   /// even if "who can add me" is "My contacts".
@@ -88,6 +105,12 @@ class Prefs {
     statusList.value = ids(await _read('statusList'));
     mutedStatus.value = ids(await _read('mutedStatus'));
     fontScale.value = double.tryParse(await _read('fontScale') ?? '') ?? 1.0;
+    try {
+      final raw = await _read('drafts');
+      drafts.value = raw == null ? {} : (jsonDecode(raw) as Map).cast<String, String>();
+    } catch (_) {
+      drafts.value = {};
+    }
     final d = await _read('declinedGroups');
     declinedGroups.value = {if (d != null && d.isNotEmpty) ...d.split(',')};
     final j = await _read('joiningGroups');

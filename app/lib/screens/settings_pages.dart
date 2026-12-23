@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, Tar
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/wide_frame.dart';
+
 import '../widgets/companion.dart';
 import '../widgets/mascot_voice.dart';
 import 'package:permission_handler/permission_handler.dart' show openAppSettings;
@@ -88,7 +90,7 @@ class AccountPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     MascotTopics.at(context, 'account');
-    return Scaffold(
+    return WideFrame(child: Scaffold(
         appBar: AppBar(title: Text(tr('Account', 'Account'))),
         body: ListView(children: [
           ListTile(
@@ -113,7 +115,7 @@ class AccountPage extends StatelessWidget {
             onTap: onDelete,
           ),
         ]),
-      );
+      ));
   }
 }
 
@@ -170,7 +172,7 @@ class _TwoStepPageState extends State<TwoStepPage> {
   @override
   Widget build(BuildContext context) {
     MascotTopics.at(context, 'account');
-    return Scaffold(
+    return WideFrame(child: Scaffold(
         appBar: AppBar(title: Text(tr('Two-step verification', 'Two-step verification')), bottom: _busy ? const PreferredSize(preferredSize: Size.fromHeight(2), child: LinearProgressIndicator(minHeight: 2)) : null),
         body: _on == null
             ? const Center(child: CircularProgressIndicator())
@@ -196,7 +198,7 @@ class _TwoStepPageState extends State<TwoStepPage> {
                 _Note(tr('PIN bhool gaye to login ke waqt "PIN bhool gaya" dabayein: 7 din baad PIN ke baghair login ho sakega.',
                     'Forgot it? Tap "Forgot PIN" when signing in: after 7 days you can sign in without it.')),
               ]),
-      );
+      ));
   }
 }
 
@@ -284,7 +286,7 @@ class _PrivacyPageState extends State<PrivacyPage> {
   Widget build(BuildContext context) {
     MascotTopics.at(context, 'privacy');
     final p = _p;
-    return Scaffold(
+    return WideFrame(child: Scaffold(
       appBar: AppBar(title: Text(tr('Privacy', 'Privacy'))),
       body: ListView(children: [
         SettingsHeader(tr('Mere baare mein kaun kya dekhe', 'Who can see my personal info')),
@@ -385,7 +387,7 @@ class _PrivacyPageState extends State<PrivacyPage> {
           onTap: () => openLegalPage(context, 'privacy'),
         ),
       ]),
-    );
+    ));
   }
 }
 
@@ -448,7 +450,7 @@ class _BlockedPageState extends State<BlockedPage> {
   Widget build(BuildContext context) {
     MascotTopics.at(context, 'privacy');
     final s = Services.of(context);
-    return Scaffold(
+    return WideFrame(child: Scaffold(
       appBar: AppBar(title: Text(tr('Blocked contacts', 'Blocked contacts'))),
       body: _ids == null
           ? const Center(child: CircularProgressIndicator())
@@ -481,7 +483,7 @@ class _BlockedPageState extends State<BlockedPage> {
                   _Note(tr('Blocked log aap ko message ya call nahi kar sakte, aur aap ki photo, about aur last seen nahi dekh sakte.',
                       'Blocked people cannot message or call you, or see your photo, about and last seen.')),
                 ]),
-    );
+    ));
   }
 }
 
@@ -496,7 +498,7 @@ class ChatsSettingsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     MascotTopics.at(context, 'chat_settings');
     final s = Services.of(context);
-    return Scaffold(
+    return WideFrame(child: Scaffold(
       appBar: AppBar(title: Text(tr('Chats', 'Chats'))),
       body: ListView(children: [
         SettingsHeader(tr('Dikhawa', 'Display')),
@@ -586,7 +588,7 @@ class ChatsSettingsPage extends StatelessWidget {
           onTap: () => _clearAll(context, delete: true),
         ),
       ]),
-    );
+    ));
   }
 
   static String fontName(double f) => switch (f) {
@@ -629,7 +631,7 @@ class NotificationsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     MascotTopics.at(context, 'notifications');
-    return Scaffold(
+    return WideFrame(child: Scaffold(
         appBar: AppBar(title: Text(tr('Notifications', 'Notifications'))),
         body: ListView(children: [
           SettingsHeader(tr('Messages', 'Messages')),
@@ -677,7 +679,7 @@ class NotificationsPage extends StatelessWidget {
             ),
           ),
         ]),
-      );
+      ));
   }
 }
 
@@ -711,7 +713,7 @@ class _StoragePageState extends State<StoragePage> {
   Widget build(BuildContext context) {
     MascotTopics.at(context, 'storage');
     final s = Services.of(context);
-    return Scaffold(
+    return WideFrame(child: Scaffold(
       appBar: AppBar(title: Text(tr('Storage aur data', 'Storage and data'))),
       body: ListView(children: [
         SettingsHeader(tr('Media khud download ho', 'Media auto-download')),
@@ -772,7 +774,7 @@ class _StoragePageState extends State<StoragePage> {
           },
         ),
       ]),
-    );
+    ));
   }
 
   static Future<String> _title(AppDb db, String chatId) async {
@@ -794,7 +796,7 @@ class HelpPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     MascotTopics.at(context, 'help');
-    return Scaffold(
+    return WideFrame(child: Scaffold(
         appBar: AppBar(title: Text(tr('Madad', 'Help'))),
         body: ListView(children: [
           SettingsHeader(tr('Aam sawal', 'Common questions')),
@@ -843,7 +845,7 @@ class HelpPage extends StatelessWidget {
             },
           ),
         ]),
-      );
+      ));
   }
 
   static List<(String, String)> get _faq => [

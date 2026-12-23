@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/wide_frame.dart';
+
 import '../widgets/companion.dart';
 import 'package:flutter/services.dart';
 
@@ -167,7 +169,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
     MascotTopics.at(context, 'contact');
     final s = Services.of(context);
     final c = Theme.of(context).extension<ChatColors>()!;
-    return Scaffold(
+    return WideFrame(child: Scaffold(
       appBar: AppBar(title: const Text('Contact info')),
       body: StreamBuilder<Contact?>(
         stream: s.db.watchContact(widget.peerId),
@@ -260,7 +262,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
           ]);
         },
       ),
-    );
+    ));
   }
 }
 

@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/wide_frame.dart';
+
 import '../data/db.dart';
 import '../data/session.dart';
 import '../l10n.dart';
@@ -25,7 +27,7 @@ class _ForwardScreenState extends State<_ForwardScreen> {
   @override
   Widget build(BuildContext context) {
     final s = Services.of(context);
-    return Scaffold(
+    return WideFrame(child: Scaffold(
       appBar: AppBar(
         title: Text(_picked.isEmpty ? tr('Forward karein', 'Forward to') : tr('${_picked.length} chune', '${_picked.length} selected')),
         bottom: PreferredSize(
@@ -83,6 +85,6 @@ class _ForwardScreenState extends State<_ForwardScreen> {
           );
         },
       ),
-    );
+    ));
   }
 }

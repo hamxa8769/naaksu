@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/wide_frame.dart';
+
 import '../data/db.dart';
 import '../data/db_social.dart';
 import '../data/media.dart';
@@ -533,7 +535,7 @@ class StatusPrivacyPage extends StatelessWidget {
   const StatusPrivacyPage({super.key});
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => WideFrame(child: Scaffold(
         appBar: AppBar(title: Text(tr('Status privacy', 'Status privacy'))),
         body: ValueListenableBuilder<String>(
           valueListenable: Prefs.statusAudience,
@@ -566,7 +568,7 @@ class StatusPrivacyPage extends StatelessWidget {
             ),
           ]),
         ),
-      );
+      ));
 
   Future<void> _choose(BuildContext context, String audience) async {
     if (audience == 'contacts') return Prefs.setStatusPrivacy('contacts', {});

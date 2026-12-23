@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:async';
 
 import 'dart:convert';
@@ -32,7 +33,7 @@ import 'security.dart';
 import '../l10n.dart';
 import '../data/db_chats.dart';
 import '../data/prefs.dart';
-import 'chat_list.dart' show askMute, isMuted;
+import 'chat_list.dart' show askMute, isMuted, openChat;
 import 'chat_settings.dart';
 
 const quickReactions = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
@@ -59,6 +60,9 @@ class _ChatScreenState extends State<ChatScreen> {
   late Stream<Chat?> _chat;
   bool _hasText = false;
   bool _showJump = false;
+  int _newBelow = 0; // messages that came in while scrolled up
+  String? _newestSeen; // newest message id when the list was last at the bottom
+  int _unreadAtOpen = 0;
   bool _ready = false;
   Message? _replyTo;
 
@@ -95,7 +99,15 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _s.sync.openChat(widget.peerId));
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // How many were unread when opened: the "unread messages" line goes there.
+      final c = await _s.db.chat(widget.peerId);
+      if (mounted && (c?.unread ?? 0) > 0) setState(() => _unreadAtOpen = c!.unread);
+      if (mounted) await _s.sync.openChat(widget.peerId);
+    });
+    // A draft left here last time.
+    final draft = Prefs.drafts.value[widget.peerId];
+    if (draft != null && draft.isNotEmpty) _input.text = draft;
     _input.addListener(() {
       final has = _input.text.trim().isNotEmpty;
       if (has != _hasText) setState(() => _hasText = has);
@@ -110,6 +122,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (p.pixels > p.maxScrollExtent - 600) _loadOlder();
     final jump = p.pixels > 400;
     if (jump != _showJump) setState(() => _showJump = jump);
+    if (p.pixels < 40 && _newBelow > 0) setState(() => _newBelow = 0);
   }
 
   // ---------------- search in this chat ----------------
@@ -142,6 +155,26 @@ class _ChatScreenState extends State<ChatScreen> {
         _searchQ = '';
         _hits = const [];
       });
+
+  // ---------------- jumping to a quoted message ----------------
+  String? _flashId; // the message being pointed out
+  bool _flashOn = false;
+
+  /// Scrolls to [id] and makes it glow for a moment (a tap on a quote).
+  Future<void> _flashTo(String id) async {
+    setState(() {
+      _flashId = id;
+      _flashOn = false;
+    });
+    await _jumpTo(id);
+    if (!mounted || _flashId != id) return;
+    setState(() => _flashOn = true);
+    await Future<void>.delayed(const Duration(milliseconds: 1100));
+    if (!mounted || _flashId != id) return;
+    setState(() => _flashOn = false);
+    await Future<void>.delayed(const Duration(milliseconds: 750));
+    if (mounted && _flashId == id) setState(() => _flashId = null);
+  }
 
   /// Scrolls to a message: loads older pages if needed, guesses the place,
   /// then settles on the message itself once it is built.
@@ -214,6 +247,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void dispose() {
     _s.sync.closeChat(widget.peerId);
+    if (_editing == null) Prefs.setDraft(widget.peerId, _input.text); // keep what was being written
     _recTick?.cancel();
     _ampSub?.cancel();
     _recorder.dispose();
@@ -646,14 +680,30 @@ class _ChatScreenState extends State<ChatScreen> {
                       _loadedCount = msgs.length;
                       if (snap.hasData && msgs.isEmpty) return const _EmptyChat();
                       final byId = _byId = {for (final m in msgs) m.id: m};
+                      // Count what arrived below while scrolled up (for the jump button).
+                      if (msgs.isNotEmpty) {
+                        if (!_showJump || _newestSeen == null) {
+                          _newestSeen = msgs.first.id;
+                        } else if (msgs.first.id != _newestSeen) {
+                          final at = msgs.indexWhere((m) => m.id == _newestSeen);
+                          final fresh = at < 0 ? 0 : msgs.take(at).where((m) => !m.fromMe).length;
+                          if (fresh != _newBelow) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? setState(() => _newBelow = fresh) : null);
+                        }
+                      }
                       return StreamBuilder<Map<String, List<Reaction>>>(
                         stream: _reactions,
-                        builder: (context, rs) => ListView.builder(
+                        // A tap on the empty space around messages ends choosing
+                        // (and closes the reactions strip); taps on messages still pick them.
+                        builder: (context, rs) => GestureDetector(
+                          behavior: HitTestBehavior.translucent,
+                          onTap: _selected.isEmpty ? null : () => setState(_selected.clear),
+                          child: ListView.builder(
                           controller: _scroll,
                           reverse: true,
                           padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
                           itemCount: msgs.length,
                           itemBuilder: (context, i) => _buildItem(msgs, i, byId, rs.data ?? const {}, contacts),
+                        ),
                         ),
                       );
                     },
@@ -671,11 +721,18 @@ class _ChatScreenState extends State<ChatScreen> {
                     child: AnimatedScale(
                       scale: _showJump ? 1 : 0,
                       duration: const Duration(milliseconds: 180),
-                      child: FloatingActionButton.small(
-                        heroTag: null,
-                        onPressed: () =>
-                            _scroll.animateTo(0, duration: const Duration(milliseconds: 300), curve: Curves.easeOutCubic),
-                        child: const Icon(Icons.keyboard_double_arrow_down_rounded),
+                      child: Badge(
+                        isLabelVisible: _newBelow > 0,
+                        label: Text('$_newBelow'),
+                        backgroundColor: Brand.mint,
+                        child: FloatingActionButton.small(
+                          heroTag: null,
+                          onPressed: () {
+                            setState(() => _newBelow = 0);
+                            _scroll.animateTo(0, duration: const Duration(milliseconds: 300), curve: Curves.easeOutCubic);
+                          },
+                          child: const Icon(Icons.keyboard_double_arrow_down_rounded),
+                        ),
                       ),
                     ),
                   ),
@@ -782,9 +839,15 @@ class _ChatScreenState extends State<ChatScreen> {
       final picked = _selected.contains(m.id);
       final bubble = _SwipeToReply(
         key: ValueKey(m.id),
-        onReply: m.kind == 'deleted' || _selected.isNotEmpty ? null : () => setState(() => _replyTo = m),
+        onReply: m.kind == 'deleted' || _selected.isNotEmpty
+            ? null
+            : () {
+                setState(() => _replyTo = m);
+                _focus.requestFocus(); // straight to typing, like WhatsApp
+              },
         child: _Bubble(
-          key: _searchQ.isEmpty ? null : (_hitKeys[m.id] ??= GlobalKey()),
+          key: _searchQ.isEmpty && m.id != _flashId ? null : (_hitKeys[m.id] ??= GlobalKey()),
+          onQuoteTap: quoted == null || _selected.isNotEmpty ? null : () => _flashTo(quoted.id),
           highlight: _searchQ.length >= 2 ? _searchQ : null,
           current: _hits.isNotEmpty && _hits[_hit] == m.id,
           m: m,
@@ -802,16 +865,24 @@ class _ChatScreenState extends State<ChatScreen> {
       );
       item = AnimatedContainer(
         key: ValueKey('sel-${m.id}'),
-        duration: const Duration(milliseconds: 150),
-        color: picked ? Brand.crimson.withValues(alpha: 0.14) : Colors.transparent,
+        duration: Duration(milliseconds: m.id == _flashId ? 200 : 700),
+        color: picked
+            ? Brand.crimson.withValues(alpha: 0.14)
+            : (m.id == _flashId && _flashOn ? Brand.mint.withValues(alpha: 0.28) : Colors.transparent),
         child: bubble,
       );
     }
-    if (!newDay) return Padding(padding: EdgeInsets.only(top: firstInRun ? 8 : 2), child: item);
+    // The "unread messages" line, above the oldest one that was unread on opening.
+    final unreadLine = _unreadAtOpen > 0 && i == min(_unreadAtOpen, msgs.length) - 1 ? _UnreadLine(count: _unreadAtOpen) : null;
+    if (!newDay) {
+      final spaced = Padding(padding: EdgeInsets.only(top: firstInRun ? 8 : 2), child: item);
+      return unreadLine == null ? spaced : Column(children: [unreadLine, spaced]);
+    }
     return Column(children: [
       // The very top of the conversation says it is encrypted, as a reminder.
       if (older == null) _E2EBanner(onTap: _group ? null : () => openSecurity(context, widget.peerId)),
       _DayChip(label: dayLabel(d)),
+      ?unreadLine,
       item,
     ]);
   }
@@ -942,6 +1013,8 @@ class _ChatScreenState extends State<ChatScreen> {
               if (_editable(one)) PopupMenuItem(value: 'edit', child: Text(tr('Edit karein', 'Edit'))),
               PopupMenuItem(value: 'pin', child: Text(tr('Pin karein', 'Pin'))),
               if (one.fromMe) const PopupMenuItem(value: 'info', child: Text('Info')),
+              if (_group && !one.fromMe && one.senderId != null)
+                PopupMenuItem(value: 'dm', child: Text(tr('Bhejne wale ko message', 'Message the sender'))),
             ],
           ),
       ],
@@ -1019,6 +1092,9 @@ class _ChatScreenState extends State<ChatScreen> {
         if (lasts == null) return;
         await _s.sync.pin(widget.peerId, m.id, lasts: lasts);
         if (mounted) setState(_selected.clear);
+      case 'dm':
+        setState(_selected.clear);
+        await openChat(context, m.senderId!);
       case 'info':
         setState(_selected.clear);
         showModalBottomSheet(context: context, builder: (_) => MessageInfoSheet(messageId: m.id));
@@ -1335,6 +1411,7 @@ class _Bubble extends StatelessWidget {
   final VoidCallback? onTap;
   final VoidCallback onReactions;
   final VoidCallback onOpenMedia;
+  final VoidCallback? onQuoteTap; // jump to the message this one answers
   final String? highlight; // search words to mark
   final bool current; // the search result being looked at
   const _Bubble({
@@ -1352,6 +1429,7 @@ class _Bubble extends StatelessWidget {
     required this.onReactions,
     required this.onOpenMedia,
     this.onTap,
+    this.onQuoteTap,
   });
 
   @override
@@ -1488,6 +1566,17 @@ class _Bubble extends StatelessWidget {
             child: meta,
           ),
         ]);
+      case 'text' when _emojiOnly(m.body):
+        // One to three emoji alone: shown big, without a bubble, like WhatsApp.
+        bare = true;
+        content = Column(crossAxisAlignment: me ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Text(m.body.trim(), style: const TextStyle(fontSize: 46, height: 1.15)),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(color: bg.withValues(alpha: 0.85), borderRadius: BorderRadius.circular(10)),
+            child: meta,
+          ),
+        ]);
       default:
         final lp = m.kind == 'text' ? LinkPreview.tryParse(m.preview) : null;
         content = lp == null
@@ -1527,7 +1616,7 @@ class _Bubble extends StatelessWidget {
                 Text(tr('Forwarded', 'Forwarded'), style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: c.meta)),
               ]),
             ),
-          if (quoted != null) _Quote(m: quoted!, author: quotedAuthor ?? '', me: me),
+          if (quoted != null) GestureDetector(onTap: onQuoteTap, child: _Quote(m: quoted!, author: quotedAuthor ?? '', me: me)),
           content,
         ]),
       ),
@@ -1559,6 +1648,34 @@ class _Bubble extends StatelessWidget {
 Color senderColor(String id) {
   const palette = [Color(0xFFD9480F), Color(0xFF1971C2), Color(0xFF2F9E44), Color(0xFF9C36B5), Color(0xFFC2255C), Color(0xFF0C8599)];
   return palette[id.hashCode.abs() % palette.length];
+}
+
+/// 1 to 3 emoji and nothing else.
+bool _emojiOnly(String s) {
+  final t = s.trim();
+  if (t.isEmpty || t.length > 24) return false;
+  final noEmoji = t.replaceAll(RegExp(r'(\p{Extended_Pictographic}|\p{Emoji_Modifier}|\u200D|\uFE0F|\p{Regional_Indicator}|\s)', unicode: true), '');
+  if (noEmoji.isNotEmpty) return false;
+  final count = RegExp(r'\p{Extended_Pictographic}|\p{Regional_Indicator}{2}', unicode: true).allMatches(t).length;
+  return count >= 1 && count <= 3;
+}
+
+/// "3 unread messages", where the new ones start.
+class _UnreadLine extends StatelessWidget {
+  final int count;
+  const _UnreadLine({required this.count});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        margin: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.75),
+        alignment: Alignment.center,
+        child: Text(
+          tr('$count naye message', count == 1 ? '1 unread message' : '$count unread messages'),
+          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Brand.mint),
+        ),
+      );
 }
 
 class _Quote extends StatelessWidget {

@@ -2,8 +2,11 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/wide_frame.dart';
+
 import '../data/db.dart';
 import '../data/db_chats.dart';
+import '../data/prefs.dart';
 import '../data/session.dart';
 import '../l10n.dart';
 import '../theme.dart';
@@ -205,7 +208,9 @@ class _ChatListState extends State<ChatList> {
                   itemExtent: 80,
                   delegate: SliverChildBuilderDelegate(
                     childCount: rows.length,
-                    (context, i) => ChatTile(
+                    (context, i) => ValueListenableBuilder(
+                      valueListenable: Prefs.drafts, // "Draft:" shows as soon as a chat is left
+                      builder: (context, _, _) => ChatTile(
                       row: rows[i],
                       online: presence[rows[i].chat.peerId]?.online ?? false,
                       typing: typing[rows[i].chat.peerId],
@@ -214,6 +219,7 @@ class _ChatListState extends State<ChatList> {
                       onTap: () => _tap(rows[i]),
                       onHold: () => _hold(rows[i]),
                       onAvatar: () => _avatar(rows[i]),
+                    ),
                     ),
                   ),
                 ),
@@ -362,6 +368,19 @@ class ChatTile extends StatelessWidget {
                   if (c.timer > 0) Padding(padding: const EdgeInsets.only(right: 4), child: Icon(Icons.timer_outlined, size: 15, color: hint)),
                   if (typing == null && c.lastFromMe && row.lastStatus != null)
                     Padding(padding: const EdgeInsets.only(right: 4), child: StatusTicks(status: row.lastStatus!, color: hint, size: 16)),
+                  if (typing == null && (Prefs.drafts.value[c.peerId]?.trim().isNotEmpty ?? false))
+                    Expanded(
+                      child: Text.rich(
+                        TextSpan(children: [
+                          TextSpan(text: tr('Draft: ', 'Draft: '), style: const TextStyle(color: Brand.mint, fontWeight: FontWeight.w700)),
+                          TextSpan(text: Prefs.drafts.value[c.peerId]!.trim().replaceAll('\n', ' ')),
+                        ]),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 14, color: hint),
+                      ),
+                    )
+                  else
                   Expanded(
                     child: Text(
                       typing != null
@@ -425,12 +444,12 @@ class _ShelfScreenState extends State<ShelfScreen> {
           onPopInvokedWithResult: (didPop, _) {
             if (!didPop) _sel.value = {};
           },
-          child: Scaffold(
+          child: WideFrame(child: Scaffold(
             appBar: sel.isNotEmpty
                 ? chatSelectionBar(context, _sel, shelf: widget.shelf)
                 : AppBar(title: Text(widget.shelf == ChatShelf.archived ? tr('Archived', 'Archived') : tr('Locked chats', 'Locked chats'))),
             body: ChatList(query: '', selection: _sel, shelf: widget.shelf),
-          ),
+          )),
         ),
       );
 }
