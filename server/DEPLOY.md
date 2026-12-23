@@ -100,3 +100,8 @@ Naya version release karne ka tareeqa:
 3. `dist\` se `latest.json`, `Naaksu-x.y.z.apk` aur `Naaksu-Setup-x.y.z.exe` server ke `updates/` folder mein copy karein (server ke chalne wale folder mein, ya `-updates /path`).
 
 Phir app khud batati hai: Android (seedhi APK) aur Windows par download, SHA-256 ki jaanch aur install; Google Play wali app Play ka apna update kholti hai; web page dobara load hota hai.
+
+### GitHub release (server ke baghair bhi)
+App GitHub ki aakhri release bhi dekhti hai (`hamxa8769/naaksu`). Installers banne ke baad:
+`gh release create v1.0.2 --title "Naaksu 1.0.2" dist\Naaksu-Setup-1.0.2.exe dist\Naaksu-1.0.2.apk dist\latest.json`
+Teeno files zaroori hain; `latest.json` ke baghair app ko update nazar nahi aata.
