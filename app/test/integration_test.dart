@@ -19,6 +19,7 @@ import 'package:naaksu/data/db.dart';
 import 'package:naaksu/data/db_chats.dart';
 import 'package:naaksu/data/db_social.dart';
 import 'package:naaksu/data/e2e.dart';
+import 'package:naaksu/data/group_rules.dart';
 import 'package:naaksu/data/media.dart';
 import 'package:naaksu/data/prefs.dart';
 import 'package:naaksu/data/sync.dart';
@@ -465,5 +466,65 @@ void main() {
     await waitFor(() async => (await msgs(bob, carol.id)).any((m) => m.kind == 'system' && m.body.contains('privacy')) ? true : null, what: 'declined notice');
     expect(await bob.db.group(gid), isNull);
     expect(Prefs.declinedGroups.value, contains(gid));
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('groups: admins, removing, only admins send, invite links', () async {
+    if (!reachable) {
+      markTestSkipped('no server at ${Config.server}');
+      return;
+    }
+    final n = Random().nextInt(9000000) + 1000000;
+    final alice = await signUp('Alice', '+92316$n');
+    final bob = await signUp('Bob', '+92317$n');
+    final carol = await signUp('Carol', '+92318$n');
+    final dave = await signUp('Dave', '+92319$n');
+    final all = [alice, bob, carol, dave];
+    addTearDown(() async {
+      for (final p in all) {
+        await p.sync.stop();
+        await p.db.close();
+      }
+    });
+    for (final p in all) {
+      await waitFor(() async => p.sync.isOnline, what: '${p.name} online');
+      for (final o in all) {
+        if (o != p) await p.db.upsertContact(o.id, '', o.name);
+      }
+    }
+    final gid = await alice.sync.createGroup('Dost', [bob.id, carol.id]);
+    for (final p in [bob, carol]) {
+      await waitFor(() async => (await p.db.groupMemberIds(gid)).length == 3 ? true : null, what: '${p.name} in the group');
+    }
+    // Bob is not an admin: his attempt to remove Carol is ignored by everyone.
+    expect((await bob.db.group(gid))!.isAdmin(bob.id), isFalse);
+    await bob.sync.removeGroupMember(gid, carol.id);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(await carol.db.groupMemberIds(gid), contains(carol.id));
+
+    // Alice makes Bob an admin; Bob sees it.
+    await alice.sync.setGroupAdmin(gid, bob.id, true);
+    await waitFor(() async => (await bob.db.group(gid))!.isAdmin(bob.id) ? true : null, what: 'Bob admin');
+
+    // Only admins may send: Carol's message is dropped by the others.
+    await alice.sync.setGroupPerms(gid, const GroupPerms(send: 'admins'));
+    await waitFor(() async => (await carol.db.group(gid))!.rules.send == 'admins' ? true : null, what: 'rule reached Carol');
+    await carol.sync.sendText(gid, 'mera message');
+    await bob.sync.sendText(gid, 'admin ka message');
+    await waitFor(() async => (await msgs(alice, gid)).any((m) => m.body == 'admin ka message') ? true : null, what: 'admin message');
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect((await msgs(alice, gid)).any((m) => m.body == 'mera message'), isFalse);
+
+    // Dave joins with the invite link; Alice's phone adds him.
+    final link = await alice.sync.groupInviteLink(gid);
+    expect(link, contains('/join#'));
+    expect(await dave.sync.joinByLink(link!), 'Dost');
+    await waitFor(() async => (await dave.db.groupMemberIds(gid)).contains(dave.id) ? true : null, what: 'Dave joined');
+    await waitFor(() async => (await carol.db.groupMemberIds(gid)).contains(dave.id) ? true : null, what: 'Carol sees Dave');
+
+    // An admin removes Carol: she is told and is out.
+    await alice.sync.removeGroupMember(gid, carol.id);
+    await waitFor(() async => (await msgs(carol, gid)).any((m) => m.kind == 'system' && m.body.contains('nikal diya')) ? true : null, what: 'Carol told');
+    expect(await carol.db.groupMemberIds(gid), isNot(contains(carol.id)));
+    await waitFor(() async => (await bob.db.groupMemberIds(gid)).contains(carol.id) ? null : true, what: 'Bob sees Carol gone');
   }, timeout: const Timeout(Duration(minutes: 3)));
 }

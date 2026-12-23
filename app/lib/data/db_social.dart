@@ -24,6 +24,16 @@ extension SocialDb on AppDb {
     });
   }
 
+  /// Admins, description, photo, permissions and invite secret of a group.
+  Future<void> saveGroupMeta(String id, {String? admins, String? description, String? photo, String? perms, String? invite}) =>
+      (update(groups)..where((g) => g.id.equals(id))).write(GroupsCompanion(
+        admins: admins == null ? const Value.absent() : Value(admins),
+        description: description == null ? const Value.absent() : Value(description),
+        photo: photo == null ? const Value.absent() : Value(photo),
+        perms: perms == null ? const Value.absent() : Value(perms),
+        invite: invite == null ? const Value.absent() : Value(invite),
+      ));
+
   Future<Group?> group(String id) => (select(groups)..where((g) => g.id.equals(id))).getSingleOrNull();
 
   Stream<Group?> watchGroup(String id) => (select(groups)..where((g) => g.id.equals(id))).watchSingleOrNull();

@@ -97,6 +97,10 @@ class L10n {
     ('Server mein kuch ghalat ho gaya, dobara koshish karein', 'Something went wrong on the server, please try again'),
     ('Number country code ke saath likhein, jaise +923001234567', 'Include the country code, like +923001234567'),
     ('Email theek nahi', 'That email does not look right'),
+    ('Ab sirf admins message bhej sakte hain', 'Only admins can send messages now'),
+    ('Ab sab members message bhej sakte hain', 'All members can send messages now'),
+    ('Group settings badli gayin', 'Group settings changed'),
+    ('Aap ab admin nahi', 'You are no longer an admin'),
   ];
 
   /// Stored notices that carry a name (always saved in Roman Urdu).
@@ -106,6 +110,17 @@ class L10n {
     (RegExp(r'^Group ka naam "(.*)" ho gaya$'), (List<String> a) => 'The group is now called "${a[0]}"'),
     (RegExp(r'^(.*) ne group chhor diya$'), (List<String> a) => '${a[0]} left the group'),
     (RegExp(r'^(.*) ne aap ko group "(.*)" mein add karna chaha. Aap ki privacy setting ki wajah se aap shamil nahi hue.$'), (List<String> a) => '${a[0]} tried to add you to the group "${a[1]}". You were not added because of your privacy setting.'),
+    (RegExp(r'^Aap ne group ka naam "(.*)" rakha$'), (List<String> a) => 'You named the group "${a[0]}"'),
+    (RegExp(r'^(.*) ne aap ko group se nikal diya$'), (List<String> a) => '${a[0]} removed you from the group'),
+    (RegExp(r'^(.*) ne aap ko admin banaya$'), (List<String> a) => '${a[0]} made you a group admin'),
+    (RegExp(r'^(.*) ne (.*) ko admin banaya$'), (List<String> a) => '${_who(a[0])} made ${_list(a[1])} a group admin'),
+    (RegExp(r'^(.*) ab admin nahi$'), (List<String> a) => '${a[0]} is no longer an admin'),
+    (RegExp(r'^(.*) ne (.*) ko add kiya$'), (List<String> a) => '${_who(a[0])} added ${_list(a[1])}'),
+    (RegExp(r'^(.*) ne (.*) ko nikal diya$'), (List<String> a) => '${_who(a[0])} removed ${_list(a[1])}'),
+    (RegExp(r'^(.*) ne group ki tafseel badli$'), (List<String> a) => '${_who(a[0])} changed the group description'),
+    (RegExp(r'^(.*) ne group ki photo badli$'), (List<String> a) => '${_who(a[0])} changed the group photo'),
+    (RegExp(r'^(.*) ne group ki photo hata di$'), (List<String> a) => '${_who(a[0])} removed the group photo'),
+    (RegExp(r'^(.*) link se group mein aaye$'), (List<String> a) => '${a[0]} joined using the invite link'),
     (RegExp(r'^(.*) ne live typing on ki$'), (List<String> a) => '${_who(a[0])} turned on live typing'),
     (RegExp(r'^(.*) ne live typing band ki$'), (List<String> a) => '${_who(a[0])} turned off live typing'),
     (RegExp(r'^(.*) ne disappearing messages band kar diye$'), (List<String> a) => '${_who(a[0])} turned off disappearing messages'),
@@ -113,6 +128,7 @@ class L10n {
   ];
 
   static String _who(String w) => w == 'Aap' ? 'You' : w;
+  static String _list(String names) => names.split(', ').map((n) => n == 'Aap' ? 'you' : n).join(', ');
   static String _span(String s) => s.replaceAll('ghante', 'hours').replaceAll('din', 'days');
 
   static final _byText = {

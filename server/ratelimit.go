@@ -120,3 +120,11 @@ func tooMany(w http.ResponseWriter) {
 	w.Header().Set("Retry-After", "600")
 	writeErr(w, http.StatusTooManyRequests, "Bohat zyada koshishein. Thori der baad dobara try karein.")
 }
+
+// looseLimits are for local test runs only (dev mode and NAAKSU_TEST_LIMITS=1).
+func looseLimits() *abuseLimits {
+	l := newAbuseLimits()
+	l.otpPerIP = newLimiter(window{5000, 10 * time.Minute})
+	l.verifyPerIP = newLimiter(window{5000, 10 * time.Minute})
+	return l
+}

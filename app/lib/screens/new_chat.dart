@@ -24,6 +24,20 @@ class _NewChatScreenState extends State<NewChatScreen> {
       _error = null;
     });
     try {
+      // A group invite link: ask its admin to add me.
+      if (_phone.text.contains('/join#')) {
+        final name = await Services.of(context).sync.joinByLink(_phone.text);
+        if (name == null) {
+          setState(() => _error = tr('Ye link sahi nahi', 'This link is not valid'));
+          return;
+        }
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(tr('"$name" mein shamil hone ki darkhwast bhej di. Admin ka phone online hote hi aap add ho jayenge.',
+                'Asked to join "$name". You are added as soon as the admin\'s phone is online.'))));
+        Navigator.of(context).pop();
+        return;
+      }
       final id = await Services.of(context).sync.startChatWithPhone(_phone.text);
       if (mounted) Navigator.of(context).pop(id);
     } on ApiException catch (e) {
@@ -41,7 +55,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(tr('Nayi chat', 'New chat'))),
       body: ListView(padding: const EdgeInsets.all(20), children: [
-        Text(tr('Jis se baat karni hai us ka number ya email likhein. Woh bhi Naaksu par hona chahiye.', 'Enter the number or email of the person you want to talk to. They need to be on Naaksu too.'),
+        Text(tr('Jis se baat karni hai us ka number ya email likhein. Woh bhi Naaksu par hona chahiye. Group ka invite link bhi yahan paste kar sakte hain.', 'Enter the number or email of the person you want to talk to. They need to be on Naaksu too. You can also paste a group invite link here.'),
             style: TextStyle(color: Theme.of(context).hintColor)),
         const SizedBox(height: 16),
         TextField(

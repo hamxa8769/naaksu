@@ -12,6 +12,7 @@ import 'package:record/record.dart';
 
 import '../data/db.dart';
 import '../data/db_social.dart';
+import '../data/group_rules.dart';
 import '../data/media.dart';
 import '../data/session.dart';
 import '../data/sync.dart';
@@ -93,6 +94,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _input.addListener(() {
       final has = _input.text.trim().isNotEmpty;
       if (has != _hasText) setState(() => _hasText = has);
+      _checkMention();
     });
     _scroll.addListener(_onScroll);
   }
@@ -165,8 +167,32 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  // ---------------- @mentions ----------------
+  String? _mentionQuery; // text after "@" being typed, in a group
+
+  void _checkMention() {
+    if (!_group) return;
+    final sel = _input.selection;
+    final upto = sel.isValid && sel.isCollapsed ? _input.text.substring(0, sel.baseOffset) : _input.text;
+    final m = RegExp(r'(?:^|\s)@([^\s@]{0,30})$').firstMatch(upto);
+    final q = m?.group(1);
+    if (q != _mentionQuery) setState(() => _mentionQuery = q);
+  }
+
+  void _pickMention(String name) {
+    final text = _input.text;
+    final sel = _input.selection;
+    final cut = sel.isValid && sel.isCollapsed ? sel.baseOffset : text.length;
+    final at = text.substring(0, cut).lastIndexOf('@');
+    if (at < 0) return;
+    final next = '${text.substring(0, at)}@$name ${text.substring(cut)}';
+    _input.value = TextEditingValue(text: next, selection: TextSelection.collapsed(offset: at + name.length + 2));
+    setState(() => _mentionQuery = null);
+  }
+
   // ---------------- live typing ----------------
   void _typed() {
+    _checkMention();
     _s.sync.notifyTyping(widget.peerId);
     if (!_group) _s.sync.sendLive(widget.peerId, _input.text);
   }
@@ -611,7 +637,10 @@ class _ChatScreenState extends State<ChatScreen> {
                   author: _authorName(_replyTo!, contacts),
                   onClose: () => setState(() => _replyTo = null),
                 ),
-                _InputBar(
+                if (_group && _mentionQuery != null) _MentionBar(groupId: widget.peerId, query: _mentionQuery!, onPick: _pickMention),
+                _GroupGate(
+                  groupId: _group ? widget.peerId : null,
+                  child: _InputBar(
                   recording: _recStart == null
                       ? null
                       : _RecordingPanel(
@@ -635,6 +664,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   onAttach: _attach,
                   onCamera: _hasCamera ? () => _camera(video: false) : _pickPhoto,
                   onTyping: _typed,
+                ),
                 ),
             ]);
           },
@@ -1081,7 +1111,7 @@ class _GroupTitle extends StatelessWidget {
           builder: (context, names) {
             final name = g.data?.name ?? 'Group';
             return _TitleRow(
-              avatar: Hero(tag: 'avatar-$groupId', child: Avatar(name: name, seed: groupId, size: 40, group: true)),
+              avatar: Hero(tag: 'avatar-$groupId', child: g.data == null ? Avatar(name: name, seed: groupId, size: 40, group: true) : GroupAvatar(group: g.data!, size: 40)),
               name: name,
               onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => GroupInfoScreen(groupId: groupId))),
               subtitle: Text(
@@ -1185,7 +1215,7 @@ class _SwipeToReplyState extends State<_SwipeToReply> {
 
 /// [text] with every match of [q] marked, as in a search.
 List<InlineSpan> _marked(String text, String? q, bool current) {
-  if (q == null || q.isEmpty) return [TextSpan(text: text)];
+  if (q == null || q.isEmpty) return _mentions(text);
   final low = text.toLowerCase(), lq = q.toLowerCase();
   final out = <InlineSpan>[];
   var at = 0;
@@ -1198,6 +1228,21 @@ List<InlineSpan> _marked(String text, String? q, bool current) {
       style: TextStyle(backgroundColor: current ? const Color(0xFFFFC94D) : const Color(0x66FFC94D), fontWeight: FontWeight.w700),
     ));
     at = i + q.length;
+  }
+  if (at < text.length) out.add(TextSpan(text: text.substring(at)));
+  return out;
+}
+
+/// "@Name" in a message, in the accent colour.
+List<InlineSpan> _mentions(String text) {
+  if (!text.contains('@')) return [TextSpan(text: text)];
+  final out = <InlineSpan>[];
+  var at = 0;
+  for (final m in RegExp(r'@[^\s@]+(?: [A-Z][^\s@]*)?').allMatches(text)) {
+    if (m.start > 0 && !RegExp(r'\s').hasMatch(text[m.start - 1])) continue;
+    if (m.start > at) out.add(TextSpan(text: text.substring(at, m.start)));
+    out.add(TextSpan(text: m[0], style: const TextStyle(color: Brand.mint, fontWeight: FontWeight.w700)));
+    at = m.end;
   }
   if (at < text.length) out.add(TextSpan(text: text.substring(at)));
   return out;
@@ -2078,6 +2123,87 @@ class _LiveBubble extends StatelessWidget {
           ),
         ]),
       ),
+    );
+  }
+}
+
+/// In a group where only admins may write (or I am no longer a member), the
+/// typing box makes way for a note.
+class _GroupGate extends StatelessWidget {
+  final String? groupId;
+  final Widget child;
+  const _GroupGate({required this.groupId, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final id = groupId;
+    if (id == null) return child;
+    final s = Services.of(context);
+    return StreamBuilder<Group?>(
+      stream: s.db.watchGroup(id),
+      builder: (context, g) => StreamBuilder<List<String>>(
+        stream: s.db.watchGroupMemberIds(id),
+        builder: (context, m) {
+          if (g.data == null || m.data == null) return child;
+          final String? note = !m.data!.contains(s.myId)
+              ? tr('Aap ab is group ke member nahi, is liye message nahi bhej sakte.', 'You can\'t send messages because you are no longer a member.')
+              : (!g.data!.canSend(s.myId) ? tr('Sirf admins message bhej sakte hain', 'Only admins can send messages') : null);
+          if (note == null) return child;
+          return SafeArea(
+            top: false,
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(16),
+              color: Theme.of(context).colorScheme.surface,
+              child: Text(note, textAlign: TextAlign.center, style: TextStyle(color: Theme.of(context).hintColor)),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Members to mention while typing "@…" in a group.
+class _MentionBar extends StatelessWidget {
+  final String groupId, query;
+  final ValueChanged<String> onPick;
+  const _MentionBar({required this.groupId, required this.query, required this.onPick});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Services.of(context);
+    return FutureBuilder<List<Contact>>(
+      future: () async {
+        final ids = await s.db.groupMemberIds(groupId);
+        final out = <Contact>[];
+        for (final id in ids) {
+          if (id == s.myId) continue;
+          final c = await s.db.contact(id);
+          if (c != null && c.name.isNotEmpty && c.name.toLowerCase().contains(query.toLowerCase())) out.add(c);
+        }
+        return out;
+      }(),
+      builder: (context, snap) {
+        final list = snap.data ?? const <Contact>[];
+        if (list.isEmpty) return const SizedBox.shrink();
+        return Material(
+          color: Theme.of(context).colorScheme.surface,
+          elevation: 2,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 200),
+            child: ListView(shrinkWrap: true, padding: EdgeInsets.zero, children: [
+              for (final c in list)
+                ListTile(
+                  dense: true,
+                  leading: Avatar(name: c.name, seed: c.id, size: 34, photo: c.photo),
+                  title: Text(c.name),
+                  onTap: () => onPick(c.name),
+                ),
+            ]),
+          ),
+        );
+      },
     );
   }
 }

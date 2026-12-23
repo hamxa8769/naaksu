@@ -121,7 +121,7 @@ class SessionStore {
     // A background fetch (woken by a push) may be running: it finishes first,
     // so that only one connection decrypts.
     BgSync.waitForBackground().then((_) => sync.start());
-    _wireNotifications(db, sync);
+    _wireNotifications(db, sync, s['name'] ?? '');
     Push.register(api, onWake: sync.kick); // wake-ups and ringing when the app is closed
     BackupService(db, api, s['id']!).autoRun(); // daily, if turned on
     return AppServices(db, api, sync, CallManager(sync, db), s['id']!, s['name']!, s['phone']!);
@@ -130,8 +130,9 @@ class SessionStore {
 
 /// Notifications while the app runs (in front, or in the background with its
 /// connection still open), and the work background isolates hand over.
-void _wireNotifications(AppDb db, SyncEngine sync) {
+void _wireNotifications(AppDb db, SyncEngine sync, String myName) {
   Notify.init();
+  Notify.myName = myName;
   sync.onIncoming = (chatIds) {
     final inFront = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
     // In front on the chat list, the list itself shows it (like WhatsApp).

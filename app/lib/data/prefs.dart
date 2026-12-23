@@ -31,6 +31,10 @@ class Prefs {
   /// messages are dropped.
   static final declinedGroups = ValueNotifier<Set<String>>({});
 
+  /// Groups I asked to join with an invite link: their admin may add me
+  /// even if "who can add me" is "My contacts".
+  static final joiningGroups = ValueNotifier<Set<String>>({});
+
   static bool get _desktop =>
       !kIsWeb && (defaultTargetPlatform == TargetPlatform.windows || defaultTargetPlatform == TargetPlatform.macOS || defaultTargetPlatform == TargetPlatform.linux);
 
@@ -67,6 +71,8 @@ class Prefs {
     fontScale.value = double.tryParse(await _read('fontScale') ?? '') ?? 1.0;
     final d = await _read('declinedGroups');
     declinedGroups.value = {if (d != null && d.isNotEmpty) ...d.split(',')};
+    final j = await _read('joiningGroups');
+    joiningGroups.value = {if (j != null && j.isNotEmpty) ...j.split(',')};
   }
 
   static Future<void> setBool(ValueNotifier<bool> n, String key, bool v) async {
@@ -96,6 +102,11 @@ class Prefs {
   static Future<void> declineGroup(String id) async {
     declinedGroups.value = {...declinedGroups.value, id};
     await _write('declinedGroups', declinedGroups.value.join(','));
+  }
+
+  static Future<void> setJoining(String id, bool on) async {
+    joiningGroups.value = on ? {...joiningGroups.value, id} : ({...joiningGroups.value}..remove(id));
+    await _write('joiningGroups', joiningGroups.value.join(','));
   }
 
   /// The auto-download notifier for a message kind.

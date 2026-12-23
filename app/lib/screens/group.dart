@@ -1,7 +1,11 @@
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/db.dart';
 import '../data/db_social.dart';
+import '../data/group_rules.dart';
+import '../data/media.dart';
 import '../data/session.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -107,7 +111,7 @@ class GroupInfoScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = Services.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Group info')),
+      appBar: AppBar(title: Text(tr('Group info', 'Group info'))),
       body: StreamBuilder<Group?>(
         stream: s.db.watchGroup(groupId),
         builder: (context, gs) {
@@ -118,14 +122,29 @@ class GroupInfoScreen extends StatelessWidget {
             builder: (context, ms) {
               final members = ms.data ?? const <String>[];
               final inGroup = members.contains(s.myId);
+              final admin = g.isAdmin(s.myId);
+              final canEdit = inGroup && g.canEdit(s.myId);
+              final sorted = [...members]..sort((a, b) => (g.isAdmin(b) ? 1 : 0) - (g.isAdmin(a) ? 1 : 0));
               return ListView(padding: const EdgeInsets.symmetric(vertical: 16), children: [
-                Center(child: Hero(tag: 'avatar-$groupId', child: Avatar(name: g.name, seed: groupId, size: 96, group: true))),
+                Center(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(60),
+                    onTap: canEdit ? () => _changePhoto(context, g) : null,
+                    child: Stack(clipBehavior: Clip.none, children: [
+                      Hero(tag: 'avatar-$groupId', child: GroupAvatar(group: g, size: 104)),
+                      if (canEdit)
+                        const Positioned(
+                          right: -2,
+                          bottom: -2,
+                          child: CircleAvatar(radius: 17, backgroundColor: Brand.crimson, child: Icon(Icons.camera_alt_rounded, size: 17, color: Colors.white)),
+                        ),
+                    ]),
+                  ),
+                ),
                 const SizedBox(height: 12),
                 Center(child: Text(g.name, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700))),
-                Center(
-                  child: Text('Group · ${members.length} members', style: TextStyle(color: Theme.of(context).hintColor)),
-                ),
-                if (inGroup)
+                Center(child: Text(tr('Group · ${members.length} members', 'Group · ${members.length} members'), style: TextStyle(color: Theme.of(context).hintColor))),
+                if (canEdit)
                   Center(
                     child: TextButton.icon(
                       onPressed: () async {
@@ -136,15 +155,39 @@ class GroupInfoScreen extends StatelessWidget {
                       label: Text(tr('Naam badlein', 'Change name')),
                     ),
                   ),
-                const SizedBox(height: 8),
                 ListTile(
-                  leading: Icon(Icons.lock_rounded, color: Brand.mint),
-                  title: Text('End-to-end encrypted'),
-                  subtitle: Text(tr('Har message har member ke liye alag encrypt hota hai. Server ko group ka pata bhi nahi.', 'Every message is encrypted separately for every member. The server does not even know about the group.')),
+                  leading: const Icon(Icons.notes_rounded),
+                  title: Text(g.description.isEmpty ? (canEdit ? tr('Group ki tafseel likhein', 'Add group description') : tr('Koi tafseel nahi', 'No description')) : g.description),
+                  subtitle: g.description.isEmpty ? null : Text(tr('Tafseel', 'Description')),
+                  onTap: canEdit
+                      ? () async {
+                          final d = await askText(context, title: tr('Group ki tafseel', 'Group description'), initial: g.description);
+                          if (d != null) await s.sync.setGroupDescription(groupId, d);
+                        }
+                      : null,
                 ),
                 const Divider(),
                 ChatSettingsSection(chatId: groupId, title: g.name),
-                if (inGroup)
+                if (admin)
+                  ListTile(
+                    leading: const Icon(Icons.admin_panel_settings_outlined),
+                    title: Text(tr('Group settings', 'Group settings')),
+                    subtitle: Text(tr('Kaun naam badle, message bheje, members add kare', 'Who can edit info, send messages, add members')),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => _GroupSettingsPage(groupId: groupId))),
+                  ),
+                ListTile(
+                  leading: Icon(Icons.lock_rounded, color: Brand.mint),
+                  title: const Text('End-to-end encrypted'),
+                  subtitle: Text(tr('Har message har member ke liye alag encrypt hota hai. Server ko group ka pata bhi nahi.',
+                      'Every message is encrypted separately for every member. The server does not even know about the group.')),
+                ),
+                const Divider(),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                  child: Text(tr('${members.length} members', '${members.length} members'), style: TextStyle(color: Theme.of(context).hintColor, fontWeight: FontWeight.w600)),
+                ),
+                if (inGroup && g.canAdd(s.myId)) ...[
                   ListTile(
                     leading: const CircleAvatar(backgroundColor: Brand.crimson, child: Icon(Icons.person_add_rounded, color: Colors.white)),
                     title: Text(tr('Members add karein', 'Add members')),
@@ -155,12 +198,23 @@ class GroupInfoScreen extends StatelessWidget {
                       if (add != null && add.isNotEmpty) await s.sync.addGroupMembers(groupId, add);
                     },
                   ),
-                for (final id in members) _MemberTile(userId: id, admin: id == g.createdBy),
+                  ListTile(
+                    leading: const CircleAvatar(backgroundColor: Brand.mint, child: Icon(Icons.link_rounded, color: Colors.white)),
+                    title: Text(tr('Link se bulayein', 'Invite via link')),
+                    onTap: () => _inviteSheet(context, groupId),
+                  ),
+                ],
+                for (final id in sorted)
+                  _MemberTile(
+                    userId: id,
+                    admin: g.isAdmin(id),
+                    onMenu: admin && id != s.myId && inGroup ? () => _memberMenu(context, g, id) : null,
+                  ),
                 const Divider(),
                 if (inGroup)
                   ListTile(
                     leading: const Icon(Icons.logout_rounded, color: Brand.crimson),
-                    title: Text(tr('Group chhorein', 'Leave group'), style: TextStyle(color: Brand.crimson)),
+                    title: Text(tr('Group chhorein', 'Leave group'), style: const TextStyle(color: Brand.crimson)),
                     onTap: () async {
                       final ok = await showDialog<bool>(
                         context: context,
@@ -174,10 +228,194 @@ class GroupInfoScreen extends StatelessWidget {
                       );
                       if (ok == true) await s.sync.leaveGroup(groupId);
                     },
+                  )
+                else
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(tr('Aap ab is group mein nahi.', 'You are no longer in this group.'), style: TextStyle(color: Theme.of(context).hintColor)),
                   ),
               ]);
             },
           );
+        },
+      ),
+    );
+  }
+
+  Future<void> _changePhoto(BuildContext context, Group g) async {
+    final s = Services.of(context);
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(leading: const Icon(Icons.photo_library_outlined), title: Text(tr('Photo chunein', 'Choose a photo')), onTap: () => Navigator.pop(ctx, 'pick')),
+          if (g.photo.isNotEmpty)
+            ListTile(
+              leading: const Icon(Icons.delete_outline_rounded, color: Brand.crimson),
+              title: Text(tr('Photo hatayein', 'Remove photo')),
+              onTap: () => Navigator.pop(ctx, 'remove'),
+            ),
+        ]),
+      ),
+    );
+    if (choice == 'remove') return s.sync.setGroupPhoto(g.id, null);
+    if (choice != 'pick') return;
+    final f = await FilePicker.pickFile(type: FileType.image);
+    if (f == null) return;
+    final bytes = await f.readAsBytes();
+    if (bytes.length > 4 * 1024 * 1024) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Photo 4 MB se choti honi chahiye', 'The photo must be under 4 MB'))));
+      return;
+    }
+    await s.sync.setGroupPhoto(g.id, bytes);
+  }
+
+  Future<void> _memberMenu(BuildContext context, Group g, String userId) async {
+    final s = Services.of(context);
+    final c = await s.db.contact(userId);
+    final name = (c?.name.isNotEmpty ?? false) ? c!.name : (c?.phone ?? '');
+    if (!context.mounted) return;
+    final isAdmin = g.isAdmin(userId);
+    final v = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(title: Text(name, style: const TextStyle(fontWeight: FontWeight.w700))),
+          ListTile(leading: const Icon(Icons.chat_outlined), title: Text(tr('$name ko message', 'Message $name')), onTap: () => Navigator.pop(ctx, 'msg')),
+          ListTile(
+            leading: Icon(isAdmin ? Icons.remove_moderator_outlined : Icons.add_moderator_outlined),
+            title: Text(isAdmin ? tr('Admin se hatayein', 'Dismiss as admin') : tr('Admin banayein', 'Make group admin')),
+            onTap: () => Navigator.pop(ctx, 'admin'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.person_remove_outlined, color: Brand.crimson),
+            title: Text(tr('$name ko nikalein', 'Remove $name'), style: const TextStyle(color: Brand.crimson)),
+            onTap: () => Navigator.pop(ctx, 'remove'),
+          ),
+        ]),
+      ),
+    );
+    if (!context.mounted) return;
+    switch (v) {
+      case 'msg':
+        Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatScreen(peerId: userId)));
+      case 'admin':
+        await s.sync.setGroupAdmin(g.id, userId, !isAdmin);
+      case 'remove':
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text(tr('$name ko group se nikalein?', 'Remove $name from the group?')),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Nahi', 'No'))),
+              FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Nikalein', 'Remove'))),
+            ],
+          ),
+        );
+        if (ok == true) await s.sync.removeGroupMember(g.id, userId);
+    }
+  }
+
+  Future<void> _inviteSheet(BuildContext context, String groupId) async {
+    final s = Services.of(context);
+    var link = await s.sync.groupInviteLink(groupId);
+    if (link == null || !context.mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(tr('Group ka invite link', 'Group invite link'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 8),
+              Text(tr('Jis ke paas ye link ho woh group mein aa sakta hai. Link mein group ka koi message nahi.', 'Anyone with this link can join the group. The link contains no messages.'),
+                  style: TextStyle(color: Theme.of(ctx).hintColor)),
+              const SizedBox(height: 12),
+              SelectableText(link!, style: const TextStyle(color: Brand.crimson)),
+              const SizedBox(height: 12),
+              Row(children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: () {
+                      Clipboard.setData(ClipboardData(text: link!));
+                      Navigator.pop(ctx);
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Link copy ho gaya', 'Link copied'))));
+                    },
+                    icon: const Icon(Icons.copy_rounded),
+                    label: Text(tr('Copy', 'Copy')),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () async {
+                      final fresh = await s.sync.groupInviteLink(groupId, reset: true);
+                      if (fresh != null) setState(() => link = fresh);
+                    },
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: Text(tr('Naya link', 'Reset link')),
+                  ),
+                ),
+              ]),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Admins choose who may edit the group, send messages, and add members.
+class _GroupSettingsPage extends StatelessWidget {
+  final String groupId;
+  const _GroupSettingsPage({required this.groupId});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Services.of(context);
+    return Scaffold(
+      appBar: AppBar(title: Text(tr('Group settings', 'Group settings'))),
+      body: StreamBuilder<Group?>(
+        stream: s.db.watchGroup(groupId),
+        builder: (context, snap) {
+          final g = snap.data;
+          if (g == null) return const SizedBox.shrink();
+          final p = g.rules;
+          Widget row(String title, String sub, String value, GroupPerms Function(String v) apply) => ListTile(
+                title: Text(title),
+                subtitle: Text('$sub\n${value == 'admins' ? tr('Sirf admins', 'Only admins') : tr('Sab members', 'All members')}'),
+                isThreeLine: true,
+                onTap: () async {
+                  final v = await showDialog<String>(
+                    context: context,
+                    builder: (ctx) => SimpleDialog(
+                      title: Text(title),
+                      children: [
+                        RadioGroup<String>(
+                          groupValue: value,
+                          onChanged: (v) => Navigator.pop(ctx, v),
+                          child: Column(mainAxisSize: MainAxisSize.min, children: [
+                            RadioListTile<String>(value: 'all', title: Text(tr('Sab members', 'All members'))),
+                            RadioListTile<String>(value: 'admins', title: Text(tr('Sirf admins', 'Only admins'))),
+                          ]),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (v != null && v != value) await s.sync.setGroupPerms(groupId, apply(v));
+                },
+              );
+          return ListView(children: [
+            row(tr('Group ki maloomat badalna', 'Edit group info'), tr('Naam, photo aur tafseel', 'Name, photo and description'), p.edit, (v) => p.copyWith(edit: v)),
+            row(tr('Message bhejna', 'Send messages'), tr('Kaun group mein likh sakta hai', 'Who can write in the group'), p.send, (v) => p.copyWith(send: v)),
+            row(tr('Members add karna', 'Add members'), tr('Kaun naye log add kare aur link share kare', 'Who can add people and share the invite link'), p.add, (v) => p.copyWith(add: v)),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(tr('Admins hamesha sab kuch kar sakte hain. Admin banane ke liye member par tap karein.', 'Admins can always do all of these. Tap a member to make them an admin.'),
+                  style: TextStyle(color: Theme.of(context).hintColor)),
+            ),
+          ]);
         },
       ),
     );
@@ -187,7 +425,8 @@ class GroupInfoScreen extends StatelessWidget {
 class _MemberTile extends StatelessWidget {
   final String userId;
   final bool admin;
-  const _MemberTile({required this.userId, required this.admin});
+  final VoidCallback? onMenu;
+  const _MemberTile({required this.userId, required this.admin, this.onMenu});
 
   @override
   Widget build(BuildContext context) {
@@ -206,9 +445,10 @@ class _MemberTile extends StatelessWidget {
         return ListTile(
           leading: Avatar(name: name, seed: userId, size: 44, photo: c.data?.photo ?? ''),
           title: Text(name),
-          subtitle: Text(c.data?.phone ?? ''),
+          subtitle: Text(c.data?.about.isNotEmpty ?? false ? c.data!.about : (c.data?.phone ?? '')),
           trailing: admin ? const _AdminChip() : null,
-          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatScreen(peerId: userId))),
+          onTap: onMenu ?? () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatScreen(peerId: userId))),
+          onLongPress: onMenu,
         );
       },
     );
@@ -222,8 +462,31 @@ class _AdminChip extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(color: Brand.mint.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(8)),
-        child: Text(tr('Banane wala', 'Created by'), style: TextStyle(color: Brand.mint, fontSize: 12, fontWeight: FontWeight.w600)),
+        child: Text(tr('Group admin', 'Group admin'), style: const TextStyle(color: Brand.mint, fontSize: 12, fontWeight: FontWeight.w600)),
       );
+}
+
+/// A group's picture: its encrypted photo, or its initials.
+class GroupAvatar extends StatelessWidget {
+  final Group group;
+  final double size;
+  const GroupAvatar({super.key, required this.group, this.size = 52});
+
+  @override
+  Widget build(BuildContext context) {
+    final ref = MediaRef.tryParse(group.photo);
+    final fallback = Avatar(name: group.name, seed: group.id, size: size, group: true);
+    if (ref == null || !ref.uploaded) return fallback;
+    return FutureBuilder<Uint8List>(
+      future: Services.of(context).sync.media.bytes(ref),
+      builder: (context, snap) => snap.hasData
+          ? ClipRRect(
+              borderRadius: BorderRadius.circular(size * 0.3),
+              child: Image.memory(snap.data!, width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true),
+            )
+          : fallback,
+    );
+  }
 }
 
 /// Who has my group message: delivered / read per member.

@@ -91,6 +91,11 @@ class Groups extends Table {
   TextColumn get name => text()();
   TextColumn get createdBy => text()();
   IntColumn get createdAt => integer()();
+  TextColumn get admins => text().withDefault(const Constant(''))(); // comma ids; '' = only the creator
+  TextColumn get description => text().withDefault(const Constant(''))();
+  TextColumn get photo => text().withDefault(const Constant(''))(); // encrypted MediaRef json, or ''
+  TextColumn get perms => text().withDefault(const Constant(''))(); // json {edit, send, add}: "all" | "admins"
+  TextColumn get invite => text().withDefault(const Constant(''))(); // invite link secret, or '' (no link)
 
   @override
   Set<Column> get primaryKey => {id};
@@ -242,7 +247,7 @@ class AppDb extends _$AppDb {
   AppDb.forTesting(super.e);
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   /// The newest [n] messages of a chat, oldest first.
   Future<List<Message>> lastMessages(String chatId, int n) async {
@@ -296,6 +301,12 @@ class AppDb extends _$AppDb {
             await m.addColumn(messages, messages.forwarded);
             await m.addColumn(chats, chats.pinnedMessage);
             await m.addColumn(chats, chats.pinnedUntil);
+          }
+          if (from < 6) {
+            // Groups: admins, description, photo, permissions, invite links.
+            for (final GeneratedColumn c in [groups.admins, groups.description, groups.photo, groups.perms, groups.invite]) {
+              await m.addColumn(groups, c);
+            }
           }
           if (from < 5) {
             // Chat list and per-chat settings.

@@ -90,6 +90,7 @@ class BgSync {
     await L10n.load();
     await NotifyPrefs.load();
     await Notify.init();
+    Notify.myName = session['name'] ?? '';
 
     final stop = ReceivePort();
     IsolateNameServer.registerPortWithName(stop.sendPort, _bgName);

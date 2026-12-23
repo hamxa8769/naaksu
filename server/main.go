@@ -97,6 +97,11 @@ func main() {
 	}
 	mail.Pass = os.Getenv("SMTP_PASS") // secrets via environment, not flags
 	s := &Server{store: store, hub: NewHub(store), blobs: blobs, mail: mail, dev: *dev, adminEmail: *adminEmail}
+	if *dev && os.Getenv("NAAKSU_TEST_LIMITS") == "1" {
+		// Local test runs sign up dozens of accounts from one address.
+		s.limits = looseLimits()
+		log.Printf("test limits: sign-in limits are loose (dev only)")
+	}
 	if *agentOn {
 		// GEMINI_API_KEY in the environment selects Gemini unless -agent-provider says otherwise.
 		gemKey := os.Getenv("GEMINI_API_KEY")

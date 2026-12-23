@@ -14,6 +14,7 @@ import 'db_social.dart';
 import 'e2e.dart';
 import 'media.dart';
 import 'notify.dart';
+import 'group_rules.dart';
 import 'prefs.dart';
 import '../l10n.dart';
 
@@ -372,17 +373,141 @@ class SyncEngine {
 
   Future<void> renameGroup(String groupId, String name) async {
     final g = await db.group(groupId);
-    if (g == null) return;
+    if (g == null || !g.canEdit(myId)) return;
     await db.saveGroup(groupId, name.trim(), g.createdBy, g.createdAt, await db.groupMemberIds(groupId));
+    await db.addSystem(groupId, 'Aap ne group ka naam "${name.trim()}" rakha');
     await _announceGroup(groupId);
   }
 
   Future<void> addGroupMembers(String groupId, List<String> userIds) async {
     final g = await db.group(groupId);
-    if (g == null) return;
-    final members = {...await db.groupMemberIds(groupId), ...userIds}.toList();
+    if (g == null || !g.canAdd(myId)) return;
+    final before = await db.groupMemberIds(groupId);
+    final members = {...before, ...userIds}.toList();
     await db.saveGroup(groupId, g.name, g.createdBy, g.createdAt, members);
+    final added = [for (final u in userIds) if (!before.contains(u)) u];
+    if (added.isNotEmpty) await db.addSystem(groupId, 'Aap ne ${await _names(added)} ko add kiya');
     await _announceGroup(groupId);
+  }
+
+  /// An admin removes someone. They are told, and stop getting messages.
+  Future<void> removeGroupMember(String groupId, String userId) async {
+    final g = await db.group(groupId);
+    if (g == null || !g.isAdmin(myId) || userId == myId) return;
+    final rest = [for (final u in await db.groupMemberIds(groupId)) if (u != userId) u];
+    await db.saveGroup(groupId, g.name, g.createdBy, g.createdAt, rest);
+    await db.saveGroupMeta(groupId, admins: (g.adminIds..remove(userId)).join(','));
+    await db.addSystem(groupId, 'Aap ne ${await _names([userId])} ko nikal diya');
+    await _announceGroup(groupId, alsoTell: [userId]);
+  }
+
+  Future<void> setGroupAdmin(String groupId, String userId, bool admin) async {
+    final g = await db.group(groupId);
+    if (g == null || !g.isAdmin(myId)) return;
+    final admins = g.adminIds;
+    admin ? admins.add(userId) : admins.remove(userId);
+    if (admins.isEmpty) return; // a group always keeps an admin
+    await db.saveGroupMeta(groupId, admins: admins.join(','));
+    await db.addSystem(groupId, admin ? 'Aap ne ${await _names([userId])} ko admin banaya' : '${await _names([userId])} ab admin nahi');
+    await _announceGroup(groupId);
+  }
+
+  Future<void> setGroupDescription(String groupId, String text) async {
+    final g = await db.group(groupId);
+    if (g == null || !g.canEdit(myId)) return;
+    await db.saveGroupMeta(groupId, description: text.trim());
+    await db.addSystem(groupId, 'Aap ne group ki tafseel badli');
+    await _announceGroup(groupId);
+  }
+
+  /// The group photo is encrypted like any attachment; members get its key.
+  Future<void> setGroupPhoto(String groupId, Uint8List? jpeg) async {
+    final g = await db.group(groupId);
+    if (g == null || !g.canEdit(myId)) return;
+    var photo = '';
+    if (jpeg != null) {
+      final local = await media.keepLocal(jpeg, 'image/jpeg');
+      final ref = await media.upload(MediaRef(local: local, mime: 'image/jpeg', size: jpeg.length));
+      photo = ref.encode(forWire: true);
+    }
+    await db.saveGroupMeta(groupId, photo: photo);
+    await db.addSystem(groupId, jpeg == null ? 'Aap ne group ki photo hata di' : 'Aap ne group ki photo badli');
+    await _announceGroup(groupId);
+  }
+
+  Future<void> setGroupPerms(String groupId, GroupPerms perms) async {
+    final g = await db.group(groupId);
+    if (g == null || !g.isAdmin(myId)) return;
+    await db.saveGroupMeta(groupId, perms: perms.encode());
+    await db.addSystem(groupId, perms.send == 'admins' ? 'Ab sirf admins message bhej sakte hain' : 'Group settings badli gayin');
+    await _announceGroup(groupId);
+  }
+
+  /// The group's invite link (made on first use). Resetting makes old links useless.
+  Future<String?> groupInviteLink(String groupId, {bool reset = false}) async {
+    final g = await db.group(groupId);
+    if (g == null || !g.canAdd(myId)) return null;
+    var secret = g.invite;
+    if (secret.isEmpty || reset) {
+      secret = base64Url.encode(MediaCrypto.randomBytes(18));
+      await db.saveGroupMeta(groupId, invite: secret);
+      await _announceGroup(groupId);
+    }
+    return GroupInvite(groupId, myId, secret, g.name).link(Config.server);
+  }
+
+  /// Asks the admin in the link to add me. Returns the group's name.
+  Future<String?> joinByLink(String text) async {
+    final inv = GroupInvite.parse(text);
+    if (inv == null || inv.adminId == myId) return null;
+    Prefs.declinedGroups.value = {...Prefs.declinedGroups.value}..remove(inv.groupId);
+    await Prefs.setJoining(inv.groupId, true);
+    await _ensureContact(inv.adminId);
+    await _control(inv.adminId, 'group_join', {'g': inv.groupId, 's': inv.secret});
+    return inv.name;
+  }
+
+  /// A group I do not know yet: the sender must be in it, and be its
+  /// creator, an admin, or allowed to add people.
+  bool _mayAddMe(Map<String, dynamic> g, String from) {
+    final members = (g['members'] as List).cast<String>();
+    if (!members.contains(from)) return false;
+    if (g['by'] == from) return true;
+    final admins = (g['admins'] as List?)?.cast<String>() ?? [g['by'] as String];
+    final perms = g['perms'] is Map ? GroupPerms.parse(jsonEncode(g['perms'])) : const GroupPerms();
+    return admins.contains(from) || perms.add == 'all';
+  }
+
+  /// Checks an update from [from] against the group's rules: only admins
+  /// may remove members, change admins, settings or the link; editing and
+  /// adding follow the group's permissions.
+  Future<bool> _groupChangeAllowed(Group known, List<String> before, String from, Map<String, dynamic> g) async {
+    if (known.isAdmin(from)) return true;
+    final members = (g['members'] as List).cast<String>();
+    final removed = before.any((u) => !members.contains(u) && u != from);
+    final added = members.any((u) => !before.contains(u));
+    final admins = (g['admins'] as List?)?.cast<String>().toSet();
+    if (removed) return false;
+    if (admins != null && (admins.length != known.adminIds.length || !admins.containsAll(known.adminIds))) return false;
+    if (g['perms'] is Map && GroupPerms.parse(jsonEncode(g['perms'])).encode() != known.rules.encode()) return false;
+    if (g['invite'] is String && g['invite'] != known.invite && !known.canAdd(from)) return false;
+    if (added && !known.canAdd(from)) return false;
+    final edits = g['name'] != known.name || (g['desc'] is String && g['desc'] != known.description) || (g['photo'] is String && g['photo'] != known.photo);
+    if (edits && !known.canEdit(from)) return false;
+    return true;
+  }
+
+  Future<String> _names(List<String> ids) async {
+    final out = <String>[];
+    for (final id in ids) {
+      if (id == myId) {
+        out.add('Aap');
+        continue;
+      }
+      final c = await db.contact(id);
+      out.add((c?.name.isNotEmpty ?? false) ? c!.name : (c?.phone ?? 'Koi'));
+    }
+    return out.join(', ');
   }
 
   Future<void> leaveGroup(String groupId) async {
@@ -399,13 +524,25 @@ class SyncEngine {
   Future<Map<String, Object>> _groupInfo(String groupId) async {
     final g = (await db.group(groupId))!;
     final members = await db.groupMemberIds(groupId);
-    return {'id': g.id, 'name': g.name, 'by': g.createdBy, 'at': g.createdAt, 'members': members};
+    return {
+      'id': g.id,
+      'name': g.name,
+      'by': g.createdBy,
+      'at': g.createdAt,
+      'members': members,
+      'admins': g.adminIds.toList(),
+      'desc': g.description,
+      'photo': g.photo,
+      'perms': g.rules.toJson(),
+      'invite': g.invite,
+    };
   }
 
-  Future<void> _announceGroup(String groupId) async {
+  /// Sends the group's state to every member ([alsoTell]: someone just removed).
+  Future<void> _announceGroup(String groupId, {List<String> alsoTell = const []}) async {
     final info = await _groupInfo(groupId);
-    for (final u in info['members'] as List<String>) {
-      await _control(u, 'group', info);
+    for (final u in {...info['members'] as List<String>, ...alsoTell}) {
+      if (u != myId) await _control(u, 'group', info);
     }
   }
 
@@ -842,6 +979,13 @@ class SyncEngine {
         await db.saveGroup(groupId, 'Group', from, serverTs, [myId, from]);
       }
       final chatId = groupId ?? from;
+      if (groupId != null) {
+        final g = await db.group(groupId);
+        if (g != null && !g.canSend(from)) {
+          delivered.add(envId); // only admins may send here
+          continue;
+        }
+      }
       final open = activeChat == chatId;
       final m = Message(
         id: localId,
@@ -936,15 +1080,26 @@ class SyncEngine {
         final g = j();
         final id = g['id'] as String;
         final members = (g['members'] as List).cast<String>();
-        if (!members.contains(myId)) return;
         final known = await db.group(id);
+        final before = known == null ? const <String>[] : await db.groupMemberIds(id);
         // Only an existing member (or the creator of a new group) may change it.
-        if (known != null && !(await db.groupMemberIds(id)).contains(from)) return;
-        if (known == null && g['by'] != from) return;
+        if (known != null && !before.contains(from)) return;
+        if (known == null && !_mayAddMe(g, from)) return;
+        if (known != null && !await _groupChangeAllowed(known, before, from, g)) return;
+        if (!members.contains(myId)) {
+          // Removed by an admin.
+          if (known != null && before.contains(myId) && known.isAdmin(from)) {
+            await db.saveGroup(id, known.name, known.createdBy, known.createdAt, members);
+            await db.addSystem(id, '${await _names([from])} ne aap ko group se nikal diya', ts: serverTs);
+          }
+          return;
+        }
         if (Prefs.declinedGroups.value.contains(id)) return;
         // "Who can add me to groups: My contacts": someone I have never
         // chatted with cannot put me in a group.
-        if (known == null && Prefs.groupAdd.value == 'contacts' && !await db.isContact(from)) {
+        final askedToJoin = Prefs.joiningGroups.value.contains(id);
+        if (askedToJoin) await Prefs.setJoining(id, false);
+        if (known == null && !askedToJoin && Prefs.groupAdd.value == 'contacts' && !await db.isContact(from)) {
           await Prefs.declineGroup(id);
           for (final u in members) {
             if (u != myId) await _control(u, 'group_leave', {'id': id});
@@ -958,12 +1113,42 @@ class SyncEngine {
           if (u != myId) await _ensureContact(u);
         }
         await db.saveGroup(id, g['name'] as String, g['by'] as String, (g['at'] ?? serverTs) as int, members);
+        final admins = (g['admins'] as List?)?.cast<String>();
+        final perms = g['perms'] is Map ? GroupPerms.parse(jsonEncode(g['perms'])) : null;
+        await db.saveGroupMeta(id,
+            admins: admins?.join(','), description: g['desc'] as String?, photo: g['photo'] as String?, perms: perms?.encode(), invite: g['invite'] as String?);
+        final who = await _names([from]);
         if (known == null) {
-          final who = (await db.contact(from))?.name ?? 'Kisi';
           await db.addSystem(id, '$who ne aap ko group "${g['name']}" mein shamil kiya', id: 'sys-$id-joined', ts: serverTs);
-        } else if (known.name != g['name']) {
-          await db.addSystem(id, 'Group ka naam "${g['name']}" ho gaya', ts: serverTs);
+        } else {
+          if (known.name != g['name']) await db.addSystem(id, 'Group ka naam "${g['name']}" ho gaya', ts: serverTs);
+          final added = [for (final u in members) if (!before.contains(u)) u];
+          final gone = [for (final u in before) if (!members.contains(u) && u != from) u];
+          if (added.isNotEmpty) await db.addSystem(id, '$who ne ${await _names(added)} ko add kiya', ts: serverTs);
+          if (gone.isNotEmpty) await db.addSystem(id, '$who ne ${await _names(gone)} ko nikal diya', ts: serverTs);
+          if (admins != null) {
+            if (admins.contains(myId) && !known.isAdmin(myId)) await db.addSystem(id, '$who ne aap ko admin banaya', ts: serverTs);
+            if (!admins.contains(myId) && known.isAdmin(myId)) await db.addSystem(id, 'Aap ab admin nahi', ts: serverTs);
+          }
+          if (g['desc'] is String && g['desc'] != known.description) await db.addSystem(id, '$who ne group ki tafseel badli', ts: serverTs);
+          if (g['photo'] is String && g['photo'] != known.photo) {
+            await db.addSystem(id, (g['photo'] as String).isEmpty ? '$who ne group ki photo hata di' : '$who ne group ki photo badli', ts: serverTs);
+          }
+          if (perms != null && perms.send != known.rules.send) {
+            await db.addSystem(id, perms.send == 'admins' ? 'Ab sirf admins message bhej sakte hain' : 'Ab sab members message bhej sakte hain', ts: serverTs);
+          }
         }
+      case 'group_join':
+        // Someone opened an invite link that names me as the admin to ask.
+        final r = j();
+        final gid = r['g'] as String;
+        final g = await db.group(gid);
+        if (g == null || g.invite.isEmpty || r['s'] != g.invite || !g.canAdd(myId)) return;
+        final members = await db.groupMemberIds(gid);
+        if (!members.contains(myId) || members.contains(from)) return;
+        await db.saveGroup(gid, g.name, g.createdBy, g.createdAt, [...members, from]);
+        await db.addSystem(gid, '${await _names([from])} link se group mein aaye', ts: serverTs);
+        await _announceGroup(gid);
       case 'group_leave':
         final id = j()['id'] as String;
         final g = await db.group(id);

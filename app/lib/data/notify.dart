@@ -57,6 +57,9 @@ class Notify {
   static Future<void> Function(String chatId, String text)? onReply;
   static Future<void> Function(String chatId)? onRead;
 
+  /// My name, to notice "@name" in muted groups.
+  static String myName = '';
+
   static bool get supported =>
       !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.windows);
@@ -137,9 +140,11 @@ class Notify {
     final chat = await db.chat(chatId);
     final group = SocialDb.isGroupId(chatId);
     if (chat == null) return;
-    if (isMutedNow(chat) || (group && !NotifyPrefs.groups.value)) return;
     final unread = await db.unreadForNotification(chatId);
     if (unread.isEmpty) return cancelChat(chatId);
+    // Muted, or group notifications off: still told when someone @mentions me.
+    final mentioned = group && myName.isNotEmpty && unread.any((m) => m.body.toLowerCase().contains('@${myName.toLowerCase()}'));
+    if ((isMutedNow(chat) || (group && !NotifyPrefs.groups.value)) && !mentioned) return;
 
     final contacts = {for (final c in await db.allContacts()) c.id: c};
     String nameOf(String? id) {

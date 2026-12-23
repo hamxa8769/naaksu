@@ -3768,8 +3768,70 @@ class $GroupsTable extends Groups with TableInfo<$GroupsTable, Group> {
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _adminsMeta = const VerificationMeta('admins');
   @override
-  List<GeneratedColumn> get $columns => [id, name, createdBy, createdAt];
+  late final GeneratedColumn<String> admins = GeneratedColumn<String>(
+    'admins',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _descriptionMeta = const VerificationMeta(
+    'description',
+  );
+  @override
+  late final GeneratedColumn<String> description = GeneratedColumn<String>(
+    'description',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _photoMeta = const VerificationMeta('photo');
+  @override
+  late final GeneratedColumn<String> photo = GeneratedColumn<String>(
+    'photo',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _permsMeta = const VerificationMeta('perms');
+  @override
+  late final GeneratedColumn<String> perms = GeneratedColumn<String>(
+    'perms',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _inviteMeta = const VerificationMeta('invite');
+  @override
+  late final GeneratedColumn<String> invite = GeneratedColumn<String>(
+    'invite',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    name,
+    createdBy,
+    createdAt,
+    admins,
+    description,
+    photo,
+    perms,
+    invite,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -3811,6 +3873,39 @@ class $GroupsTable extends Groups with TableInfo<$GroupsTable, Group> {
     } else if (isInserting) {
       context.missing(_createdAtMeta);
     }
+    if (data.containsKey('admins')) {
+      context.handle(
+        _adminsMeta,
+        admins.isAcceptableOrUnknown(data['admins']!, _adminsMeta),
+      );
+    }
+    if (data.containsKey('description')) {
+      context.handle(
+        _descriptionMeta,
+        description.isAcceptableOrUnknown(
+          data['description']!,
+          _descriptionMeta,
+        ),
+      );
+    }
+    if (data.containsKey('photo')) {
+      context.handle(
+        _photoMeta,
+        photo.isAcceptableOrUnknown(data['photo']!, _photoMeta),
+      );
+    }
+    if (data.containsKey('perms')) {
+      context.handle(
+        _permsMeta,
+        perms.isAcceptableOrUnknown(data['perms']!, _permsMeta),
+      );
+    }
+    if (data.containsKey('invite')) {
+      context.handle(
+        _inviteMeta,
+        invite.isAcceptableOrUnknown(data['invite']!, _inviteMeta),
+      );
+    }
     return context;
   }
 
@@ -3836,6 +3931,26 @@ class $GroupsTable extends Groups with TableInfo<$GroupsTable, Group> {
         DriftSqlType.int,
         data['${effectivePrefix}created_at'],
       )!,
+      admins: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}admins'],
+      )!,
+      description: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}description'],
+      )!,
+      photo: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}photo'],
+      )!,
+      perms: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}perms'],
+      )!,
+      invite: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}invite'],
+      )!,
     );
   }
 
@@ -3850,11 +3965,21 @@ class Group extends DataClass implements Insertable<Group> {
   final String name;
   final String createdBy;
   final int createdAt;
+  final String admins;
+  final String description;
+  final String photo;
+  final String perms;
+  final String invite;
   const Group({
     required this.id,
     required this.name,
     required this.createdBy,
     required this.createdAt,
+    required this.admins,
+    required this.description,
+    required this.photo,
+    required this.perms,
+    required this.invite,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -3863,6 +3988,11 @@ class Group extends DataClass implements Insertable<Group> {
     map['name'] = Variable<String>(name);
     map['created_by'] = Variable<String>(createdBy);
     map['created_at'] = Variable<int>(createdAt);
+    map['admins'] = Variable<String>(admins);
+    map['description'] = Variable<String>(description);
+    map['photo'] = Variable<String>(photo);
+    map['perms'] = Variable<String>(perms);
+    map['invite'] = Variable<String>(invite);
     return map;
   }
 
@@ -3872,6 +4002,11 @@ class Group extends DataClass implements Insertable<Group> {
       name: Value(name),
       createdBy: Value(createdBy),
       createdAt: Value(createdAt),
+      admins: Value(admins),
+      description: Value(description),
+      photo: Value(photo),
+      perms: Value(perms),
+      invite: Value(invite),
     );
   }
 
@@ -3885,6 +4020,11 @@ class Group extends DataClass implements Insertable<Group> {
       name: serializer.fromJson<String>(json['name']),
       createdBy: serializer.fromJson<String>(json['createdBy']),
       createdAt: serializer.fromJson<int>(json['createdAt']),
+      admins: serializer.fromJson<String>(json['admins']),
+      description: serializer.fromJson<String>(json['description']),
+      photo: serializer.fromJson<String>(json['photo']),
+      perms: serializer.fromJson<String>(json['perms']),
+      invite: serializer.fromJson<String>(json['invite']),
     );
   }
   @override
@@ -3895,6 +4035,11 @@ class Group extends DataClass implements Insertable<Group> {
       'name': serializer.toJson<String>(name),
       'createdBy': serializer.toJson<String>(createdBy),
       'createdAt': serializer.toJson<int>(createdAt),
+      'admins': serializer.toJson<String>(admins),
+      'description': serializer.toJson<String>(description),
+      'photo': serializer.toJson<String>(photo),
+      'perms': serializer.toJson<String>(perms),
+      'invite': serializer.toJson<String>(invite),
     };
   }
 
@@ -3903,11 +4048,21 @@ class Group extends DataClass implements Insertable<Group> {
     String? name,
     String? createdBy,
     int? createdAt,
+    String? admins,
+    String? description,
+    String? photo,
+    String? perms,
+    String? invite,
   }) => Group(
     id: id ?? this.id,
     name: name ?? this.name,
     createdBy: createdBy ?? this.createdBy,
     createdAt: createdAt ?? this.createdAt,
+    admins: admins ?? this.admins,
+    description: description ?? this.description,
+    photo: photo ?? this.photo,
+    perms: perms ?? this.perms,
+    invite: invite ?? this.invite,
   );
   Group copyWithCompanion(GroupsCompanion data) {
     return Group(
@@ -3915,6 +4070,13 @@ class Group extends DataClass implements Insertable<Group> {
       name: data.name.present ? data.name.value : this.name,
       createdBy: data.createdBy.present ? data.createdBy.value : this.createdBy,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      admins: data.admins.present ? data.admins.value : this.admins,
+      description: data.description.present
+          ? data.description.value
+          : this.description,
+      photo: data.photo.present ? data.photo.value : this.photo,
+      perms: data.perms.present ? data.perms.value : this.perms,
+      invite: data.invite.present ? data.invite.value : this.invite,
     );
   }
 
@@ -3924,13 +4086,28 @@ class Group extends DataClass implements Insertable<Group> {
           ..write('id: $id, ')
           ..write('name: $name, ')
           ..write('createdBy: $createdBy, ')
-          ..write('createdAt: $createdAt')
+          ..write('createdAt: $createdAt, ')
+          ..write('admins: $admins, ')
+          ..write('description: $description, ')
+          ..write('photo: $photo, ')
+          ..write('perms: $perms, ')
+          ..write('invite: $invite')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, name, createdBy, createdAt);
+  int get hashCode => Object.hash(
+    id,
+    name,
+    createdBy,
+    createdAt,
+    admins,
+    description,
+    photo,
+    perms,
+    invite,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -3938,7 +4115,12 @@ class Group extends DataClass implements Insertable<Group> {
           other.id == this.id &&
           other.name == this.name &&
           other.createdBy == this.createdBy &&
-          other.createdAt == this.createdAt);
+          other.createdAt == this.createdAt &&
+          other.admins == this.admins &&
+          other.description == this.description &&
+          other.photo == this.photo &&
+          other.perms == this.perms &&
+          other.invite == this.invite);
 }
 
 class GroupsCompanion extends UpdateCompanion<Group> {
@@ -3946,12 +4128,22 @@ class GroupsCompanion extends UpdateCompanion<Group> {
   final Value<String> name;
   final Value<String> createdBy;
   final Value<int> createdAt;
+  final Value<String> admins;
+  final Value<String> description;
+  final Value<String> photo;
+  final Value<String> perms;
+  final Value<String> invite;
   final Value<int> rowid;
   const GroupsCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
     this.createdBy = const Value.absent(),
     this.createdAt = const Value.absent(),
+    this.admins = const Value.absent(),
+    this.description = const Value.absent(),
+    this.photo = const Value.absent(),
+    this.perms = const Value.absent(),
+    this.invite = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   GroupsCompanion.insert({
@@ -3959,6 +4151,11 @@ class GroupsCompanion extends UpdateCompanion<Group> {
     required String name,
     required String createdBy,
     required int createdAt,
+    this.admins = const Value.absent(),
+    this.description = const Value.absent(),
+    this.photo = const Value.absent(),
+    this.perms = const Value.absent(),
+    this.invite = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        name = Value(name),
@@ -3969,6 +4166,11 @@ class GroupsCompanion extends UpdateCompanion<Group> {
     Expression<String>? name,
     Expression<String>? createdBy,
     Expression<int>? createdAt,
+    Expression<String>? admins,
+    Expression<String>? description,
+    Expression<String>? photo,
+    Expression<String>? perms,
+    Expression<String>? invite,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -3976,6 +4178,11 @@ class GroupsCompanion extends UpdateCompanion<Group> {
       if (name != null) 'name': name,
       if (createdBy != null) 'created_by': createdBy,
       if (createdAt != null) 'created_at': createdAt,
+      if (admins != null) 'admins': admins,
+      if (description != null) 'description': description,
+      if (photo != null) 'photo': photo,
+      if (perms != null) 'perms': perms,
+      if (invite != null) 'invite': invite,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -3985,6 +4192,11 @@ class GroupsCompanion extends UpdateCompanion<Group> {
     Value<String>? name,
     Value<String>? createdBy,
     Value<int>? createdAt,
+    Value<String>? admins,
+    Value<String>? description,
+    Value<String>? photo,
+    Value<String>? perms,
+    Value<String>? invite,
     Value<int>? rowid,
   }) {
     return GroupsCompanion(
@@ -3992,6 +4204,11 @@ class GroupsCompanion extends UpdateCompanion<Group> {
       name: name ?? this.name,
       createdBy: createdBy ?? this.createdBy,
       createdAt: createdAt ?? this.createdAt,
+      admins: admins ?? this.admins,
+      description: description ?? this.description,
+      photo: photo ?? this.photo,
+      perms: perms ?? this.perms,
+      invite: invite ?? this.invite,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -4011,6 +4228,21 @@ class GroupsCompanion extends UpdateCompanion<Group> {
     if (createdAt.present) {
       map['created_at'] = Variable<int>(createdAt.value);
     }
+    if (admins.present) {
+      map['admins'] = Variable<String>(admins.value);
+    }
+    if (description.present) {
+      map['description'] = Variable<String>(description.value);
+    }
+    if (photo.present) {
+      map['photo'] = Variable<String>(photo.value);
+    }
+    if (perms.present) {
+      map['perms'] = Variable<String>(perms.value);
+    }
+    if (invite.present) {
+      map['invite'] = Variable<String>(invite.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -4024,6 +4256,11 @@ class GroupsCompanion extends UpdateCompanion<Group> {
           ..write('name: $name, ')
           ..write('createdBy: $createdBy, ')
           ..write('createdAt: $createdAt, ')
+          ..write('admins: $admins, ')
+          ..write('description: $description, ')
+          ..write('photo: $photo, ')
+          ..write('perms: $perms, ')
+          ..write('invite: $invite, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -8231,6 +8468,11 @@ typedef $$GroupsTableCreateCompanionBuilder = GroupsCompanion Function({
   required String name,
   required String createdBy,
   required int createdAt,
+  Value<String> admins,
+  Value<String> description,
+  Value<String> photo,
+  Value<String> perms,
+  Value<String> invite,
   Value<int> rowid,
 });
 typedef $$GroupsTableUpdateCompanionBuilder = GroupsCompanion Function({
@@ -8238,6 +8480,11 @@ typedef $$GroupsTableUpdateCompanionBuilder = GroupsCompanion Function({
   Value<String> name,
   Value<String> createdBy,
   Value<int> createdAt,
+  Value<String> admins,
+  Value<String> description,
+  Value<String> photo,
+  Value<String> perms,
+  Value<String> invite,
   Value<int> rowid,
 });
 
@@ -8266,6 +8513,31 @@ class $$GroupsTableFilterComposer extends Composer<_$AppDb, $GroupsTable> {
 
   ColumnFilters<int> get createdAt => $composableBuilder(
     column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get admins => $composableBuilder(
+    column: $table.admins,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get photo => $composableBuilder(
+    column: $table.photo,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get perms => $composableBuilder(
+    column: $table.perms,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get invite => $composableBuilder(
+    column: $table.invite,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -8297,6 +8569,31 @@ class $$GroupsTableOrderingComposer extends Composer<_$AppDb, $GroupsTable> {
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get admins => $composableBuilder(
+    column: $table.admins,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get photo => $composableBuilder(
+    column: $table.photo,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get perms => $composableBuilder(
+    column: $table.perms,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get invite => $composableBuilder(
+    column: $table.invite,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$GroupsTableAnnotationComposer extends Composer<_$AppDb, $GroupsTable> {
@@ -8318,6 +8615,23 @@ class $$GroupsTableAnnotationComposer extends Composer<_$AppDb, $GroupsTable> {
 
   GeneratedColumn<int> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<String> get admins =>
+      $composableBuilder(column: $table.admins, builder: (column) => column);
+
+  GeneratedColumn<String> get description => $composableBuilder(
+    column: $table.description,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get photo =>
+      $composableBuilder(column: $table.photo, builder: (column) => column);
+
+  GeneratedColumn<String> get perms =>
+      $composableBuilder(column: $table.perms, builder: (column) => column);
+
+  GeneratedColumn<String> get invite =>
+      $composableBuilder(column: $table.invite, builder: (column) => column);
 }
 
 class $$GroupsTableTableManager
@@ -8352,12 +8666,22 @@ class $$GroupsTableTableManager
                 Value<String> name = const Value.absent(),
                 Value<String> createdBy = const Value.absent(),
                 Value<int> createdAt = const Value.absent(),
+                Value<String> admins = const Value.absent(),
+                Value<String> description = const Value.absent(),
+                Value<String> photo = const Value.absent(),
+                Value<String> perms = const Value.absent(),
+                Value<String> invite = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => GroupsCompanion(
                 id: id,
                 name: name,
                 createdBy: createdBy,
                 createdAt: createdAt,
+                admins: admins,
+                description: description,
+                photo: photo,
+                perms: perms,
+                invite: invite,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -8366,12 +8690,22 @@ class $$GroupsTableTableManager
                 required String name,
                 required String createdBy,
                 required int createdAt,
+                Value<String> admins = const Value.absent(),
+                Value<String> description = const Value.absent(),
+                Value<String> photo = const Value.absent(),
+                Value<String> perms = const Value.absent(),
+                Value<String> invite = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => GroupsCompanion.insert(
                 id: id,
                 name: name,
                 createdBy: createdBy,
                 createdAt: createdAt,
+                admins: admins,
+                description: description,
+                photo: photo,
+                perms: perms,
+                invite: invite,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

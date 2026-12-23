@@ -8,6 +8,7 @@ import '../theme.dart';
 import '../widgets/chat_lock.dart';
 import '../widgets/common.dart';
 import 'chat.dart';
+import 'group.dart' show GroupAvatar;
 
 enum ChatFilter { all, unread, favorites, groups }
 
@@ -281,7 +282,10 @@ class ChatTile extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(children: [
             Stack(clipBehavior: Clip.none, children: [
-              Hero(tag: 'avatar-${c.peerId}', child: Avatar(name: row.title, seed: c.peerId, online: online, group: c.isGroup, photo: row.contact?.photo ?? '')),
+              Hero(
+                tag: 'avatar-${c.peerId}',
+                child: row.group != null ? GroupAvatar(group: row.group!) : Avatar(name: row.title, seed: c.peerId, online: online, group: c.isGroup, photo: row.contact?.photo ?? ''),
+              ),
               if (selected)
                 const Positioned(
                   right: -2,
