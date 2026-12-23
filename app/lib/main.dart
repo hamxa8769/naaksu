@@ -9,6 +9,7 @@ import 'screens/home.dart';
 import 'screens/onboarding.dart';
 import 'theme.dart';
 import 'widgets/app_lock.dart';
+import 'widgets/splash.dart';
 import 'widgets/update_ui.dart';
 import 'data/updater.dart';
 import 'l10n.dart';
@@ -38,12 +39,16 @@ class _NaaksuAppState extends State<NaaksuApp> with WidgetsBindingObserver {
   }
 
   Future<void> _restore() async {
+    final started = DateTime.now();
     await AppPrefs.load();
     Updater.start(); // in-app updates: is a newer version out?
     final s = await SessionStore.load();
     final services = _services = s == null ? null : _open(s);
     // Opened by accepting a call: show the call, not the chats.
     await services?.calls.resumeAccepted();
+    // Let the opening animation play out (about a second), unless a call is waiting.
+    final left = const Duration(milliseconds: 1300) - DateTime.now().difference(started);
+    if (left > Duration.zero && services?.calls.call.value == null) await Future<void>.delayed(left);
     if (!mounted) return;
     setState(() => _loading = false);
   }
@@ -92,7 +97,7 @@ class _NaaksuAppState extends State<NaaksuApp> with WidgetsBindingObserver {
     final services = _services;
     Widget home;
     if (_loading) {
-      home = const Scaffold(body: Center(child: CircularProgressIndicator()));
+      home = const AppSplash();
     } else if (services == null) {
       home = OnboardingScreen(onSignedIn: _signedIn, notice: _notice);
     } else {

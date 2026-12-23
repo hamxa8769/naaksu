@@ -14,6 +14,7 @@ import '../theme.dart';
 import '../widgets/brand.dart';
 import '../widgets/legal_links.dart';
 import '../widgets/logo.dart';
+import '../widgets/mascot.dart';
 import '../widgets/server_dialog.dart';
 
 /// Sign-up / sign-in, WhatsApp style:
@@ -387,7 +388,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   /// Phones: the brand on top, the form on a sheet that rises from below.
   Widget _narrow(ThemeData theme, double height) {
     final welcome = _step == _Step.welcome;
-    const bar = 44.0, gap = 26.0, top = 14.0;
+    const bar = 44.0, top = 14.0;
+    final gap = welcome ? 26.0 : 118.0; // room for the mascot above the form
     final above = MediaQuery.paddingOf(context).top + top + bar + gap;
     final sheet = Container(
       width: double.infinity,
@@ -438,7 +440,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             if (welcome)
               Padding(padding: const EdgeInsets.fromLTRB(28, 24, 28, 32), child: _brandStory(logo: 108))
             else
-              const SizedBox(height: gap),
+              SizedBox(
+                height: gap,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+                  child: Align(alignment: Alignment.bottomLeft, child: NaaksuGuide(message: _guideLine, size: 96)),
+                ),
+              ),
             sheet,
           ]),
         ),
@@ -446,11 +454,37 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     );
   }
 
-  /// Logo, name and what Naaksu stands for.
+  /// What the mascot says on each step (or about the last error).
+  String get _guideLine {
+    if (_error != null) return tr('Oho, kuch gadbad hui. Neeche dekhein, phir dobara koshish karte hain!', 'Oops, something went wrong. Look below, then let\'s try again!');
+    return switch (_step) {
+      _Step.welcome => tr('Assalam o alaikum! Main Naaksu hoon, aap ki baaton ka khamosh pehredar. Chaliye, aap ka account banate hain!',
+          'Hi! I\'m Naaksu, the silent guardian of your chats. Let\'s set up your account!'),
+      _Step.handle => tr('Apna number ya email likhein. Fikar na karein, yeh raaz mere paas mehfooz hai. 🤫', 'Type your number or email. Don\'t worry, your secret is safe with me. 🤫'),
+      _Step.code => tr('Code bhej diya! 6 hindson wala code yahan daalein, main pehra de raha hoon.', 'Code sent! Enter the 6 digits, I\'m keeping watch.'),
+      _Step.profile => tr('Bas aakhri qadam: apna naam aur tasveer. Phir aap ki chats meri hifazat mein!', 'Last step: your name and photo. Then your chats are under my protection!'),
+      _Step.restore => tr('Aap ki purani chats ka backup mila hai. Wapas le aayein?', 'I found a backup of your old chats. Shall we bring them back?'),
+    };
+  }
+
+  /// The mascot, name and what Naaksu stands for.
   Widget _brandStory({required double logo}) => Column(mainAxisSize: MainAxisSize.min, children: [
-        GestureDetector(onLongPress: _changeServer, child: LinkingLogo(size: logo)),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: NaaksuGuide(message: _guideLine, size: logo * 1.25),
+        ),
         const SizedBox(height: 22),
-        Wordmark(size: logo * 0.42),
+        GestureDetector(
+          onLongPress: _changeServer,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              LinkingLogo(size: logo * 0.42),
+              SizedBox(width: logo * 0.14),
+              Wordmark(size: logo * 0.42),
+            ]),
+          ),
+        ),
         const SizedBox(height: 8),
         Text(
           tr('Baatein apnon ki, raaz apne.', 'Your people. Your privacy.'),
