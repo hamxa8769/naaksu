@@ -77,4 +77,6 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    // Magic voice hooks into WebRTC's audio; same version as flutter_webrtc ships.
+    compileOnly("io.github.webrtc-sdk:android:150.7871.09")
 }
