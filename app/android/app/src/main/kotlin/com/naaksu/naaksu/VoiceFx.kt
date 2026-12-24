@@ -28,7 +28,9 @@ object VoiceFx : AudioProcessingAdapter.ExternalAudioFrameProcessing {
     private const val AI = "woman_ai"
     private const val AI_MS = 26.0 // of the 39 ms a block lasts; the rest is for the call
     @Volatile private var model: AiVoiceModel? = null
-    @Volatile private var tooSlow = false
+    /** This phone cannot run the AI voice (seen at loading, or in a call). */
+    @Volatile var tooSlow = false
+        private set
     private var loading = false
     private var ai: AiVoice? = null // the audio thread's own, and the model it runs
     private var aiModel: AiVoiceModel? = null

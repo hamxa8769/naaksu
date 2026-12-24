@@ -37,6 +37,17 @@ class VoiceFx {
     }
   }
 
+  /// True once this phone turned out too slow for the AI voice; the plain
+  /// "woman" is speaking instead.
+  static Future<bool> aiTooSlow() async {
+    if (!supported) return false;
+    try {
+      return await _ch.invokeMethod<bool>('aiVoiceTooSlow') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Android shows "your screen is being shared" while sharing.
   static Future<void> screenService(bool on) async {
     if (!supported) return;

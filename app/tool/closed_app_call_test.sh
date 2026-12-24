@@ -18,7 +18,7 @@ if [ "${1:-}" = build ]; then
 JSON
     trap 'rm -f "$GS"' EXIT
   fi
-  flutter build apk --release --target-platform android-x64 -t tool/closed_app_main.dart --dart-define SERVER=http://10.0.2.2:18080
+  flutter build apk --release --target-platform android-x64 -t tool/closed_app_main.dart --android-project-arg sideload=true --android-project-arg aiVoiceEverywhere=true --dart-define SERVER=http://10.0.2.2:18080
   exit
 fi
 

@@ -446,6 +446,20 @@ class CallManager {
       return;
     }
     _set((c) => c.copy(voiceFx: id));
+    if (id == 'woman_ai') unawaited(_tellIfTooSlow());
+  }
+
+  /// Says so, on my screen only, if the plain voice took over from the AI one.
+  Future<void> _tellIfTooSlow() async {
+    for (var i = 0; i < 10; i++) {
+      await Future<void>.delayed(const Duration(seconds: 2));
+      final c = call.value;
+      if (c == null || c.phase == CallPhase.ended || c.voiceFx != 'woman_ai') return;
+      if (await VoiceFx.aiTooSlow()) {
+        _set((c) => c.copy(note: tr('Yeh phone AI awaaz ke liye slow hai, aam "Aurat" chal rahi hai', 'This phone is too slow for the AI voice; using the plain "Woman"')));
+        return;
+      }
+    }
   }
 
   MediaStreamTrack? _screenTrack;
@@ -661,6 +675,7 @@ class CallManager {
       final fx = Prefs.voiceFx.value;
       if (fx != 'none' && await VoiceFx.apply(fx)) {
         _set((c) => c.copy(voiceFx: fx));
+        if (fx == 'woman_ai') unawaited(_tellIfTooSlow());
       }
       localRenderer.srcObject = _local;
       for (final t in _local!.getTracks()) {

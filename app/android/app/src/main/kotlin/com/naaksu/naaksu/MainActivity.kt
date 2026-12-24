@@ -30,6 +30,7 @@ class MainActivity : FlutterFragmentActivity() {
                         VoiceFx.set(this, call.arguments as String)
                         result.success(VoiceFx.install())
                     }
+                    "aiVoiceTooSlow" -> result.success(VoiceFx.tooSlow)
                     "screenShare" -> {
                         val intent = Intent(this, ScreenShareService::class.java)
                         if (call.arguments as Boolean) {

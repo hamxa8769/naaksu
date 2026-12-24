@@ -63,6 +63,18 @@ android {
         sourceSets.getByName("release").manifest.srcFile("src/sideload/AndroidManifest.xml")
     }
 
+    packaging {
+        jniLibs {
+            // Our own APK is downloaded whole for every update: keep it small.
+            useLegacyPackaging = project.hasProperty("sideload")
+            // The AI magic voice is large and needs a fast phone: 64-bit ARM only.
+            // Others use the plain voice. The emulator test asks for all.
+            if (!project.hasProperty("aiVoiceEverywhere")) {
+                for (abi in listOf("armeabi-v7a", "x86", "x86_64")) excludes += "lib/$abi/libonnxruntime*.so"
+            }
+        }
+    }
+
     buildTypes {
         release {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
