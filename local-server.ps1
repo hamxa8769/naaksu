@@ -125,7 +125,7 @@ if (-not $OnlyPC) { Open-ForPhones }
 Write-Host ''
 Say 'App mein server ka pata (pehli screen par logo ko der tak dabayein):'
 Say "   COMPUTER par likhein:   localhost:$Port" 'Green'
-if ($ip) { Say "   PHONE par likhein:      ${ip}:$Port   (phone isi WiFi par ho)" 'Green' }
+if ($ip) { Say "   PHONE:                  app khud dhoond legi (phone isi WiFi par ho), ya likhein ${ip}:$Port" 'Green' }
 elseif ($why) { Say "   PHONE abhi nahi jur sakta: $why" 'Yellow' }
 Write-Host ''
 Say ("AI agent (Smart mode): " + $(if ($env:GEMINI_API_KEY) { 'on' } else { 'off (GEMINI_API_KEY nahi mili)' }))

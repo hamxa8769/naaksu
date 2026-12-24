@@ -13,6 +13,7 @@ import 'backup.dart';
 import 'bg_sync.dart';
 import 'db.dart';
 import 'e2e.dart';
+import 'find_server.dart';
 import 'notify.dart';
 import 'prefs.dart';
 import 'push.dart';
@@ -32,6 +33,7 @@ class AppServices {
   final String myPhone;
   late final AgentController agent = AgentController(api, AgentTools(db, sync, calls, myId));
   late final AgentTasks tasks = AgentTasks(db, agent);
+  late final ServerFollower follower = ServerFollower(sync);
   late final GroupCallManager groupCalls = GroupCallManager(sync, db, calls);
   AppServices(this.db, this.api, this.sync, this.calls, this.myId, this.myName, this.myPhone);
 
@@ -40,6 +42,7 @@ class AppServices {
     Notify.onReply = null;
     Notify.onRead = null;
     tasks.stop();
+    follower.stop();
     await calls.dispose();
     await groupCalls.dispose();
     await sync.stop();
@@ -160,6 +163,7 @@ class SessionStore {
     final services = AppServices(db, api, sync, CallManager(sync, db), s['id']!, s['name']!, s['phone']!);
     services.groupCalls; // listens for group call invites from the start
     services.tasks.start();
+    services.follower.start(); // a server at home moves with the WiFi
     return services;
   }
 }

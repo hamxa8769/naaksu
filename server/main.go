@@ -185,6 +185,7 @@ func (s *Server) routes() http.Handler {
 		s.limits = newAbuseLimits()
 	}
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/server/proof", s.proveServer)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 	mux.HandleFunc("GET /privacy", servePage("privacy.html"))
 	mux.HandleFunc("GET /terms", servePage("terms.html"))

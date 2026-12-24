@@ -7,6 +7,7 @@ import '../widgets/companion.dart';
 
 import '../calls/ringer.dart';
 import '../config.dart';
+import '../data/find_server.dart';
 import '../data/api.dart';
 import '../data/backup.dart';
 import '../data/session.dart';
@@ -125,7 +126,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
     if (ok != true || !mounted) return;
     final before = Config.server;
+    final sync = Services.of(context).sync;
     if (!await askServer(context) || !mounted || Config.server == before) return;
+    // The same server at a new address (another WiFi): stay signed in.
+    if (await FindServer.isOurs(Config.server, sync.token)) {
+      sync.kick();
+      return;
+    }
+    if (!mounted) return;
     Navigator.of(context).pop();
     widget.onSignOut();
   }

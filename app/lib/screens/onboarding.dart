@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../config.dart';
 import '../data/api.dart';
 import '../data/backup.dart';
+import '../data/find_server.dart';
 import '../data/session.dart';
 import '../l10n.dart';
 import '../theme.dart';
@@ -72,7 +74,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   late final List<VoidCallback> _unwatch;
 
+  bool _noServer = false; // nothing answers at the server's address
+
   Future<void> _askSignInMethods() async {
+    FindServer.isNaaksu(Config.server, wait: const Duration(seconds: 6)).then((ok) => mounted ? setState(() => _noServer = !ok) : null);
     final m = await _api.signInMethods();
     if (!mounted) return;
     setState(() {
@@ -715,6 +720,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(color: Brand.crimson.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(14)),
               child: Text(widget.notice!, textAlign: TextAlign.center),
+            ),
+          if (_noServer && !kIsWeb)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: OutlinedButton.icon(
+                onPressed: _changeServer,
+                icon: const Icon(Icons.wifi_find_rounded),
+                label: Text(tr('Server se nahi jur sake. WiFi par dhoondein', 'Cannot reach the server. Find it on WiFi'), textAlign: TextAlign.center),
+              ),
             ),
           Text(tr('Khush aamdeed', 'Welcome'), textAlign: TextAlign.center, style: _h),
           const SizedBox(height: 6),
