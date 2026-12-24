@@ -1,9 +1,9 @@
 import 'dart:math';
-import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
 import '../theme.dart';
+import 'mascot_shade.dart';
 
 /// How Naaksu stands at one moment. Everything eases between poses in the
 /// widgets that drive him; this is just the picture.
@@ -104,7 +104,7 @@ typedef _S = ({Offset at, double k, double z});
 /// and knees, elbows, hood and cape follow.
 class MascotPainter extends CustomPainter {
   final MascotPose p;
-  MascotPainter(this.p);
+  MascotPainter(this.p) : super(repaint: MascotShade.ready);
 
   static const _cloth = Color(0xFFEDE8E4);
   static const _sleeve = Color(0xFFD8D0CB);
@@ -133,8 +133,8 @@ class MascotPainter extends CustomPainter {
   static Color _hi(Color c, [double t = 0.45]) => Color.lerp(c, Colors.white, t)!;
   static Color _lo(Color c, [double t = 0.42]) => Color.lerp(c, const Color(0xFF14101C), t)!;
 
-  Paint _lit(Offset c, double r, Color base) => Paint()
-    ..shader = ui.Gradient.linear(c + _light * r * 1.1, c - _light * r * 1.1, [_hi(base), base, _lo(base)], const [0, 0.42, 1]);
+  Paint _lit(Offset c, double r, Color base) =>
+      MascotShade.line(c + _light * r * 1.1, c - _light * r * 1.1, [_hi(base), base, _lo(base)], const [0, 0.42, 1]);
 
   /// A limb: a rounded, tapering tube between two joints.
   void _tube(Canvas canvas, _S a, _S b, double ra, double rb, Color color) {
@@ -160,11 +160,7 @@ class MascotPainter extends CustomPainter {
 
   void _ball(Canvas canvas, _S c, double r, Color color) {
     final rr = r * c.k;
-    canvas.drawCircle(
-        c.at,
-        rr,
-        Paint()
-          ..shader = ui.Gradient.radial(c.at + _light * rr * 0.45, rr * 1.45, [_hi(color, 0.6), color, _lo(color, 0.5)], const [0, 0.45, 1]));
+    canvas.drawCircle(c.at, rr, MascotShade.round(c.at + _light * rr * 0.45, rr * 1.45, [_hi(color, 0.6), color, _lo(color, 0.5)], const [0, 0.45, 1]));
   }
 
   /// The joint between [root] and [end] for two bones, bending toward [hint].
@@ -204,12 +200,13 @@ class MascotPainter extends CustomPainter {
     final head = _P(0, 34.5 + drop * 0.95 + (p.sleep ? 3 : 0), lean * 1.25 + (p.sleep ? 4 : 0));
 
     if (p.shadow) {
-      final w = 34 * (1 - air * 0.45);
+      // Soft at the edge; smaller and fainter the higher he is.
+      const at = Offset(50, _ground + 1.5);
+      final w = 38 * (1 - air * 0.45), h = 9.5 * (1 - air * 0.4);
       canvas.drawOval(
-          Rect.fromCenter(center: const Offset(50, _ground + 1.5), width: w, height: 6.5 * (1 - air * 0.4)),
-          Paint()
-            ..color = Colors.black.withValues(alpha: 0.30 * (1 - air * 0.6))
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.6));
+          Rect.fromCenter(center: at, width: w, height: h),
+          MascotShade.round(at, w / 2, const [Color(0x4D000000), Color(0x3D000000), Color(0x00000000)], const [0, 0.55, 1], ry: h / 2)
+            ..color = Colors.black.withValues(alpha: 1 - air * 0.6));
     }
 
     // Parts are collected with their depth, then drawn far to near.
@@ -402,9 +399,8 @@ class MascotPainter extends CustomPainter {
     final x0 = min(left.last.dx, right.last.dx), x1 = max(left.last.dx, right.last.dx);
     canvas.drawPath(
         path,
-        Paint()
-          ..shader = ui.Gradient.linear(Offset(x0, 0), Offset(max(x1, x0 + 1), 0),
-              [_lo(base, 0.15), _hi(base, 0.12), _lo(base, 0.45), base, _lo(base, 0.5)], const [0, 0.25, 0.5, 0.72, 1]));
+        MascotShade.line(Offset(x0, 0), Offset(max(x1, x0 + 1), 0), [_lo(base, 0.15), _hi(base, 0.12), _lo(base, 0.45), base, _lo(base, 0.5)],
+            const [0, 0.25, 0.5, 0.72, 1]));
   }
 
   // ---- head ----
@@ -454,10 +450,7 @@ class MascotPainter extends CustomPainter {
       ..cubicTo(c.at.dx - rr * 0.55, c.at.dy + rr * 1.0, c.at.dx - rr * 1.02, c.at.dy + rr * 0.72, c.at.dx - rr, c.at.dy + rr * 0.05)
       ..cubicTo(c.at.dx - rr * 0.98, c.at.dy - rr * 0.78, tip.dx - rr * 0.34, tip.dy + rr * 0.34, tip.dx, tip.dy)
       ..close();
-    canvas.drawPath(
-        hood,
-        Paint()
-          ..shader = ui.Gradient.radial(c.at + _light * rr * 0.55, rr * 1.9, [Colors.white, _cloth, _lo(_cloth, 0.42)], const [0, 0.42, 1]));
+    canvas.drawPath(hood, MascotShade.round(c.at + _light * rr * 0.55, rr * 1.9, [Colors.white, _cloth, _lo(_cloth, 0.42)], const [0, 0.42, 1]));
 
     canvas.save();
     canvas.clipPath(hood);
@@ -497,7 +490,7 @@ class MascotPainter extends CustomPainter {
       canvas.drawPath(oval(0.90, 0.86, -0.08), Paint()..color = _lo(_cloth, 0.30)); // rim, in shade
       final face = oval(0.79, 0.75, -0.10);
       final fc = _onHead(head, r, 0, -0.1).at;
-      canvas.drawPath(face, Paint()..shader = ui.Gradient.radial(fc, rr * 0.95, const [Color(0xFF2C2430), Color(0xFF15141C), Color(0xFF08080C)], const [0, 0.6, 1]));
+      canvas.drawPath(face, MascotShade.round(fc, rr * 0.95, const [Color(0xFF2C2430), Color(0xFF15141C), Color(0xFF08080C)], const [0, 0.6, 1]));
       canvas.save();
       canvas.clipPath(face);
       _faceIn(canvas, head, r, oval);
@@ -516,13 +509,15 @@ class MascotPainter extends CustomPainter {
       final eye = _onHead(head, r, az, el);
       if (eye.z - _proj(head).z < r * 0.12) continue; // turned away
       final ring = oval(0.205 * big, 0.205 * big * open, el, az: az);
-      canvas.drawPath(
-          ring,
-          Paint()
-            ..color = const Color(0xFFFF4A58).withValues(alpha: 0.55 + fierce * 0.35)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 5
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.6));
+      // The glow: wide faint lines under narrow ones, instead of a blur.
+      for (final (w, a) in const [(10.0, 0.10), (7.4, 0.14), (5.0, 0.22)]) {
+        canvas.drawPath(
+            ring,
+            Paint()
+              ..color = const Color(0xFFFF4A58).withValues(alpha: a * (1 + fierce * 0.6))
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = w);
+      }
       canvas.drawPath(
           ring,
           Paint()

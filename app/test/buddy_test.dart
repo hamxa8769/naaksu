@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart';
@@ -11,6 +12,7 @@ import 'package:naaksu/data/group_rules.dart';
 import 'package:naaksu/data/rich.dart';
 import 'package:naaksu/widgets/companion.dart';
 import 'package:naaksu/widgets/mascot.dart';
+import 'package:naaksu/widgets/mascot_shade.dart';
 import 'package:naaksu/widgets/naaksu_stickers.dart';
 
 void main() {
@@ -116,6 +118,45 @@ void main() {
       await t.pumpWidget(const SizedBox());
     });
   }
+
+  test('moving about makes no new shading pictures', () {
+    void draw(double t) {
+      final r = ui.PictureRecorder();
+      MascotPainter(MascotPose(walking: t % 2 < 1, walk: t, yaw: t, sword: (t / 9) % 1, slash: (t / 7) % 1, air: (t / 5) % 1, sway: (t / 3) % 1, wavePhase: t))
+          .paint(Canvas(r), const Size(100, 120));
+      r.endRecording().dispose();
+    }
+
+    for (var i = 0; i < 40; i++) {
+      draw(i * 0.37);
+    }
+    final made = MascotShade.count;
+    expect(made, lessThan(20));
+    for (var i = 0; i < 2000; i++) {
+      draw(i * 0.113);
+    }
+    expect(MascotShade.count, made);
+  });
+
+  testWidgets('with animations turned off he stands still, and still answers a tap', (t) async {
+    NaaksuGuide.still = false;
+    addTearDown(() => NaaksuGuide.still = true);
+    MascotHub.topic.value = 'chats';
+    await t.pumpWidget(MaterialApp(
+      builder: (c, child) => MediaQuery(data: MediaQuery.of(c).copyWith(disableAnimations: true), child: MascotCompanion(child: child!)),
+      home: const Scaffold(body: SizedBox.expand()),
+    ));
+    final him = find.byWidgetPredicate((w) => w is CustomPaint && w.painter is MascotPainter);
+    await t.pump(const Duration(seconds: 1));
+    final at = t.getCenter(him);
+    await t.pump(const Duration(seconds: 30));
+    expect(t.getCenter(him), at);
+    expect(t.binding.hasScheduledFrame, false);
+    await t.tapAt(at);
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('chats'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
 
   testWidgets('every sticker draws', (t) async {
     await t.pumpWidget(MaterialApp(home: Wrap(children: [for (final id in Sticker.naaksuPack.keys) ...[NaaksuStickerView(id: id, size: 60), EmojiView('n:$id')]])));

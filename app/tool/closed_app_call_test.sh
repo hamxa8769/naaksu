@@ -29,14 +29,19 @@ SERVER=$!
 finish() {
   code=$?
   mkdir -p build/call-shots
-  adb logcat -d > build/call-shots/logcat.txt || true
+  kill $LOG 2>/dev/null || true
   cp "$TMP/server.log" build/call-shots/ || true
   kill $SERVER
   exit $code
 }
 trap finish EXIT
+LOG=
 adb root && adb wait-for-device
 adb logcat -c
+# Written as it happens: if the emulator dies, this says what came before.
+mkdir -p build/call-shots
+adb logcat > build/call-shots/logcat.txt &
+LOG=$!
 # A slow emulator's own "isn't responding" dialogs would cover the screen.
 adb shell settings put global hide_error_dialogs 1
 adb install -g "$APK"

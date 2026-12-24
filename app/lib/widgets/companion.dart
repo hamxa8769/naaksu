@@ -212,6 +212,10 @@ class _MascotCompanionState extends State<MascotCompanion> with TickerProviderSt
 
   double get _now => _clock.value * 600;
   bool get _still => NaaksuGuide.still;
+
+  /// The phone is set to show no animations (battery saver does this too):
+  /// he stands still, and moves only while you talk to him.
+  bool _calm = false;
   bool get _busy => _attending || (_talk?.active ?? false);
 
   @override
@@ -225,6 +229,15 @@ class _MascotCompanionState extends State<MascotCompanion> with TickerProviderSt
       _scheduleBlink();
       _visibility();
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final calm = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (calm == _calm) return;
+    _calm = calm;
+    _visibility();
   }
 
   @override
@@ -245,7 +258,7 @@ class _MascotCompanionState extends State<MascotCompanion> with TickerProviderSt
 
   /// The clock runs only while he can be seen and is awake.
   void _visibility() {
-    if (_visible) {
+    if (_visible && (!_calm || _busy)) {
       _wake();
     } else {
       _nap?.cancel();
@@ -253,8 +266,8 @@ class _MascotCompanionState extends State<MascotCompanion> with TickerProviderSt
     }
   }
 
-  void _wake() {
-    if (!mounted || !_visible) return;
+  void _wake({bool spokenTo = false}) {
+    if (!mounted || !_visible || (_calm && !spokenTo && !_busy)) return;
     if (_asleep) {
       _asleep = false;
       _wantSit = 0;
@@ -266,7 +279,7 @@ class _MascotCompanionState extends State<MascotCompanion> with TickerProviderSt
       _clock.repeat();
     }
     _nap?.cancel();
-    _nap = Timer(const Duration(seconds: 75), _dozeOff);
+    _nap = Timer(Duration(seconds: _calm ? 10 : 75), _dozeOff);
   }
 
   void _dozeOff() {
@@ -315,7 +328,7 @@ class _MascotCompanionState extends State<MascotCompanion> with TickerProviderSt
   }
 
   void _attend(String tip, {Duration quietAfter = const Duration(seconds: 15)}) {
-    _wake();
+    _wake(spokenTo: true);
     setState(() {
       _attending = true;
       _tip = tip;
@@ -569,7 +582,7 @@ class _MascotCompanionState extends State<MascotCompanion> with TickerProviderSt
         _pos = Offset(_pos.dx, _ground); // the ground moves when the page changes
         if (_pos.dx > _maxX + 4) _go(_Move.walk, Offset(_maxX, _ground), run: true);
       }
-      if (!_busy && !_asleep && t >= _until && _move == _Move.none) _whatNext();
+      if (!_busy && !_asleep && !_calm && t >= _until && _move == _Move.none) _whatNext();
     }
 
     // What the movement does to the rest of him.

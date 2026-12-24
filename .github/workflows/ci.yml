@@ -147,6 +147,7 @@ jobs:
   android-calls:
     name: Calls to a closed app (emulator)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: app
@@ -179,6 +180,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: false # Naaksu must be moving, as on a real phone
           working-directory: app
           script: bash tool/closed_app_call_test.sh
       - uses: actions/upload-artifact@v4
