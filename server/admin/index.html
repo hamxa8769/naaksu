@@ -126,7 +126,7 @@ function show(tab) {
   closeDrawer();
   ({ overview, users, reports, support, ai, settings })[tab]().catch(err => { $('#main').replaceChildren(h('p', { class: 'err' }, err.message)); });
 }
-function page(title, sub, ...body) { $('#main').replaceChildren(h('h1', {}, title), h('p', { class: 'sub' }, sub), ...body); }
+function page(title, sub, ...body) { $('#main').replaceChildren(h('h1', {}, title), h('p', { class: 'sub' }, sub), ...body.flat()); }
 
 const privacyNote = () => h('div', { class: 'note' },
   'Messages are end-to-end encrypted on people\'s phones and are deleted from the server once delivered, so nobody here can read chats. ',
@@ -175,7 +175,7 @@ async function openUser(id) {
   const u = j.user;
   const reason = h('input', { placeholder: 'Reason (kept for the record)' });
   const d = $('#drawer');
-  d.replaceChildren(
+  d.replaceChildren(...[
     h('div', { class: 'row', style: 'justify-content:space-between;margin-top:0' }, h('h1', {}, u.name || '(no name)'), h('button', { class: 'btn ghost', onclick: closeDrawer }, 'Close')),
     h('div', { class: 'kv' },
       h('div', {}, 'Account id'), h('div', {}, u.id),
@@ -201,7 +201,7 @@ async function openUser(id) {
       h('div', {}, h('span', { class: 'pill amber' }, r.reason), ' from ', r.reporter), r.note ? h('p', {}, r.note) : '', chatView(r.messages))) : h('div', { class: 'empty' }, 'None'),
     h('h3', {}, `Chats they sent to support (${j.support.length})`),
     j.support.length ? j.support.map(sp => h('div', { class: 'card', style: 'margin-bottom:10px' },
-      h('small', {}, new Date(sp.createdAt).toLocaleString()), sp.note ? h('p', {}, sp.note) : '', chatView(sp.messages))) : h('div', { class: 'empty' }, 'None'));
+      h('small', {}, new Date(sp.createdAt).toLocaleString()), sp.note ? h('p', {}, sp.note) : '', chatView(sp.messages))) : h('div', { class: 'empty' }, 'None')].flat());
   d.classList.add('open');
 }
 async function act(path, body, id) { try { await api(path, { method: 'POST', body: JSON.stringify(body) }); openUser(id); } catch (e) { alert(e.message); } }
