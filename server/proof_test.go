@@ -10,6 +10,12 @@ import (
 
 func TestServerProvesItself(t *testing.T) {
 	ts, srv := newTestServerFull(t)
+	if _, local := srv.store.(*Store); !local {
+		if code := postJSON(t, ts.URL+"/v1/server/proof", map[string]string{"id": strings.Repeat("0", 64), "nonce": strings.Repeat("0", 64)}, nil); code != 404 {
+			t.Fatalf("must be off on the real database: %d", code)
+		}
+		return
+	}
 	alice := login(t, ts.URL, "+923005550061", "Alice")
 	key, id := sessionKey(alice.Token)
 	nonce := strings.Repeat("ab", 32)
