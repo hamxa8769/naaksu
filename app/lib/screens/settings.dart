@@ -1,6 +1,6 @@
-import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/media_picker.dart';
 import '../widgets/wide_frame.dart';
 
 import '../widgets/companion.dart';
@@ -160,9 +160,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _changePhoto() async {
     final s = Services.of(context);
-    final f = await FilePicker.pickFile(type: FileType.image);
-    if (f == null || !mounted) return;
-    final bytes = await f.readAsBytes();
+    final bytes = await pickOnePhoto(context);
+    if (bytes == null || !mounted) return;
     setState(() => _saving = true);
     try {
       final id = await s.api.uploadBlob(bytes);

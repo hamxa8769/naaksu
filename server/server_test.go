@@ -600,3 +600,32 @@ func TestStampsNeverRepeat(t *testing.T) {
 		}
 	}
 }
+
+// The app stays connected in the background for its messages, but the
+// others see "last seen", not "online".
+func TestAwayShowsLastSeen(t *testing.T) {
+	ts := newTestServer(t)
+	alice := login(t, ts.URL, "+923001111121", "Alice")
+	bob := login(t, ts.URL, "+923002222232", "Bob")
+	a := dial(t, ts.URL, alice.Token)
+	b := dial(t, ts.URL, bob.Token)
+	presence := func(want bool) Frame {
+		t.Helper()
+		for i := 0; i < 5; i++ {
+			if f := a.next(); f.Type == "presence" && f.User == bob.User.ID && f.Online != nil && *f.Online == want {
+				return f
+			}
+		}
+		t.Fatalf("no presence %v", want)
+		return Frame{}
+	}
+	a.send(Frame{Type: "presence_sub", Users: []string{bob.User.ID}})
+	presence(true)
+	off, on := false, true
+	b.send(Frame{Type: "active", Online: &off})
+	if f := presence(false); time.Now().UnixMilli()-f.LastSeen > 10000 {
+		t.Fatalf("last seen %d", f.LastSeen)
+	}
+	b.send(Frame{Type: "active", Online: &on})
+	presence(true)
+}

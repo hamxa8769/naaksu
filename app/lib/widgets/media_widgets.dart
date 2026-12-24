@@ -3,9 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:audioplayers/audioplayers.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
-import 'package:video_player/video_player.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -16,6 +14,7 @@ import '../data/session.dart';
 import '../theme.dart';
 import '../l10n.dart';
 import 'files_io.dart' if (dart.library.js_interop) 'files_web.dart';
+import 'media_viewer.dart';
 
 String formatDuration(Duration d) {
   final m = d.inMinutes;
@@ -278,9 +277,7 @@ class _EncryptedImageState extends State<EncryptedImage> with _MediaLoader {
         if (!snap.hasData) return _placeholder(null, '');
         return GestureDetector(
           onTap: widget.onOpen ??
-              () => Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) => MediaViewer(items: [(widget.media, false, '')], start: 0),
-                  )),
+              () => openMediaViewer(context, [(widget.media, false, '')], 0),
           child: Hero(
             tag: widget.media.cacheKey,
             child: ClipRRect(
@@ -450,174 +447,4 @@ class _FileTileState extends State<FileTile> with _MediaLoader {
           ]),
         ),
       );
-}
-
-/// Photos and videos of a chat, full screen: swipe between them, pinch to
-/// zoom, save a copy.
-class MediaViewer extends StatefulWidget {
-  final List<(MediaRef, bool video, String title)> items;
-  final int start;
-  const MediaViewer({super.key, required this.items, required this.start});
-
-  @override
-  State<MediaViewer> createState() => _MediaViewerState();
-}
-
-class _MediaViewerState extends State<MediaViewer> {
-  late final _pages = PageController(initialPage: widget.start);
-  late int _at = widget.start;
-
-  Future<void> _save() async {
-    final (ref, video, _) = widget.items[_at];
-    final ext = ref.mime.split('/').last.replaceAll('jpeg', 'jpg').replaceAll('quicktime', 'mov');
-    final name = ref.name.isNotEmpty ? ref.name : 'naaksu-${DateTime.now().millisecondsSinceEpoch}.$ext';
-    try {
-      final b = await Services.of(context).sync.media.bytes(ref);
-      if (await saveCopy(b, name) && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Save ho gayi', 'Saved'))));
-      }
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
-    }
-  }
-
-  @override
-  void dispose() {
-    _pages.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        backgroundColor: Colors.black,
-        appBar: AppBar(
-          backgroundColor: Colors.black,
-          foregroundColor: Colors.white,
-          title: Text(widget.items[_at].$3, style: const TextStyle(color: Colors.white, fontSize: 17)),
-          actions: [
-            if (widget.items.length > 1)
-              Center(child: Text('${_at + 1} / ${widget.items.length}', style: const TextStyle(color: Colors.white70))),
-            IconButton(tooltip: tr('Save karein', 'Save'), icon: const Icon(Icons.download_rounded), onPressed: _save),
-          ],
-        ),
-        body: CallbackShortcuts(
-          bindings: {
-            const SingleActivator(LogicalKeyboardKey.arrowRight): () => _pages.nextPage(duration: const Duration(milliseconds: 200), curve: Curves.easeOut),
-            const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _pages.previousPage(duration: const Duration(milliseconds: 200), curve: Curves.easeOut),
-          },
-          child: Focus(
-            autofocus: true,
-            child: PageView.builder(
-              controller: _pages,
-              itemCount: widget.items.length,
-              onPageChanged: (i) => setState(() => _at = i),
-              itemBuilder: (_, i) {
-                final (ref, video, _) = widget.items[i];
-                return video ? _VideoPage(media: ref, key: ValueKey(ref.cacheKey)) : _PhotoPage(media: ref, key: ValueKey(ref.cacheKey));
-              },
-            ),
-          ),
-        ),
-      );
-}
-
-class _PhotoPage extends StatefulWidget {
-  final MediaRef media;
-  const _PhotoPage({super.key, required this.media});
-
-  @override
-  State<_PhotoPage> createState() => _PhotoPageState();
-}
-
-class _PhotoPageState extends State<_PhotoPage> with _MediaLoader {
-  @override
-  MediaRef get mediaRef => widget.media;
-
-  @override
-  Widget build(BuildContext context) => FutureBuilder<Uint8List>(
-        future: bytes,
-        builder: (context, snap) => snap.hasData
-            ? InteractiveViewer(maxScale: 6, child: Center(child: Hero(tag: widget.media.cacheKey, child: Image.memory(snap.data!))))
-            : Center(
-                child: snap.hasError
-                    ? Text(tr('Photo load nahi hui', 'Photo did not load'), style: const TextStyle(color: Colors.white70))
-                    : const CircularProgressIndicator(color: Colors.white),
-              ),
-      );
-}
-
-class _VideoPage extends StatefulWidget {
-  final MediaRef media;
-  const _VideoPage({super.key, required this.media});
-
-  @override
-  State<_VideoPage> createState() => _VideoPageState();
-}
-
-class _VideoPageState extends State<_VideoPage> with _MediaLoader {
-  @override
-  MediaRef get mediaRef => widget.media;
-  VideoPlayerController? _c;
-  String? _error;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_c == null && _error == null) _load();
-  }
-
-  Future<void> _load() async {
-    try {
-      final b = await bytes;
-      final c = kIsWeb
-          ? VideoPlayerController.networkUrl(Uri.dataFromBytes(b, mimeType: widget.media.mime))
-          : videoController(await tempFileFor(b, widget.media.cacheKey, 'video.${widget.media.mime.split('/').last}'));
-      await c.initialize();
-      if (!mounted) return await c.dispose();
-      c.addListener(() {
-        if (mounted) setState(() {});
-      });
-      setState(() => _c = c);
-      await c.play();
-    } catch (e) {
-      if (mounted) setState(() => _error = tr('Video chal nahi saki', 'Could not play the video'));
-    }
-  }
-
-  @override
-  void dispose() {
-    _c?.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = _c;
-    if (c == null) {
-      return Center(
-        child: _error != null ? Text(_error!, style: const TextStyle(color: Colors.white70)) : const CircularProgressIndicator(color: Colors.white),
-      );
-    }
-    final v = c.value;
-    return GestureDetector(
-      onTap: () => v.isPlaying ? c.pause() : c.play(),
-      child: Stack(children: [
-        Center(child: AspectRatio(aspectRatio: v.aspectRatio == 0 ? 16 / 9 : v.aspectRatio, child: VideoPlayer(c))),
-        if (!v.isPlaying)
-          const Center(child: CircleAvatar(radius: 32, backgroundColor: Colors.black54, child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 40))),
-        Positioned(
-          left: 12,
-          right: 12,
-          bottom: 16,
-          child: SafeArea(
-            child: Row(children: [
-              Text(formatDuration(v.position), style: const TextStyle(color: Colors.white)),
-              Expanded(child: VideoProgressIndicator(c, allowScrubbing: true, padding: const EdgeInsets.symmetric(horizontal: 10))),
-              Text(formatDuration(v.duration), style: const TextStyle(color: Colors.white)),
-            ]),
-          ),
-        ),
-      ]),
-    );
-  }
 }

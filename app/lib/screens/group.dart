@@ -1,8 +1,8 @@
-import 'package:file_picker/file_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/media_picker.dart';
 import '../widgets/wide_frame.dart';
 
 import '../widgets/companion.dart';
@@ -273,9 +273,9 @@ class GroupInfoScreen extends StatelessWidget {
     );
     if (choice == 'remove') return s.sync.setGroupPhoto(g.id, null);
     if (choice != 'pick') return;
-    final f = await FilePicker.pickFile(type: FileType.image);
-    if (f == null) return;
-    final bytes = await f.readAsBytes();
+    if (!context.mounted) return;
+    final bytes = await pickOnePhoto(context);
+    if (bytes == null) return;
     if (bytes.length > 4 * 1024 * 1024) {
       if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Photo 4 MB se choti honi chahiye', 'The photo must be under 4 MB'))));
       return;

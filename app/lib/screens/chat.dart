@@ -5,8 +5,6 @@ import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
-import 'package:image_picker/image_picker.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -25,7 +23,9 @@ import '../data/session.dart';
 import '../data/sync.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
-import '../widgets/files_io.dart' if (dart.library.js_interop) '../widgets/files_web.dart';
+import '../widgets/emoji_panel.dart';
+import '../widgets/media_picker.dart';
+import '../widgets/media_viewer.dart';
 import '../widgets/media_widgets.dart';
 import '../widgets/read_path_io.dart' if (dart.library.js_interop) '../widgets/read_path_web.dart';
 import 'forward.dart';
@@ -115,6 +115,7 @@ class _ChatScreenState extends State<ChatScreen> {
       _checkMention();
     });
     _scroll.addListener(_onScroll);
+    _focus.addListener(_focusMoved);
   }
 
   void _onScroll() {
@@ -364,15 +365,28 @@ class _ChatScreenState extends State<ChatScreen> {
         final p = await createPoll(context);
         if (p != null) await _s.sync.sendPoll(widget.peerId, p);
       case 'sticker':
-        await _sticker();
+        if (!_panel) _togglePanel();
       case 'schedule':
         await _scheduleMessage();
     }
   }
 
-  Future<void> _sticker() async {
-    final st = await pickSticker(context);
-    if (st != null) await _s.sync.sendSticker(widget.peerId, st);
+  // Emoji and stickers, shown where the keyboard was.
+  bool _panel = false;
+
+  void _togglePanel() {
+    if (_panel) {
+      setState(() => _panel = false);
+      _focus.requestFocus();
+      return;
+    }
+    // A computer keeps the cursor in the text; a phone puts its keyboard away.
+    if (_hasCamera) _focus.unfocus();
+    setState(() => _panel = true);
+  }
+
+  void _focusMoved() {
+    if (_hasCamera && _focus.hasFocus && _panel) setState(() => _panel = false);
   }
 
   Future<void> _scheduleMessage() async {
@@ -414,66 +428,24 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  Future<void> _pickPhoto() => _pickGallery();
+  Future<void> _pickGallery() async => _review(await pickMedia(context));
 
-  Future<void> _pickGallery() async {
-    final f = await FilePicker.pickFile(type: FileType.media);
-    if (f == null) return;
-    final mime = mimeOf(f.name);
-    final bytes = await f.readAsBytes();
-    if (mime.startsWith('video/')) return _sendVideo(bytes, f.path, mime);
-    await _sendPhoto(bytes, mime);
-  }
+  Future<void> _camera({required bool video}) async => _review(await openCamera(context, video: video));
 
-  Future<void> _camera({required bool video}) async {
-    final picker = ImagePicker();
-    // Naaksu also uses the camera for calls, so Android asks for it here first.
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      final perms = [Permission.camera, if (video) Permission.microphone];
-      final got = await perms.request();
-      if (got.values.any((s) => !s.isGranted)) return _toast(tr('Camera ki ijazat nahi mili', 'No camera permission'));
-    }
-    try {
-      final x = video
-          ? await picker.pickVideo(source: ImageSource.camera, maxDuration: const Duration(minutes: 3))
-          : await picker.pickImage(source: ImageSource.camera, imageQuality: 85, maxWidth: 2560);
-      if (x == null) return;
-      final bytes = await x.readAsBytes();
-      if (video) return await _sendVideo(bytes, x.path, mimeOf(x.name.contains('.') ? x.name : '${x.name}.mp4'));
-      await _sendPhoto(bytes, 'image/jpeg');
-    } catch (e) {
-      _toast(tr('Camera nahi khula', 'Could not open the camera'));
-    }
-  }
-
-  Future<void> _sendPhoto(Uint8List bytes, String mime) async {
-    if (bytes.length > 15 * 1024 * 1024) return _toast(tr('Photo 15 MB se bari hai', 'The photo is larger than 15 MB'));
-    if (!mounted) return;
-    final caption = await showDialog<String>(context: context, builder: (_) => _PhotoPreview(bytes: bytes));
-    if (caption == null) return;
-    await _s.sync.sendMedia(widget.peerId, 'image', bytes, mime, caption: caption, replyTo: _replyTo?.id);
+  /// A last look, then each photo or video goes as its own message.
+  Future<void> _review(List<Picked> picked) async {
+    final ok = [for (final p in picked) if (p.bytes.length <= (p.video ? maxFile : 15 * 1024 * 1024)) p];
+    if (ok.length < picked.length) _toast(tr('Photo 15 MB aur video 48 MB tak', 'Photos up to 15 MB, videos up to 48 MB'));
+    if (ok.isEmpty || !mounted) return;
+    final send = await reviewMedia(context, ok);
+    if (send == null || !mounted) return;
+    var replyTo = _replyTo?.id;
     setState(() => _replyTo = null);
-    _toBottom();
-  }
-
-  Future<void> _sendVideo(Uint8List bytes, String? path, String mime) async {
-    if (bytes.length > maxFile) return _toast(tr('Video 48 MB se bari hai', 'The video is larger than 48 MB'));
-    final (ms, thumb) = path == null ? (0, null) : await videoInfo(path);
-    if (!mounted) return;
-    final caption = await showDialog<String>(
-      context: context,
-      builder: (_) => _CaptionDialog(
-        preview: VideoTile(
-          media: MediaRef(mime: mime, size: bytes.length, durationMs: ms, thumb: thumb == null ? '' : base64Encode(thumb)),
-          onOpen: () {},
-          radius: BorderRadius.circular(12),
-        ),
-      ),
-    );
-    if (caption == null) return;
-    await _s.sync.sendMedia(widget.peerId, 'video', bytes, mime,
-        durationMs: ms, thumb: thumb == null ? '' : base64Encode(thumb), caption: caption, replyTo: _replyTo?.id);
-    setState(() => _replyTo = null);
+    for (final (p, caption) in send) {
+      await _s.sync.sendMedia(widget.peerId, p.video ? 'video' : 'image', p.bytes, p.mime,
+          durationMs: p.durationMs, thumb: p.thumb == null ? '' : base64Encode(p.thumb!), caption: caption, replyTo: replyTo);
+      replyTo = null;
+    }
     _toBottom();
   }
 
@@ -502,15 +474,37 @@ class _ChatScreenState extends State<ChatScreen> {
   void _openMedia(Message m, Map<String, Contact> contacts) {
     final list = _byId.values.where((x) => x.kind == 'image' || x.kind == 'video').toList()..sort((a, b) => a.ts.compareTo(b.ts));
     final items = <(MediaRef, bool, String)>[];
+    final shown = <Message>[];
     var start = 0;
     for (final x in list) {
       final ref = MediaRef.tryParse(x.body);
       if (ref == null) continue;
       if (x.id == m.id) start = items.length;
+      shown.add(x);
       items.add((ref, x.kind == 'video', '${_authorName(x, contacts)} · ${chatListTime(x.ts)}'));
     }
     if (items.isEmpty) return;
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => MediaViewer(items: items, start: start)));
+    openMediaViewer(context, items, start, onAction: (a, i) {
+      if (!mounted) return;
+      final x = shown[i];
+      switch (a) {
+        case MediaAction.show:
+          _flashTo(x.id);
+        case MediaAction.reply:
+          setState(() => _replyTo = x);
+          _focus.requestFocus();
+        case MediaAction.star:
+          _s.sync.setStarred([x.id], !(_byId[x.id]?.starred ?? x.starred));
+        case MediaAction.pin:
+          _more(x, 'pin');
+        case MediaAction.react:
+          _moreEmoji(x);
+        case MediaAction.forward:
+          _forward([x]);
+        case MediaAction.delete:
+          _delete([x]);
+      }
+    });
   }
 
   // ---------------- voice ----------------
@@ -633,9 +627,11 @@ class _ChatScreenState extends State<ChatScreen> {
     MascotTopics.at(context, 'chat');
     final selecting = _selected.isNotEmpty;
     return PopScope(
-      canPop: !selecting && _editing == null,
+      canPop: !selecting && _editing == null && !_panel,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _clearModes();
+        if (didPop) return;
+        if (_panel) return setState(() => _panel = false);
+        _clearModes();
       },
       child: Scaffold(
       appBar: selecting
@@ -709,7 +705,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       );
                     },
                   ),
-                  if (_selected.length == 1 && _byId[_selected.first] != null)
+                  if (_selected.length == 1 && _byId[_selected.first] != null && _byId[_selected.first]!.kind != 'call')
                     Positioned(
                       top: 8,
                       left: 0,
@@ -745,7 +741,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   builder: (context, live, _) => AnimatedSize(
                     duration: const Duration(milliseconds: 150),
                     child: live[widget.peerId] == null
-                        ? const SizedBox(width: double.infinity)
+                        ? _LiveInvite(peerId: widget.peerId)
                         : Padding(padding: const EdgeInsets.fromLTRB(10, 2, 60, 6), child: _LiveBubble(text: live[widget.peerId]!)),
                   ),
                 ),
@@ -789,11 +785,13 @@ class _ChatScreenState extends State<ChatScreen> {
                   onSend: _send,
                   onMic: () => _startRecording(locked: true),
                   onAttach: _attach,
-                  onCamera: _hasCamera ? () => _camera(video: false) : _pickPhoto,
+                  onCamera: _hasCamera ? () => _camera(video: false) : _pickGallery,
                   onTyping: _typed,
-                  onSticker: _sticker,
+                  onSticker: _togglePanel,
+                  panelOpen: _panel,
                 ),
                 ),
+                if (_panel) EmojiPanel(controller: _input, onChanged: _typed, onSticker: (st) => _s.sync.sendSticker(widget.peerId, st)),
             ]);
           },
         ),
@@ -840,7 +838,7 @@ class _ChatScreenState extends State<ChatScreen> {
       final picked = _selected.contains(m.id);
       final bubble = _SwipeToReply(
         key: ValueKey(m.id),
-        onReply: m.kind == 'deleted' || _selected.isNotEmpty
+        onReply: m.kind == 'deleted' || m.kind == 'call' || _selected.isNotEmpty
             ? null
             : () {
                 setState(() => _replyTo = m);
@@ -912,7 +910,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _moreEmoji(Message m) async {
-    final e = await showModalBottomSheet<String>(context: context, showDragHandle: true, builder: (_) => const _EmojiGrid());
+    final e = await pickReaction(context);
     if (e != null) _react(m, e);
   }
 
@@ -958,7 +956,7 @@ class _ChatScreenState extends State<ChatScreen> {
   Widget _selectionBar() {
     final msgs = _picked;
     final one = msgs.length == 1 ? msgs.first : null;
-    final live = msgs.where((m) => m.kind != 'deleted').toList();
+    final live = msgs.where((m) => m.kind != 'deleted' && m.kind != 'call').toList();
     final allStarred = live.isNotEmpty && live.every((m) => m.starred);
     final texts = [
       for (final m in live)
@@ -969,7 +967,7 @@ class _ChatScreenState extends State<ChatScreen> {
       leading: IconButton(tooltip: tr('Band karein', 'Close'), icon: const Icon(Icons.close_rounded), onPressed: _clearModes),
       title: Text('${msgs.length}'),
       actions: [
-        if (one != null && one.kind != 'deleted')
+        if (one != null && live.isNotEmpty)
           IconButton(
             tooltip: tr('Jawab dein', 'Reply'),
             icon: const Icon(Icons.reply_rounded),
@@ -1007,7 +1005,7 @@ class _ChatScreenState extends State<ChatScreen> {
             onPressed: () => _forward(live),
           ),
         IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline_rounded), onPressed: () => _delete(msgs)),
-        if (one != null && one.kind != 'deleted')
+        if (one != null && live.isNotEmpty)
           PopupMenuButton<String>(
             onSelected: (v) => _more(one, v),
             itemBuilder: (_) => [
@@ -1034,7 +1032,7 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _delete(List<Message> msgs) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     final recent = msgs.isNotEmpty &&
-        msgs.every((m) => m.fromMe && m.kind != 'deleted' && now - m.ts < const Duration(hours: 48).inMilliseconds);
+        msgs.every((m) => m.fromMe && m.kind != 'deleted' && m.kind != 'call' && now - m.ts < const Duration(hours: 48).inMilliseconds);
     final allowed = await _s.db.mayDeleteForAll(widget.peerId, _s.myId);
     final forAll = recent && allowed;
     if (!mounted) return;
@@ -1042,7 +1040,11 @@ class _ChatScreenState extends State<ChatScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(msgs.length == 1 ? tr('Message delete karein?', 'Delete message?') : tr('${msgs.length} messages delete karein?', 'Delete ${msgs.length} messages?')),
-        content: recent && !allowed ? Text(tr('Is chat mein "sab ke liye mitana" band hai.', '"Delete for everyone" is turned off in this chat.')) : null,
+        content: !recent
+            ? null
+            : Text(allowed
+                ? tr('Ho sakta hai "sab ke liye" ke baad bhi message kisi ke phone par reh jaye.', 'After "for everyone", the message may still remain on someone\'s phone.')
+                : tr('Is group mein sirf admin sab ke liye mita sakte hain.', 'In this group only admins can delete for everyone.')),
         actionsOverflowDirection: VerticalDirection.up,
         actionsOverflowButtonSpacing: 4,
         actions: [
@@ -1488,6 +1490,8 @@ class _Bubble extends StatelessWidget {
     var bare = false; // a sticker: no bubble around it
     var pad = const EdgeInsets.fromLTRB(12, 7, 10, 6);
     switch (m.kind) {
+      case 'call':
+        content = _CallLine(m: m, color: fg, meta: c.meta);
       case 'deleted':
         content = Row(mainAxisSize: MainAxisSize.min, children: [
           Icon(Icons.block_rounded, size: 16, color: c.meta),
@@ -1762,33 +1766,6 @@ class _ReactionStrip extends StatelessWidget {
 }
 
 /// A full set of emoji to react with.
-class _EmojiGrid extends StatelessWidget {
-  static final _naaksu = [for (final id in Sticker.naaksuPack.keys) 'n:$id'];
-  const _EmojiGrid();
-
-  static const all = '😀😃😄😁😆😅🤣😂🙂😉😊😇🥰😍🤩😘😗😚😋😛😜🤪😝🤗🤭🤫🤔🤐🤨😐😑😶😏😒🙄😬😮‍💨🤥😌😔😪🤤😴😷🤒🤕🤢🤮🥵🥶🥴😵🤯🤠🥳😎🤓🧐😕😟🙁😮😯😲😳🥺😦😧😨😰😥😢😭😱😖😣😞😓😩😫🥱😤😡😠🤬😈💀💩🤡👻👽🤖😺😸😹😻😼😽🙀😿😾🙈🙉🙊💋💌💘💝💖💗💓💞💕💟❣️💔❤️🧡💛💚💙💜🤎🖤🤍💯💢💥💫💦💨🕳️💬💭💤👋🤚🖐️✋🖖👌🤌🤏✌️🤞🤟🤘🤙👈👉👆🖕👇☝️👍👎✊👊🤛🤜👏🙌👐🤲🤝🙏✍️💪🦾🫶🌹🌸🌺🌻🌷🍀🍁🔥⭐🌟✨⚡🌈☀️🌙🎉🎊🎈🎁🏆⚽🏏🎵🎶☕🍵🍕🍔🍟🍰🎂🍫🍎🍉🇵🇰✅❌❓❗';
-
-  @override
-  Widget build(BuildContext context) {
-    final emoji = [..._naaksu, ...all.characters];
-    return SafeArea(
-      child: SizedBox(
-        height: 320,
-        child: GridView.builder(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 48),
-          itemCount: emoji.length,
-          itemBuilder: (_, i) => InkWell(
-            borderRadius: BorderRadius.circular(10),
-            onTap: () => Navigator.pop(context, emoji[i]),
-            child: Center(child: EmojiView(emoji[i], size: 26)),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// The message pinned in this chat, above the conversation.
 class _PinnedBanner extends StatelessWidget {
   final String chatId;
@@ -2113,6 +2090,7 @@ class _InputBar extends StatelessWidget {
   final VoidCallback onCamera;
   final VoidCallback onTyping;
   final VoidCallback onSticker;
+  final bool panelOpen;
   final Widget? recording; // in place of the text field while recording
   final VoidCallback onMicHold;
   final void Function(Offset) onMicMove;
@@ -2128,6 +2106,7 @@ class _InputBar extends StatelessWidget {
     required this.onCamera,
     required this.onTyping,
     required this.onSticker,
+    required this.panelOpen,
     required this.onMicHold,
     required this.onMicMove,
     required this.onMicRelease,
@@ -2148,7 +2127,7 @@ class _InputBar extends StatelessWidget {
             child: recording ?? Container(
               decoration: BoxDecoration(color: c.inputBar, borderRadius: BorderRadius.circular(26)),
               child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                IconButton(tooltip: tr('Stickers', 'Stickers'), icon: Icon(Icons.emoji_emotions_outlined, color: hint), onPressed: onSticker),
+                IconButton(tooltip: panelOpen ? tr('Keyboard', 'Keyboard') : tr('Emoji aur stickers', 'Emoji and stickers'), icon: Icon(panelOpen ? Icons.keyboard_rounded : Icons.emoji_emotions_outlined, color: hint), onPressed: onSticker),
                 Expanded(
                   child: ValueListenableBuilder<bool>(
                     valueListenable: Prefs.enterSends,
@@ -2256,50 +2235,6 @@ class _CaptionDialogState extends State<_CaptionDialog> {
       );
 }
 
-class _PhotoPreview extends StatefulWidget {
-  final Uint8List bytes;
-  const _PhotoPreview({required this.bytes});
-
-  @override
-  State<_PhotoPreview> createState() => _PhotoPreviewState();
-}
-
-class _PhotoPreviewState extends State<_PhotoPreview> {
-  final _caption = TextEditingController();
-
-  @override
-  void dispose() {
-    _caption.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-        contentPadding: const EdgeInsets.all(12),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: ConstrainedBox(constraints: const BoxConstraints(maxHeight: 360), child: Image.memory(widget.bytes)),
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _caption,
-            autofocus: true,
-            decoration: InputDecoration(hintText: tr('Caption likhein (zaroori nahi)', 'Add a caption (optional)')),
-            onSubmitted: (_) => Navigator.pop(context, _caption.text.trim()),
-          ),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Rehne dein', 'Cancel'))),
-          FilledButton.icon(
-            onPressed: () => Navigator.pop(context, _caption.text.trim()),
-            icon: const Icon(Icons.send_rounded),
-            label: Text(tr('Bhejein', 'Send')),
-          ),
-        ],
-      );
-}
-
 /// The app bar while searching inside a chat.
 class _SearchBar extends StatelessWidget implements PreferredSizeWidget {
   final int count, index;
@@ -2340,6 +2275,100 @@ class _SearchBar extends StatelessWidget implements PreferredSizeWidget {
           IconButton(tooltip: tr('Naya', 'Newer'), icon: const Icon(Icons.keyboard_arrow_down_rounded), onPressed: index > 0 ? onNewer : null),
         ],
       );
+}
+
+/// A call in the chat: which way it went, how long it took or why it did not
+/// happen, and a button to call (back).
+class _CallLine extends StatelessWidget {
+  final Message m;
+  final Color color, meta;
+  const _CallLine({required this.m, required this.color, required this.meta});
+
+  @override
+  Widget build(BuildContext context) {
+    final call = CallNote.tryParse(m.body) ?? const CallNote(video: false, result: 'failed');
+    final out = m.fromMe, missed = call.missed(out);
+    final tint = missed ? Brand.crimson : (out ? color : Brand.mint);
+    final detail = switch (call.result) {
+      'answered' => formatDuration(Duration(seconds: call.seconds)),
+      'missed' => out ? tr('Jawab nahi mila', 'No answer') : tr('Wapas call karein', 'Tap to call back'),
+      'declined' => out ? tr('Call reject hui', 'Declined') : tr('Aap ne reject ki', 'You declined'),
+      _ => tr('Nahi lagi', 'Failed'),
+    };
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      CircleAvatar(
+        radius: 19,
+        backgroundColor: tint.withValues(alpha: 0.16),
+        child: Icon(
+            missed
+                ? (call.video ? Icons.missed_video_call_rounded : Icons.phone_missed_rounded)
+                : (out ? Icons.call_made_rounded : Icons.call_received_rounded),
+            size: 20,
+            color: tint),
+      ),
+      const SizedBox(width: 10),
+      Flexible(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Text(call.title(out), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: missed ? Brand.crimson : color)),
+          Text('$detail · ${bubbleTime(m.ts)}', style: TextStyle(fontSize: 12.5, color: meta)),
+        ]),
+      ),
+      const SizedBox(width: 6),
+      IconButton(
+        tooltip: call.video ? 'Video call' : 'Voice call',
+        icon: Icon(call.video ? Icons.videocam_rounded : Icons.call_rounded, color: out ? color : Brand.crimson),
+        onPressed: () => Services.of(context).calls.start(m.chatId, video: call.video),
+      ),
+    ]);
+  }
+}
+
+/// They turned live typing on and I have not: one tap turns it on here too.
+class _LiveInvite extends StatefulWidget {
+  final String peerId;
+  const _LiveInvite({required this.peerId});
+
+  @override
+  State<_LiveInvite> createState() => _LiveInviteState();
+}
+
+class _LiveInviteState extends State<_LiveInvite> {
+  static final _notNow = <String>{};
+  Stream<Chat?>? _chat;
+
+  @override
+  Widget build(BuildContext context) {
+    const none = SizedBox(width: double.infinity);
+    if (_notNow.contains(widget.peerId)) return none;
+    final s = Services.of(context);
+    final c = Theme.of(context).extension<ChatColors>()!;
+    return StreamBuilder<Chat?>(
+      stream: _chat ??= s.db.watchChat(widget.peerId),
+      builder: (context, snap) {
+        final chat = snap.data;
+        if (chat == null || chat.peerLiveKey.isEmpty || chat.liveKey.isNotEmpty) return none;
+        return Container(
+          margin: const EdgeInsets.fromLTRB(10, 2, 10, 6),
+          padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
+          decoration: BoxDecoration(color: c.incoming, borderRadius: BorderRadius.circular(14), border: Border.all(color: Brand.mint.withValues(alpha: 0.5))),
+          child: Row(children: [
+            const Icon(Icons.keyboard_alt_outlined, size: 18, color: Brand.mint),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(tr('Unhon ne live typing on ki hai. Aap bhi on karein to dono ko likha hua foran dikhega.', 'They turned on live typing. Turn it on too and you both see words as they are typed.'),
+                  style: TextStyle(fontSize: 13, color: c.incomingText)),
+            ),
+            TextButton(onPressed: () => s.sync.setLive(widget.peerId, true), child: Text(tr('On karein', 'Turn on'))),
+            IconButton(
+              tooltip: tr('Abhi nahi', 'Not now'),
+              icon: const Icon(Icons.close_rounded, size: 18),
+              onPressed: () => setState(() => _notNow.add(widget.peerId)),
+            ),
+          ]),
+        );
+      },
+    );
+  }
 }
 
 /// What the other person is writing right now (live typing), faded.

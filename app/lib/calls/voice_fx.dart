@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import '../l10n.dart';
 
 /// Magic voice: my voice in a call sounds like a child, a woman, a man, a
-/// giant, or a big robot. For fun; the other side is told an effect is on.
+/// giant, or a big robot. For fun; only my own screen shows it.
 /// It runs on the phone (Android) before the voice is encrypted.
 class VoiceFx {
   static const _ch = MethodChannel('naaksu/media');

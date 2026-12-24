@@ -7,6 +7,29 @@ import 'package:http/http.dart' as http;
 /// Message kinds beyond text and media, and what they carry. Their bodies
 /// are JSON, end-to-end encrypted like any message.
 
+/// A finished call, as a line in the chat.
+class CallNote {
+  final bool video;
+  final String result; // answered | missed | declined | failed
+  final int seconds;
+  const CallNote({required this.video, required this.result, this.seconds = 0});
+
+  String encode() => jsonEncode({'v': video, 'r': result, 's': seconds});
+  static CallNote? tryParse(String s) {
+    try {
+      final j = jsonDecode(s) as Map;
+      return CallNote(video: j['v'] == true, result: j['r'] as String, seconds: (j['s'] ?? 0) as int);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  bool missed(bool outgoing) => !outgoing && result != 'answered' && result != 'declined';
+
+  /// "Voice call", "Missed video call": the same words in both languages.
+  String title(bool outgoing) => missed(outgoing) ? 'Missed ${video ? 'video' : 'voice'} call' : (video ? 'Video call' : 'Voice call');
+}
+
 /// A place: {lat, lng, name}.
 class Place {
   final double lat, lng;

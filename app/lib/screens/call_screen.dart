@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -14,6 +15,7 @@ import '../l10n.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/media_widgets.dart';
+import '../widgets/screen_picker.dart';
 
 /// Sits above the whole app: the call screen while a call rings or runs, or a
 /// small bubble when the user minimised it to do something else.
@@ -140,9 +142,16 @@ class _CallScreenState extends State<CallScreen> with _Ticking {
                   onTap: () => _poke(toggle: true),
                   child: ColoredBox(
                     color: Colors.black,
-                    child: RTCVideoView(big,
-                        mirror: big == cm.localRenderer && !c.sharing,
-                        objectFit: fitWhole ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain : RTCVideoViewObjectFit.RTCVideoViewObjectFitCover),
+                    // Two fingers (or the wheel) zoom into a shared screen.
+                    child: InteractiveViewer(
+                      key: ValueKey(fitWhole),
+                      panEnabled: fitWhole,
+                      scaleEnabled: fitWhole,
+                      maxScale: 5,
+                      child: RTCVideoView(big,
+                          mirror: big == cm.localRenderer && !c.sharing && c.frontCam,
+                          objectFit: fitWhole ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain : RTCVideoViewObjectFit.RTCVideoViewObjectFitCover),
+                    ),
                   ),
                 ),
               ),
@@ -177,7 +186,22 @@ class _CallScreenState extends State<CallScreen> with _Ticking {
                       child: small == cm.localRenderer && c.sharing
                           // My own screen in a small window would just repeat itself.
                           ? const Center(child: Icon(Icons.screen_share_rounded, color: Colors.white70, size: 34))
-                          : RTCVideoView(small, mirror: small == cm.localRenderer, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover),
+                          : Stack(fit: StackFit.expand, children: [
+                              RTCVideoView(small, mirror: small == cm.localRenderer && c.frontCam, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover),
+                              if (small == cm.localRenderer && c.camOn)
+                                Positioned(
+                                  right: 6,
+                                  bottom: 6,
+                                  child: Semantics(
+                                    button: true,
+                                    label: tr('Camera palatein', 'Flip camera'),
+                                    child: GestureDetector(
+                                      onTap: cm.switchCamera,
+                                      child: const CircleAvatar(radius: 18, backgroundColor: Color(0x99000000), child: Icon(Icons.cameraswitch_rounded, color: Colors.white, size: 19)),
+                                    ),
+                                  ),
+                                ),
+                            ]),
                     ),
                   ),
                 ),
@@ -258,17 +282,6 @@ class _TopBar extends StatelessWidget {
             const Icon(Icons.lock_rounded, size: 13, color: Colors.white60),
             const SizedBox(width: 4),
             Flexible(child: Text('End-to-end encrypted', overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 12.5))),
-            if (info.remoteFx) ...[
-              const SizedBox(width: 8),
-              Tooltip(
-                message: tr('Un ki taraf magic voice on hai', 'They are using a voice effect'),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(10)),
-                  child: Text(tr('🎭 Voice effect', '🎭 Voice effect'), style: const TextStyle(color: Colors.white, fontSize: 12)),
-                ),
-              ),
-            ],
           ]),
         ),
         SizedBox(
@@ -431,6 +444,14 @@ class _Controls extends StatelessWidget {
     );
   }
 
+  static Future<void> _share(BuildContext context, CallManager cm, CallInfo c) async {
+    if (c.sharing || kIsWeb || (defaultTargetPlatform != TargetPlatform.windows && defaultTargetPlatform != TargetPlatform.linux)) {
+      return cm.toggleScreenShare();
+    }
+    final source = await pickScreen(sheetContext(context));
+    if (source != null) await cm.toggleScreenShare(source: source);
+  }
+
   static Future<void> _more(BuildContext context, CallManager cm, CallInfo c) => showModalBottomSheet<void>(
         context: sheetContext(context),
         backgroundColor: const Color(0xFF1F2029),
@@ -455,7 +476,7 @@ class _Controls extends StatelessWidget {
                   c.sharing ? Icons.stop_screen_share_rounded : Icons.screen_share_rounded,
                   c.sharing ? tr('Screen share band karein', 'Stop sharing screen') : tr('Screen share karein', 'Share screen'),
                   c.sharing ? null : tr('Doosra aap ki screen dekhega', 'They will see your screen'),
-                  cm.toggleScreenShare,
+                  () => _share(context, cm, c),
                   on: c.sharing,
                 ),
               if (c.camOn && !c.sharing) item(Icons.cameraswitch_rounded, tr('Camera palatein', 'Flip camera'), null, cm.switchCamera),
@@ -805,10 +826,14 @@ class OverlayHost extends StatelessWidget {
   const OverlayHost({super.key, required this.child});
 
   @override
-  Widget build(BuildContext context) => Navigator(
-        onGenerateRoute: (_) => PageRouteBuilder<void>(
-          pageBuilder: (context, _, _) => child,
-          transitionDuration: Duration.zero,
+  // Without a scope of its own it takes the app navigator's page animations
+  // over, and after the call the app's next page or menu stays invisible.
+  Widget build(BuildContext context) => HeroControllerScope.none(
+        child: Navigator(
+          onGenerateRoute: (_) => PageRouteBuilder<void>(
+            pageBuilder: (context, _, _) => child,
+            transitionDuration: Duration.zero,
+          ),
         ),
       );
 }

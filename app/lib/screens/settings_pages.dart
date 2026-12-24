@@ -353,8 +353,18 @@ class _PrivacyPageState extends State<PrivacyPage> {
             onChanged: Prefs.deliveryReceipts.value ? Prefs.setReadReceipts : null,
           ),
         ),
-        _Note(tr('Yeh do settings ek-ba-ek chats par lagti hain; groups mein ticks jati hain. Kisi ek chat ke liye alag rakhna ho to us chat ki info → "Is chat ki privacy".',
-            'These two apply to one-to-one chats; groups still get ticks. To set one chat differently: that chat\'s info → "Privacy for this chat".')),
+        ValueListenableBuilder<bool>(
+          valueListenable: Prefs.keepDeleted,
+          builder: (context, keep, _) => SwitchListTile(
+            title: Text(tr('Sab ke liye mitana', 'Delete for everyone')),
+            subtitle: Text(tr('Band karne par doosre jo message ya tasveer sab ke liye mitayein, woh aap ke paas rahegi. Un ko nahi bataya jata. Kisi ek chat ke liye: us chat ki info.',
+                'When off, messages and photos others delete for everyone stay with you. They are not told. For one chat only: that chat\'s info.')),
+            value: !keep,
+            onChanged: (on) => Prefs.setKeepDeleted(!on),
+          ),
+        ),
+        _Note(tr('Upar ki ticks wali do settings ek-ba-ek chats par lagti hain; groups mein ticks jati hain. Kisi ek chat ke liye alag rakhna ho to us chat ki info → "Is chat ki privacy".',
+            'The two tick settings apply to one-to-one chats; groups still get ticks. To set one chat differently: that chat\'s info → "Privacy for this chat".')),
         const Divider(),
         ListTile(
           leading: const Icon(Icons.block_rounded),

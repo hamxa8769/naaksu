@@ -220,49 +220,6 @@ class LinkPreviewCard extends StatelessWidget {
 // Making them
 // =====================================================================
 
-Future<Sticker?> pickSticker(BuildContext context) => showModalBottomSheet<Sticker>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => DefaultTabController(
-        length: Sticker.packs.length + 1,
-        child: SizedBox(
-          height: 340,
-          child: Column(children: [
-            TabBar(isScrollable: true, tabs: [const Tab(text: 'Naaksu'), for (final name in Sticker.packs.keys) Tab(text: name)]),
-            Expanded(
-              child: TabBarView(children: [
-                GridView.extent(
-                  maxCrossAxisExtent: 120,
-                  padding: const EdgeInsets.all(12),
-                  children: [
-                    for (final id in Sticker.naaksuPack.keys)
-                      InkWell(
-                        borderRadius: BorderRadius.circular(16),
-                        onTap: () => Navigator.pop(ctx, Sticker.ofNaaksu(id)),
-                        child: Center(child: IgnorePointer(child: NaaksuStickerView(id: id, size: 92))),
-                      ),
-                  ],
-                ),
-                for (final pack in Sticker.packs.values)
-                  GridView.count(
-                    crossAxisCount: 4,
-                    padding: const EdgeInsets.all(12),
-                    children: [
-                      for (final e in pack)
-                        InkWell(
-                          borderRadius: BorderRadius.circular(16),
-                          onTap: () => Navigator.pop(ctx, Sticker(e)),
-                          child: Center(child: Text(e, style: const TextStyle(fontSize: 46))),
-                        ),
-                    ],
-                  ),
-              ]),
-            ),
-          ]),
-        ),
-      ),
-    );
-
 Future<Poll?> createPoll(BuildContext context) => showDialog<Poll>(context: context, builder: (_) => const _PollDialog());
 
 class _PollDialog extends StatefulWidget {

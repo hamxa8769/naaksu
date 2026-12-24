@@ -111,8 +111,6 @@ extension SocialDb on AppDb {
 
   // ---------------- calls ----------------
 
-  Future<void> saveCall(CallLogData c) => into(callLog).insertOnConflictUpdate(c);
-
   Stream<List<CallLogData>> watchCalls() =>
       (select(callLog)..orderBy([(c) => OrderingTerm.desc(c.ts)])..limit(200)).watch();
 

@@ -56,7 +56,7 @@ type client struct {
 	send  chan Frame
 	done  chan struct{}
 	once  sync.Once
-	quiet bool // fetching in the background: not shown as online
+	quiet bool // not shown as online: the app is not on screen (guarded by Hub.mu)
 }
 
 func (c *client) close() { c.once.Do(func() { close(c.done) }) }
@@ -122,6 +122,29 @@ func (h *Hub) register(c *client) (first bool) {
 	}
 	set[c] = struct{}{}
 	return !c.quiet && h.shown(set) == 1
+}
+
+// setActive: whether c counts as "online". Watchers are told of a change.
+func (h *Hub) setActive(c *client, on bool) {
+	h.mu.Lock()
+	set := h.conns[c.user.ID]
+	if _, ok := set[c]; !ok || c.quiet == !on {
+		h.mu.Unlock()
+		return
+	}
+	before := h.shown(set) > 0
+	c.quiet = !on
+	after := h.shown(set) > 0
+	h.mu.Unlock()
+	if before == after {
+		return
+	}
+	var last int64
+	if !after {
+		last = time.Now().UnixMilli()
+		h.store.TouchLastSeen(c.user.ID, last)
+	}
+	h.broadcastPresence(c.user.ID, after, last)
 }
 
 // shown counts the connections that make a user "online" (not the quiet ones).
@@ -373,6 +396,15 @@ func (h *Hub) handle(c *client, f *Frame) error {
 		if !h.store.IsBlocked(f.To, me) {
 			h.sendTo(f.To, Frame{Type: "live", From: me, Body: f.Body})
 		}
+		return nil
+
+	case "active":
+		// The app came on screen, or left it: it stays connected for its
+		// messages, but "online" means someone is looking.
+		if f.Online == nil {
+			return errBadFrame
+		}
+		h.setActive(c, *f.Online)
 		return nil
 
 	case "presence_sub":

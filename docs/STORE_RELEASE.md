@@ -113,6 +113,9 @@ Location bhi end-to-end encrypted jati hai aur Naaksu use parh nahi sakta, is li
 
 **Permissions declarations:** Play Console → App content. No SMS, call log or "all files" access. Location is asked only when the user taps "Location" in a chat (foreground only, never in the background). These forms apply:
 
+**Photo and video permissions** (`READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`): Play asks why the system photo picker is not enough.
+> Naaksu is a messaging app. Its own gallery inside a chat shows recent photos, videos and albums, so people can choose several and add a caption to each before sending. Nothing leaves the phone unless it is picked. Android's "selected photos only" choice is supported.
+
 **Full-screen intent** (`USE_FULL_SCREEN_INTENT`): choose *Making and receiving calls*.
 > Naaksu is a messaging and calling app. The full-screen intent shows an incoming voice or video call on a locked phone, with answer and decline buttons. It is used for nothing else.
 

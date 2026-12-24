@@ -474,7 +474,7 @@ class AppDb extends _$AppDb {
     }
     await (update(chats)..where((x) => x.peerId.equals(m.chatId))).write(ChatsCompanion(
       lastText: Value(previewOf(m)),
-      lastFromMe: Value(m.fromMe),
+      lastFromMe: Value(m.fromMe && m.kind != 'call'), // a call has no ticks
       lastMessageId: Value(m.id),
       lastTs: Value(m.ts),
       unread: Value(countUnread ? c.unread + 1 : c.unread),
@@ -488,6 +488,7 @@ class AppDb extends _$AppDb {
         'video' => '🎥 Video',
         'file' => '📄 ${MediaRef.tryParse(m.body)?.name ?? 'File'}',
         'deleted' => '🚫 Ye message delete kar diya gaya',
+        'call' => '${CallNote.tryParse(m.body)?.video ?? false ? '🎥' : '📞'} ${CallNote.tryParse(m.body)?.title(m.fromMe) ?? 'Call'}',
         'location' => '📍 ${Place.tryParse(m.body)?.name.isNotEmpty ?? false ? Place.tryParse(m.body)!.name : 'Location'}',
         'contact' => '👤 ${SharedContact.tryParse(m.body)?.name ?? 'Contact'}',
         'poll' => '📊 ${Poll.tryParse(m.body)?.question ?? 'Poll'}',
@@ -644,6 +645,28 @@ class AppDb extends _$AppDb {
       mode: InsertMode.insertOrIgnore,
     );
   }
+
+  /// A call that is over, in the history and as a line in the chat. It lives
+  /// only on this phone: each side writes its own.
+  Future<void> addCall(CallLogData c) => transaction(() async {
+        await into(callLog).insertOnConflictUpdate(c);
+        final body = CallNote(video: c.video, result: c.result, seconds: c.seconds).encode();
+        final id = 'call-${c.id}';
+        if (await messageById(id) != null) return updateBody(id, body);
+        await ensureChat(c.peerId);
+        await into(messages).insert(MessagesCompanion.insert(
+          id: id,
+          chatId: c.peerId,
+          fromMe: c.outgoing,
+          body: body,
+          kind: const Value('call'),
+          ts: c.ts,
+          status: const Value(MsgStatus.read),
+          readByMe: const Value(true),
+          readReceiptSent: const Value(true),
+        ));
+        await _touchChat((await messageById(id))!, countUnread: false);
+      });
 
   /// A receipt for my message: [status] is delivered or read, [at] when.
   Future<void> advanceStatus(String id, int status, [int? at]) => transaction(() async {

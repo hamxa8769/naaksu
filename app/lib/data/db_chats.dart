@@ -29,16 +29,16 @@ extension ChatsDb on AppDb {
   Future<void> setTimer(String id, int seconds) => _set([id], ChatsCompanion(timer: Value(seconds)));
   Future<void> setReadReceipts(String id, int v) => _set([id], ChatsCompanion(readReceipts: Value(v)));
   Future<void> setDeliveryReceipts(String id, int v) => _set([id], ChatsCompanion(deliveryReceipts: Value(v)));
-  Future<void> setKeep(String id, {bool? mine, bool? theirs}) => _set([
-        id
-      ], ChatsCompanion(keepMine: mine == null ? const Value.absent() : Value(mine), keepTheirs: theirs == null ? const Value.absent() : Value(theirs)));
+  Future<void> setKeep(String id, bool keep) => _set([id], ChatsCompanion(keepMine: Value(keep)));
 
-  /// May messages in this chat be deleted for everyone by [userId]?
-  Future<bool> mayDeleteForAll(String chatId, String userId) async {
-    if (chatId.startsWith('g_')) return (await group(chatId))?.canDeleteForAll(userId) ?? true;
-    final c = await chat(chatId);
-    return c == null || !(c.keepMine || c.keepTheirs);
-  }
+  /// May [userId] delete a message for everyone here? In a group its rules
+  /// decide; whether a phone follows it is up to that phone ([keepsDeleted]).
+  Future<bool> mayDeleteForAll(String chatId, String userId) async =>
+      !chatId.startsWith('g_') || ((await group(chatId))?.canDeleteForAll(userId) ?? true);
+
+  /// I turned "delete for everyone" off for this chat: what others delete
+  /// stays on this phone.
+  Future<bool> keepsDeleted(String chatId) async => (await chat(chatId))?.keepMine ?? false;
 
   // ---- the agent's tasks ----
   Stream<List<AgentJob>> watchJobs() => (select(agentJobs)..orderBy([(j) => OrderingTerm.asc(j.at)])).watch();

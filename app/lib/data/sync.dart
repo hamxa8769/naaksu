@@ -130,6 +130,15 @@ class SyncEngine {
     });
   }
 
+  /// The app is not on screen. The connection stays, for messages and calls,
+  /// but others see "last seen", not "online".
+  bool _away = false;
+  void setAway(bool away) {
+    if (_away == away) return;
+    _away = away;
+    if (!quiet) _write({'type': 'active', 'online': !away});
+  }
+
   /// Make sure we are connected (app resumed, a push arrived): reconnect right
   /// away, or check that the connection is not a dead one.
   void kick() {
@@ -194,7 +203,7 @@ class SyncEngine {
     }
     if (_stopped) return;
     try {
-      final ch = _connect(Config.ws(token, quiet: quiet));
+      final ch = _connect(Config.ws(token, quiet: quiet || _away));
       await ch.ready.timeout(const Duration(seconds: 10));
       _ch = ch;
       _sub = ch.stream.listen(_onData, onDone: _onClosed, onError: (_) => _onClosed(), cancelOnError: true);
@@ -746,17 +755,11 @@ class SyncEngine {
 
   static String liveNotice(String who, bool on) => on ? '$who ne live typing on ki' : '$who ne live typing band ki';
 
-  static String keepNotice(String who, bool keep) =>
-      keep ? '$who ne is chat mein "sab ke liye mitana" band kiya' : '$who ne is chat mein "sab ke liye mitana" wapas on kiya';
-
-  /// Turns "delete for everyone" off (or back on) in a one-to-one chat. The
-  /// other person is told, so nobody believes a message is gone when it is not.
+  /// "Delete for everyone" off (or back on) for this chat, on this phone only:
+  /// messages others delete stay here. Nobody else is told.
   Future<void> setKeep(String chatId, bool keep) async {
-    if (isGroup(chatId)) return;
     await db.ensureChat(chatId);
-    await db.setKeep(chatId, mine: keep);
-    await db.addSystem(chatId, keepNotice('Aap', keep));
-    await _controlToChat(chatId, 'keep', {'on': keep});
+    await db.setKeep(chatId, keep);
   }
 
   /// Turns disappearing messages on (seconds) or off (0) for everyone in the chat.
@@ -777,10 +780,23 @@ class SyncEngine {
   Future<void> setLive(String chatId, bool on) async {
     if (isGroup(chatId)) return;
     final key = on ? base64Encode(MediaCrypto.randomBytes(32)) : '';
+    await db.ensureChat(chatId); // a chat with no messages yet has no row to keep the key in
     await db.setLiveKey(chatId, key);
     await _control(chatId, 'live', {'on': on, if (on) 'k': key});
     await db.addSystem(chatId, liveNotice('Aap', on));
     if (!on) sendLive(chatId, '');
+  }
+
+  final _askedLive = <String>{};
+
+  /// On for me but not, as far as I know, for them: they may have turned it on
+  /// while this phone could not note it (an older version lost the key then).
+  /// Sends mine again, and theirs comes back if it is on. Once per start.
+  Future<void> checkLive(String chatId) async {
+    if (isGroup(chatId) || _askedLive.contains(chatId)) return;
+    final c = await db.chat(chatId);
+    if (c == null || c.liveKey.isEmpty || c.peerLiveKey.isNotEmpty || !_askedLive.add(chatId)) return;
+    await _control(chatId, 'live', {'on': true, 'k': c.liveKey});
   }
 
   DateTime _lastLive = DateTime.fromMillisecondsSinceEpoch(0);
@@ -813,7 +829,7 @@ class SyncEngine {
       if (text.isEmpty) return _clearLive(from);
       live.value = {...live.value, from: text};
       _liveTimers[from]?.cancel();
-      _liveTimers[from] = Timer(const Duration(seconds: 8), () => _clearLive(from));
+      _liveTimers[from] = Timer(const Duration(seconds: 30), () => _clearLive(from));
     } catch (_) {} // an old key, or not meant for us
   }
 
@@ -838,6 +854,7 @@ class SyncEngine {
     await _sendReadReceipts(chatId);
     if (!isGroup(chatId)) _write({'type': 'presence_sub', 'users': [chatId]});
     if (!isGroup(chatId)) unawaited(refreshContact(chatId));
+    unawaited(checkLive(chatId));
   }
 
   /// Picks up a contact's new name, about line or photo.
@@ -869,6 +886,7 @@ class SyncEngine {
 
   void closeChat(String chatId) {
     if (activeChat == chatId) activeChat = null;
+    if (!isGroup(chatId)) sendLive(chatId, ''); // no longer writing
   }
 
   Future<void> _sendReadReceipts(String chatId) async {
@@ -1290,12 +1308,10 @@ class SyncEngine {
       case 'delete':
         final gone = await db.messageById(j()['m'] as String);
         if (gone == null || !await db.mayDeleteForAll(gone.chatId, from)) return;
+        if (Prefs.keepDeleted.value || await db.keepsDeleted(gone.chatId)) return; // stays on this phone
         await db.deleteForEveryone(gone.id, by: from, myId: myId);
-      case 'keep':
-        final keep = j()['on'] == true;
-        await db.ensureChat(from);
-        await db.setKeep(from, theirs: keep);
-        await db.addSystem(from, keepNotice((await db.contact(from))?.name ?? 'Kisi', keep), ts: serverTs);
+      case 'keep': // from versions before 1.0.7, which told the other side
+        break;
       case 'timer':
         final chatId = (p.extra['g'] as String?) ?? from;
         if (isGroup(chatId) && !(await db.groupMemberIds(chatId)).contains(from)) return;
@@ -1317,10 +1333,20 @@ class SyncEngine {
       case 'live':
         // They turned live typing on (with the key for their text) or off.
         final e = j();
-        await db.setPeerLiveKey(from, e['on'] == true ? (e['k'] ?? '') as String : '');
-        final whoLive = (await db.contact(from))?.name ?? 'Kisi';
-        await db.addSystem(from, liveNotice(whoLive, e['on'] == true), ts: serverTs);
-        if (e['on'] != true) _clearLive(from);
+        await db.ensureChat(from); // without a row the key would be lost
+        final had = await db.chat(from);
+        final theirs = e['on'] == true ? (e['k'] ?? '') as String : '';
+        await db.setPeerLiveKey(from, theirs);
+        if ((had?.peerLiveKey.isNotEmpty ?? false) != theirs.isNotEmpty) {
+          final whoLive = (await db.contact(from))?.name ?? 'Kisi';
+          await db.addSystem(from, liveNotice(whoLive, theirs.isNotEmpty), ts: serverTs);
+        }
+        if (theirs.isEmpty) {
+          _clearLive(from);
+        } else if (e['r'] != true && (had?.liveKey.isNotEmpty ?? false)) {
+          // On for me too: make sure they have my key. "r": no answer needed.
+          await _control(from, 'live', {'on': true, 'k': had!.liveKey, 'r': true});
+        }
       case 'edit':
         final e = j();
         await db.editMessage(e['m'] as String, (e['t'] ?? '') as String, by: from, myId: myId);

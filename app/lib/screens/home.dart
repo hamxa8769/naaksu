@@ -6,12 +6,14 @@ import 'package:material_ui/material_ui.dart';
 import '../widgets/companion.dart';
 import 'agent_extras.dart';
 
+import '../data/db_chats.dart';
 import '../data/notify.dart';
 import '../data/session.dart';
 import '../data/sync.dart';
 import '../theme.dart';
 import 'chat.dart';
 import 'chat_list.dart';
+import '../widgets/chat_lock.dart';
 import '../widgets/chat_pane.dart';
 import '../widgets/common.dart';
 import '../widgets/logo.dart';
@@ -57,7 +59,15 @@ class _HomeScreenState extends State<HomeScreen> {
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NaaksuChatScreen()));
       return;
     }
-    openChat(context, chatId);
+    _openHere(chatId);
+  }
+
+  /// Beside the list on a computer, over it on a phone.
+  Future<void> _openHere(String chatId) async {
+    if (MediaQuery.sizeOf(context).width < 900) return openChat(context, chatId);
+    final c = await Services.of(context).db.chat(chatId);
+    if ((c?.locked ?? false) && !await ChatLock.unlock()) return;
+    if (mounted) _open.value = chatId;
   }
   String _query = '';
   bool _searching = false;
@@ -290,7 +300,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _newChat(BuildContext context) async {
     final peerId = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const NewChatScreen()));
-    if (peerId != null && context.mounted) await openChat(context, peerId);
+    if (peerId != null && mounted) await _openHere(peerId);
   }
 }
 

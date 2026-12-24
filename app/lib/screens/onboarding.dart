@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/media_picker.dart';
 import '../config.dart';
 import '../data/api.dart';
 import '../data/backup.dart';
@@ -281,9 +281,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   Future<void> _pickPhoto() async {
-    final f = await FilePicker.pickFile(type: FileType.image);
-    if (f == null) return;
-    final bytes = await f.readAsBytes();
+    final bytes = await pickOnePhoto(context);
+    if (bytes == null || !mounted) return;
     if (bytes.length > 4 * 1024 * 1024) return _setError(tr('Photo 4 MB se choti honi chahiye', 'The photo must be under 4 MB'));
     setState(() => _photo = bytes);
   }

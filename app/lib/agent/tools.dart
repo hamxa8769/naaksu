@@ -78,6 +78,7 @@ class AgentTools {
         'voice' => '[voice note]',
         'image' => '[photo]',
         'deleted' => '[deleted]',
+        'call' => '[${AppDb.previewOf(m)}]',
         _ => m.body,
       };
 

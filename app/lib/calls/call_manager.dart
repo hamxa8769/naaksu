@@ -1,12 +1,13 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show WidgetsBinding;
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:uuid/uuid.dart';
 
 import '../data/db.dart';
-import '../data/db_social.dart';
 import '../data/sync.dart';
 import '../l10n.dart';
 import '../data/prefs.dart';
@@ -49,13 +50,13 @@ class CallInfo {
   final WaitingCall? waiting;
   final String? note; // shown under the name: "No mic found", "Busy" ...
 
-  /// Magic voice on my side ("none" = my own voice), and whether theirs is on.
+  /// Magic voice on my side ("none" = my own voice).
   final String voiceFx;
-  final bool remoteFx;
 
   /// I am showing my screen instead of my camera.
   final bool sharing;
   final bool remoteSharing; // they are showing their screen
+  final bool frontCam; // my picture is mirrored only from the front camera
 
   const CallInfo({
     required this.id,
@@ -66,13 +67,13 @@ class CallInfo {
     this.connectedAt,
     this.muted = false,
     bool? camOn,
+    this.frontCam = true,
     bool? remoteVideo,
     this.reconnecting = false,
     this.quality = CallQuality.good,
     this.waiting,
     this.note,
     this.voiceFx = 'none',
-    this.remoteFx = false,
     this.sharing = false,
     this.remoteSharing = false,
   })  : camOn = camOn ?? video,
@@ -92,9 +93,9 @@ class CallInfo {
     Object? waiting = _keep,
     Object? note = _keep,
     String? voiceFx,
-    bool? remoteFx,
     bool? sharing,
     bool? remoteSharing,
+    bool? frontCam,
   }) =>
       CallInfo(
         id: id,
@@ -111,9 +112,9 @@ class CallInfo {
         waiting: identical(waiting, _keep) ? this.waiting : waiting as WaitingCall?,
         note: identical(note, _keep) ? this.note : note as String?,
         voiceFx: voiceFx ?? this.voiceFx,
-        remoteFx: remoteFx ?? this.remoteFx,
         sharing: sharing ?? this.sharing,
         remoteSharing: remoteSharing ?? this.remoteSharing,
+        frontCam: frontCam ?? this.frontCam,
       );
 
   static const _keep = Object();
@@ -417,8 +418,10 @@ class CallManager {
     final c = call.value;
     if (c == null || c.phase == CallPhase.ended) return;
     final on = !c.camOn;
-    call.value = c.copy(camOn: on);
     try {
+      // The call has one picture from me: the screen or the camera.
+      if (on && c.sharing) await _stopSharing();
+      _set((c) => c.copy(camOn: on));
       if (on) {
         await _cameraOn();
       } else {
@@ -433,7 +436,7 @@ class CallManager {
     }
   }
 
-  /// Magic voice: changes how I sound; the other side is told it is on.
+  /// Magic voice: changes how I sound. Only my own screen shows that it is on.
   Future<void> setVoiceFx(String id) async {
     final c = call.value;
     if (c == null || c.phase == CallPhase.ended) return;
@@ -443,40 +446,30 @@ class CallManager {
       return;
     }
     _set((c) => c.copy(voiceFx: id));
-    _send('fx', {'on': id != 'none'});
   }
 
   MediaStreamTrack? _screenTrack;
 
-  /// Shows my screen instead of my camera, and back.
-  Future<void> toggleScreenShare() async {
+  /// Shows my screen instead of my camera, and back. [source]: which screen or
+  /// window, on a computer.
+  Future<void> toggleScreenShare({String? source}) async {
     final c = call.value;
-    final pc = _pc;
-    if (c == null || pc == null || c.phase == CallPhase.ended) return;
+    if (c == null || _pc == null || c.phase == CallPhase.ended) return;
     if (c.sharing) return _stopSharing();
+    MediaStream? screen;
     try {
+      // Android wants, in this order: the person's yes, the service, the capture.
+      if (VoiceFx.supported && !await Helper.requestCapturePermission()) return;
       await VoiceFx.screenService(true);
-      final screen = await navigator.mediaDevices.getDisplayMedia({'video': true, 'audio': false});
+      screen = await navigator.mediaDevices.getDisplayMedia({
+        'video': source == null ? true : {'deviceId': {'exact': source}, 'mandatory': {'frameRate': 15.0}},
+        'audio': false,
+      });
       final track = screen.getVideoTracks().first;
       _screenTrack = track;
       track.onEnded = () => _stopSharing();
-      var replaced = false;
-      for (final t in await pc.getTransceivers()) {
-        if (t.receiver.track?.kind == 'video' || t.sender.track?.kind == 'video') {
-          await t.sender.replaceTrack(track);
-          final dir = await t.getCurrentDirection();
-          if (dir != TransceiverDirection.SendRecv && dir != TransceiverDirection.SendOnly) {
-            await t.setDirection(TransceiverDirection.SendRecv);
-            await _renegotiate();
-          }
-          replaced = true;
-          break;
-        }
-      }
-      if (!replaced) {
-        await pc.addTrack(track, screen);
-        await _renegotiate();
-      }
+      final sender = await _sendVideo(track);
+      if (sender != null) await _fitScreen(sender);
       localRenderer.srcObject = screen;
       _set((c) => c.copy(sharing: true));
       _send('cam', {'on': true});
@@ -485,8 +478,51 @@ class CallManager {
       _updateProximity();
     } catch (e) {
       debugPrint('call: screen share: $e');
+      _screenTrack = null;
+      for (final t in screen?.getTracks() ?? <MediaStreamTrack>[]) {
+        await t.stop();
+      }
       await VoiceFx.screenService(false);
       _set((c) => c.copy(note: tr('Screen share shuru nahi ho saka', 'Could not share the screen')));
+    }
+  }
+
+  /// Puts [track] on the call's video line, adding the line if there is none.
+  /// It always belongs to my stream: a picture that belongs to none reached
+  /// the other side and was never shown.
+  Future<RTCRtpSender?> _sendVideo(MediaStreamTrack track) async {
+    final pc = _pc;
+    final local = _local;
+    if (pc == null || local == null) return null;
+    for (final t in await pc.getTransceivers()) {
+      if (t.receiver.track?.kind != 'video' && t.sender.track?.kind != 'video') continue;
+      await t.sender.replaceTrack(track);
+      final dir = await t.getCurrentDirection();
+      if (dir != TransceiverDirection.SendRecv && dir != TransceiverDirection.SendOnly) {
+        await t.sender.setStreams([local]);
+        await t.setDirection(TransceiverDirection.SendRecv);
+        await _renegotiate();
+      }
+      return t.sender;
+    }
+    final sender = await pc.addTrack(track, local);
+    await _renegotiate();
+    return sender;
+  }
+
+  /// A phone's screen is far larger than a camera picture; sent whole, many
+  /// phones cannot encode it in time and the other side sees nothing.
+  /// [whole]: the camera again, at its own size.
+  Future<void> _fitScreen(RTCRtpSender sender, {bool whole = false}) async {
+    try {
+      final size = WidgetsBinding.instance.platformDispatcher.views.first.display.size;
+      final p = sender.parameters;
+      for (final e in p.encodings ?? <RTCRtpEncoding>[]) {
+        e.scaleResolutionDownBy = whole ? 1.0 : max(1.0, size.longestSide / 1600);
+      }
+      await sender.setParameters(p);
+    } catch (e) {
+      debugPrint('call: screen size: $e');
     }
   }
 
@@ -496,7 +532,9 @@ class CallManager {
     if (track == null) return;
     final cam = call.value?.camOn ?? false ? _camTrack : null;
     for (final s in await _pc?.getSenders() ?? <RTCRtpSender>[]) {
-      if (s.track?.id == track.id) await s.replaceTrack(cam);
+      if (s.track?.id != track.id) continue;
+      await s.replaceTrack(cam);
+      await _fitScreen(s, whole: true);
     }
     await track.stop();
     await VoiceFx.screenService(false);
@@ -508,44 +546,54 @@ class CallManager {
     _updateProximity();
   }
 
+  /// Front and back on a phone; the next camera on a computer.
   Future<void> switchCamera() async {
     final t = _camTrack;
-    if (t != null) await Helper.switchCamera(t);
+    if (t == null || _switching) return;
+    _switching = true;
+    try {
+      if (!kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS)) {
+        final front = await Helper.switchCamera(t);
+        _set((c) => c.copy(frontCam: front));
+        return;
+      }
+      final cams = [for (final d in await navigator.mediaDevices.enumerateDevices()) if (d.kind == 'videoinput') d.deviceId];
+      if (cams.length < 2) {
+        _set((c) => c.copy(note: tr('Ek hi camera hai', 'There is only one camera')));
+        return;
+      }
+      _camIndex = (_camIndex + 1) % cams.length;
+      await _cameraOff();
+      await _cameraOn(device: cams[_camIndex]);
+    } catch (e) {
+      debugPrint('call: switch camera: $e');
+    } finally {
+      _switching = false;
+    }
   }
+
+  bool _switching = false;
+  int _camIndex = 0;
 
   Future<void> chooseAudio(AudioRoute r) => audio.choose(r);
   Future<void> toggleSpeaker() => audio.toggleSpeaker();
 
-  Future<MediaStreamTrack> _openCamera() async {
+  Future<MediaStreamTrack> _openCamera(String? device) async {
     final s = await navigator.mediaDevices.getUserMedia({
       'audio': false,
-      'video': {'facingMode': 'user', 'width': 640, 'height': 480},
+      'video': {if (device == null) 'facingMode': 'user' else 'deviceId': device, 'width': 1280, 'height': 720},
     });
     return s.getVideoTracks().first;
   }
 
-  Future<void> _cameraOn() async {
-    final pc = _pc;
-    if (pc == null) return;
-    final track = await _openCamera();
+  Future<void> _cameraOn({String? device}) async {
+    if (_pc == null) return;
+    final track = await _openCamera(device);
     _camTrack = track;
+    _set((c) => c.copy(frontCam: true));
     await _local?.addTrack(track);
     localRenderer.srcObject = _local;
-    // Reuse the video line if the call already has one; otherwise add it and
-    // agree on the change with the other phone.
-    for (final t in await pc.getTransceivers()) {
-      if (t.receiver.track?.kind == 'video' || t.sender.track?.kind == 'video') {
-        await t.sender.replaceTrack(track);
-        final dir = await t.getCurrentDirection();
-        if (dir != TransceiverDirection.SendRecv && dir != TransceiverDirection.SendOnly) {
-          await t.setDirection(TransceiverDirection.SendRecv);
-          await _renegotiate();
-        }
-        return;
-      }
-    }
-    await pc.addTrack(track, _local!);
-    await _renegotiate();
+    await _sendVideo(track);
   }
 
   Future<void> _cameraOff() async {
@@ -561,6 +609,17 @@ class CallManager {
 
   // ---------------- plumbing ----------------
 
+  /// Their picture came without a stream (older versions send it so).
+  Future<void> _showLoose(MediaStreamTrack track) async {
+    try {
+      final s = await createLocalMediaStream('remote-video');
+      await s.addTrack(track);
+      remoteRenderer.srcObject = s;
+    } catch (e) {
+      debugPrint('call: remote video: $e');
+    }
+  }
+
   Future<void> _setUp(bool video) async {
     final pc = await createPeerConnection(_rtcConfig);
     _pc = pc;
@@ -572,7 +631,11 @@ class CallManager {
       });
     };
     pc.onTrack = (e) {
-      if (e.streams.isNotEmpty) remoteRenderer.srcObject = e.streams.first;
+      if (e.streams.isNotEmpty) {
+        remoteRenderer.srcObject = e.streams.first;
+      } else if (e.track.kind == 'video') {
+        unawaited(_showLoose(e.track));
+      }
     };
     pc.onConnectionState = (s) {
       final c = call.value;
@@ -590,7 +653,7 @@ class CallManager {
     try {
       _local = await navigator.mediaDevices.getUserMedia({
         'audio': {'echoCancellation': true, 'noiseSuppression': noiseSuppression, 'autoGainControl': true},
-        'video': video ? {'facingMode': 'user', 'width': 640, 'height': 480} : false,
+        'video': video ? {'facingMode': 'user', 'width': 1280, 'height': 720} : false,
       });
       final cams = _local!.getVideoTracks();
       _camTrack = cams.isEmpty ? null : cams.first;
@@ -598,7 +661,6 @@ class CallManager {
       final fx = Prefs.voiceFx.value;
       if (fx != 'none' && await VoiceFx.apply(fx)) {
         _set((c) => c.copy(voiceFx: fx));
-        Timer(const Duration(seconds: 2), () => _send('fx', {'on': true}));
       }
       localRenderer.srcObject = _local;
       for (final t in _local!.getTracks()) {
@@ -807,7 +869,7 @@ class CallManager {
       final age = sync.serverNow() - s.serverTs;
       if (age > ringTimeout.inMilliseconds) {
         if (_answering == callId) return _finish('missed', note: tr('Call khatam ho chuki', 'The call has already ended'));
-        await _log(callId!, s.from, d['video'] == true, outgoing: false, result: 'missed');
+        await _log(callId!, s.from, d['video'] == true, outgoing: false, result: 'missed', at: s.serverTs);
         return;
       }
       if (_answering != null && _answering == callId && c?.peerId == s.from) {
@@ -874,8 +936,6 @@ class CallManager {
         await _onReanswer(d['sdp'] as String);
       case 'share':
         _set((c) => c.copy(remoteSharing: d['on'] == true));
-      case 'fx':
-        _set((c) => c.copy(remoteFx: d['on'] == true));
       case 'cam':
         _set((c) => c.copy(remoteVideo: d['on'] == true));
         await audio.setVideo(call.value?.showsVideo ?? false);
@@ -962,13 +1022,13 @@ class CallManager {
   }
 
   Future<void> _log(String id, String peerId, bool video,
-          {required bool outgoing, required String result, int seconds = 0}) =>
-      db.saveCall(CallLogData(
+          {required bool outgoing, required String result, int seconds = 0, int? at}) =>
+      db.addCall(CallLogData(
         id: id,
         peerId: peerId,
         video: video,
         outgoing: outgoing,
-        ts: DateTime.now().millisecondsSinceEpoch,
+        ts: at ?? DateTime.now().millisecondsSinceEpoch,
         seconds: seconds,
         result: result,
       ));

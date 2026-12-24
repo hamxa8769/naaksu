@@ -428,6 +428,7 @@ class _MascotCompanionState extends State<MascotCompanion> with TickerProviderSt
 
   static const _perches = ['new_chat', 'filters', 'photo', 'model'];
 
+  double get _bubbleMinX => _screen.width >= 900 ? 104 : 12;
   double get _minX => _screen.width >= 900 ? 110 : 34;
   double get _maxX {
     final most = _screen.width >= 900 ? min(_screen.width - 40, 520.0) : _screen.width - 34;
@@ -747,7 +748,8 @@ class _MascotCompanionState extends State<MascotCompanion> with TickerProviderSt
                 Positioned(left: _pos.dx + 14, top: _pos.dy - _size * 0.98, child: const IgnorePointer(child: Text('z z z', style: TextStyle(color: Brand.mint, fontSize: 12, fontWeight: FontWeight.w800)))),
               if (_attending || talking)
                 Positioned(
-                  left: (_pos.dx - bubbleW * 0.3).clamp(12.0, max(12.0, _screen.width - bubbleW - 12)),
+                  // On a computer, beside the rail: its Settings button stays free.
+                  left: (_pos.dx - bubbleW * 0.3).clamp(_bubbleMinX, max(_bubbleMinX, _screen.width - bubbleW - 12)),
                   width: bubbleW,
                   bottom: above ? _screen.height - _pos.dy + _size + 4 : null,
                   top: above ? null : _pos.dy + 12,

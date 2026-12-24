@@ -1,8 +1,8 @@
 import 'dart:async';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/media_picker.dart';
 import '../widgets/wide_frame.dart';
 
 import '../data/db.dart';
@@ -222,11 +222,9 @@ Future<void> composeStatus(BuildContext context) async {
   );
   if (!context.mounted || choice == null) return;
   if (choice == 'photo') {
-    final f = await FilePicker.pickFile(type: FileType.image);
-    if (f == null) return;
-    final bytes = await f.readAsBytes();
-    final ext = (f.extension ?? 'jpg').toLowerCase();
-    await s.sync.postStatus(image: bytes, mime: ext == 'png' ? 'image/png' : 'image/jpeg');
+    final p = (await pickMedia(context, videos: false, max: 1)).firstOrNull;
+    if (p == null) return;
+    await s.sync.postStatus(image: p.bytes, mime: p.mime);
     return;
   }
   await Navigator.of(context).push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => const _TextStatusComposer()));

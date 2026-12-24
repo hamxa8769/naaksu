@@ -4,30 +4,22 @@ import com.cloudwebrtc.webrtc.FlutterWebRTCPlugin
 import com.cloudwebrtc.webrtc.audio.AudioProcessingAdapter
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.min
-import kotlin.math.sin
 import kotlin.math.tanh
 
 /**
  * Magic voice: changes my voice in a call before it is encrypted and sent.
- *
- * A pitch shifter with two read heads moving through a short delay line at a
- * different speed than it is written, cross-faded so the jumps are not heard.
- * "robot" adds a ring modulator and a little grit for a big metallic voice.
- * Runs on WebRTC's audio thread, 10 ms at a time; "none" leaves it untouched.
+ * [VoiceShifter] does the work, on WebRTC's audio thread, 10 ms at a time;
+ * "none" leaves the sound untouched.
  */
 object VoiceFx : AudioProcessingAdapter.ExternalAudioFrameProcessing {
     @Volatile var effect: String = "none"
 
-    private const val RING = 8192
-    private val ring = FloatArray(RING)
-    private var writeAt = 0
-    private var delay = 0.0
-    private var window = 2048.0 // samples in one cross-fade (about 40 ms at 48 kHz)
     private var rate = 48000
-    private var phase = 0.0
+    private var shifter = VoiceShifter(rate)
+    private var block = FloatArray(480)
+    private val echo = FloatArray(4096) // the robot's metal chest
+    private var echoAt = 0
     private var installed = false
 
     /** Hooks into WebRTC once it has started; false if it has not yet. */
@@ -39,66 +31,48 @@ object VoiceFx : AudioProcessingAdapter.ExternalAudioFrameProcessing {
         return true
     }
 
-    private fun ratioOf(e: String) = when (e) {
-        "kid" -> 1.75
-        "girl" -> 1.42
-        "woman" -> 1.22
-        "boy" -> 1.12
-        "man" -> 0.84
-        "deep" -> 0.68
-        "robot" -> 0.76
-        else -> 1.0
+    /** The pitch to sound like, and how much smaller or bigger a throat. */
+    private fun voiceOf(e: String) = when (e) {
+        "kid" -> 300.0 to 1.04
+        "girl" -> 245.0 to 1.02
+        "woman" -> 205.0 to 1.0
+        "boy" -> 165.0 to 1.03
+        "man" -> 112.0 to 0.98
+        "deep" -> 82.0 to 0.92
+        else -> 78.0 to 0.86 // robot
     }
 
     override fun initialize(sampleRateHz: Int, numChannels: Int) = reset(sampleRateHz)
 
     override fun reset(newRate: Int) {
         rate = if (newRate > 0) newRate else 48000
-        window = (rate * 0.042).coerceIn(256.0, RING / 2.0 - 4)
-        ring.fill(0f)
-        writeAt = 0
-        delay = 0.0
-    }
-
-    private fun tap(d: Double): Float {
-        var pos = writeAt - 1 - d
-        while (pos < 0) pos += RING
-        val i = pos.toInt() % RING
-        val frac = (pos - pos.toInt()).toFloat()
-        return ring[i] * (1 - frac) + ring[(i + 1) % RING] * frac
+        shifter = VoiceShifter(rate)
+        echo.fill(0f)
     }
 
     override fun process(numBands: Int, numFrames: Int, buffer: ByteBuffer) {
         val e = effect
         if (e == "none") return
-        val ratio = ratioOf(e)
         val samples = buffer.order(ByteOrder.nativeOrder()).asFloatBuffer()
         val n = min(numFrames, samples.capacity())
-        val step = 1.0 - ratio
-        val ringHz = 2 * PI * 62.0 / rate
+        if (block.size < n) block = FloatArray(n)
+        samples.get(block, 0, n)
+        val (hz, throat) = voiceOf(e)
+        shifter.voice(hz, throat)
+        shifter.process(block, n)
+        if (e == "robot") metal(n)
+        samples.position(0)
+        samples.put(block, 0, n)
+    }
+
+    /** A short ringing echo and a little grit: a big machine. */
+    private fun metal(n: Int) {
+        val back = (rate * 0.0085).toInt().coerceIn(1, echo.size - 1)
         for (i in 0 until n) {
-            ring[writeAt] = samples.get(i)
-            writeAt = (writeAt + 1) % RING
-
-            delay += step
-            if (delay < 0) delay += window
-            if (delay >= window) delay -= window
-            var d2 = delay + window / 2
-            if (d2 >= window) d2 -= window
-            // Equal-power cross-fade between the two heads.
-            val g1 = sin(PI * delay / window).toFloat()
-            val g2 = sin(PI * d2 / window).toFloat()
-            var y = tap(delay) * g1 + tap(d2) * g2
-
-            if (e == "robot") {
-                phase += ringHz
-                if (phase > 2 * PI) phase -= 2 * PI
-                y *= (0.3f + 0.7f * sin(phase).toFloat())
-                // Soft clipping, whatever the scale of the samples.
-                val peak = if (abs(y) > 2f) 16000f else 0.6f
-                y = (tanh((y / peak * 1.6f).toDouble()) * peak).toFloat()
-            }
-            samples.put(i, y)
+            val y = block[i] + 0.55f * echo[(echoAt - back + echo.size) % echo.size]
+            echo[echoAt] = y
+            echoAt = (echoAt + 1) % echo.size
+            block[i] = (tanh(y / 14000.0) * 14000.0).toFloat()
         }
     }
 }

@@ -42,15 +42,30 @@ void main() {
     expect(Sticker.naaksuId('n:evil'), null);
   });
 
-  test('delete for everyone: either side can turn it off; in groups the admins', () async {
+  test('a call leaves one line in its chat, and is not an unread message', () async {
+    final db = AppDb.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    CallLogData call(String result, int s) => CallLogData(id: 'c1', peerId: 'ali', video: true, outgoing: false, result: result, ts: 1000, seconds: s);
+    await db.addCall(call('missed', 0));
+    final m = (await db.messageById('call-c1'))!;
+    expect(CallNote.tryParse(m.body)!.title(m.fromMe), 'Missed video call');
+    expect((await db.chat('ali'))!.unread, 0);
+    // The same call told again changes the line, it does not add another.
+    await db.addCall(call('answered', 65));
+    final all = await db.select(db.messages).get();
+    expect(all.length, 1);
+    expect((CallNote.tryParse(all.single.body)!.title(false), CallNote.tryParse(all.single.body)!.seconds), ('Video call', 65));
+  });
+
+  test('delete for everyone: keeping what others delete is the choice of each phone; in groups the admins may delete', () async {
     final db = AppDb.forTesting(NativeDatabase.memory());
     addTearDown(db.close);
     await db.ensureChat('ali');
     expect(await db.mayDeleteForAll('ali', 'me'), true);
-    await db.setKeep('ali', theirs: true);
-    expect(await db.mayDeleteForAll('ali', 'me'), false);
-    await db.setKeep('ali', theirs: false, mine: true);
-    expect(await db.mayDeleteForAll('ali', 'ali'), false);
+    expect(await db.keepsDeleted('ali'), false);
+    await db.setKeep('ali', true);
+    expect(await db.keepsDeleted('ali'), true);
+    expect(await db.mayDeleteForAll('ali', 'me'), true);
     // Groups from before this setting: everyone may.
     expect(GroupPerms.parse('{"edit":"all","send":"admins","add":"all"}').del, 'all');
     expect(GroupPerms.parse(const GroupPerms(del: 'admins').encode()).del, 'admins');

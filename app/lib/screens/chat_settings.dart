@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../widgets/wide_frame.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../data/prefs.dart';
 import '../data/db.dart';
 import '../data/db_chats.dart';
 import '../data/db_social.dart';
@@ -15,6 +16,7 @@ import '../theme.dart';
 import '../widgets/chat_lock.dart';
 import '../widgets/common.dart';
 import '../widgets/files_io.dart' if (dart.library.js_interop) '../widgets/files_web.dart';
+import '../widgets/media_viewer.dart';
 import '../widgets/media_widgets.dart';
 import 'chat_list.dart';
 
@@ -238,17 +240,20 @@ class ChatSettingsSection extends StatelessWidget {
             onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatPrivacyPage(chatId: chatId, title: title))),
           ),
           if (!group)
-            SwitchListTile(
+          ValueListenableBuilder<bool>(
+            valueListenable: Prefs.keepDeleted,
+            builder: (context, all, _) => SwitchListTile(
               secondary: const Icon(Icons.delete_forever_outlined),
               title: Text(tr('Sab ke liye mitana', 'Delete for everyone')),
-              subtitle: Text(c.keepTheirs
-                  ? tr('Doosre ne band kiya hua hai: is chat mein koi message sab ke liye nahi mit sakta', 'They turned it off: nobody can delete messages for everyone in this chat')
+              subtitle: Text(all
+                  ? tr('Settings → Privacy mein sab chats ke liye band hai', 'Off for all chats in Settings → Privacy')
                   : c.keepMine
-                      ? tr('Band: na woh apna bheja hua message aap ke phone se mita sakte hain, na aap un ke phone se', 'Off: neither of you can remove a sent message from the other\'s phone')
-                      : tr('On. Band karne par doosre ko bataya jayega', 'On. If you turn it off, they are told')),
-              value: !(c.keepMine || c.keepTheirs),
-              onChanged: c.keepTheirs && !c.keepMine ? null : (on) => s.sync.setKeep(chatId, !on),
+                      ? tr('Band: doosre jo mitayein, aap ke paas rahega. Un ko nahi bataya jata.', 'Off: what others delete stays with you. They are not told.')
+                      : tr('On: doosre apna bheja hua message aap ke paas se bhi mita sakte hain', 'On: others can also delete what they sent from your phone')),
+              value: !all && !c.keepMine,
+              onChanged: all ? null : (on) => s.sync.setKeep(chatId, !on),
             ),
+          ),
           SwitchListTile(
             secondary: const Icon(Icons.lock_outline_rounded),
             title: Text(tr('Chat lock', 'Chat lock')),
@@ -443,7 +448,7 @@ class ChatMediaScreen extends StatelessWidget {
                 gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 130, mainAxisSpacing: 2, crossAxisSpacing: 2),
                 itemCount: items.length,
                 itemBuilder: (context, i) {
-                  void open() => Navigator.of(context).push(MaterialPageRoute(builder: (_) => MediaViewer(items: items, start: i)));
+                  void open() => openMediaViewer(context, items, i);
                   final (ref, video, _) = items[i];
                   return video
                       ? FittedBox(fit: BoxFit.cover, clipBehavior: Clip.hardEdge, child: VideoTile(media: ref, onOpen: open))

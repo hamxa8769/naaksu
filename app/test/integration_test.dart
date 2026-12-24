@@ -356,6 +356,45 @@ void main() {
     await waitFor(() async => (await bob.db.chat(alice.id))!.peerLiveKey.isEmpty ? true : null, what: 'Alice off on Bob');
   }, timeout: const Timeout(Duration(minutes: 3)));
 
+  test('live typing turned on before the first message; an app off screen shows last seen', () async {
+    if (!reachable) {
+      markTestSkipped('no server at ${Config.server}');
+      return;
+    }
+    final n = Random().nextInt(9000000) + 1000000;
+    final alice = await signUp('Alice', '+92313$n');
+    final bob = await signUp('Bob', '+92314$n');
+    addTearDown(() async {
+      for (final p in [alice, bob]) {
+        await p.sync.stop();
+        await p.db.close();
+      }
+    });
+    await waitFor(() async => alice.sync.isOnline && bob.sync.isOnline ? true : null, what: 'both online');
+    await alice.db.upsertContact(bob.id, '', 'Bob');
+    await bob.db.upsertContact(alice.id, '', 'Alice');
+
+    await alice.sync.setLive(bob.id, true);
+    await waitFor(() async => (await bob.db.chat(alice.id))?.peerLiveKey.isNotEmpty == true ? true : null, what: 'Bob knows');
+    await bob.sync.setLive(alice.id, true);
+    await waitFor(() async => (await alice.db.chat(bob.id))?.peerLiveKey.isNotEmpty == true ? true : null, what: 'Alice knows');
+    for (final (from, to) in [(alice, bob), (bob, alice)]) {
+      from.sync.sendLive(to.id, 'salam');
+      expect(await waitFor(() async => to.sync.live.value[from.id], what: 'live text from ${from.name}'), 'salam');
+    }
+
+    // Bob leaves the app: still connected, but Alice sees "last seen".
+    await alice.sync.openChat(bob.id);
+    await waitFor(() async => alice.sync.presence.value[bob.id]?.online == true ? true : null, what: 'Bob online');
+    bob.sync.setAway(true);
+    await waitFor(() async => alice.sync.presence.value[bob.id]?.online == false ? true : null, what: 'Bob away');
+    expect(alice.sync.presence.value[bob.id]!.lastSeen, greaterThan(DateTime.now().millisecondsSinceEpoch - 60000));
+    await alice.sync.sendText(bob.id, 'phir bhi milta hai');
+    await waitFor(() async => (await msgs(bob, alice.id)).any((m) => m.body == 'phir bhi milta hai') ? true : null, what: 'message while away');
+    bob.sync.setAway(false);
+    await waitFor(() async => alice.sync.presence.value[bob.id]?.online == true ? true : null, what: 'Bob back');
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
   test('a phone woken in the background fetches quietly and is told what is new', () async {
     if (!reachable) {
       markTestSkipped('no server at ${Config.server}');
@@ -713,18 +752,21 @@ void main() {
     await alice.sync.sendText(bob.id, 'wada');
     final m = await waitFor(() async => (await msgs(bob, alice.id)).where((m) => m.body == 'wada').firstOrNull, what: 'message');
 
-    // Bob turns it off: Alice is told, and can no longer take it back.
+    // Bob turns it off: Alice's copy goes, his stays, and nobody is told.
+    await alice.sync.sendText(bob.id, 'raaz');
+    final kept = await waitFor(() async => (await msgs(bob, alice.id)).where((m) => m.body == 'raaz').firstOrNull, what: 'second message');
     await bob.sync.setKeep(alice.id, true);
-    await waitFor(() async => ((await alice.db.chat(bob.id))?.keepTheirs ?? false) ? true : null, what: 'Alice is told');
-    expect((await msgs(alice, bob.id)).any((x) => x.kind == 'system' && x.body.contains('sab ke liye mitana')), isTrue);
-    await alice.sync.deleteForEveryone(bob.id, m.id);
-    await Future<void>.delayed(const Duration(milliseconds: 800));
-    expect((await alice.db.messageById(m.id))!.kind, 'text', reason: 'not deleted on her side either');
-    expect((await bob.db.messageById(m.id))!.kind, 'text');
+    await alice.sync.deleteForEveryone(bob.id, kept.id);
+    expect((await alice.db.messageById(kept.id))!.kind, 'deleted');
+    await alice.sync.sendText(bob.id, 'baad'); // arrives after the delete
+    await waitFor(() async => (await msgs(bob, alice.id)).where((m) => m.body == 'baad').firstOrNull, what: 'the one after');
+    expect((await bob.db.messageById(kept.id))!.body, 'raaz');
+    for (final (p, o) in [(alice, bob), (bob, alice)]) {
+      expect((await msgs(p, o.id)).where((x) => x.kind == 'system'), isEmpty, reason: '${p.name} sees no notice');
+    }
 
     // Back on: deleting works again.
     await bob.sync.setKeep(alice.id, false);
-    await waitFor(() async => (await alice.db.chat(bob.id))!.keepTheirs ? null : true, what: 'on again');
     await bob.sync.react(alice.id, m.id, 'n:love');
     await waitFor(() async => (await alice.db.watchReactions(bob.id).first)[m.id]?.first.emoji == 'n:love' ? true : null, what: 'Naaksu reaction');
     await alice.sync.deleteForEveryone(bob.id, m.id);

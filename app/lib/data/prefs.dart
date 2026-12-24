@@ -10,6 +10,8 @@ class Prefs {
   /// Blue ticks. Off: others do not see when I read their messages, and I do
   /// not see theirs (groups still get them, as on WhatsApp).
   static final readReceipts = ValueNotifier(true);
+  static final recentStickers = ValueNotifier<List<String>>(const []); // newest first
+  static final keepDeleted = ValueNotifier(false); // what others delete for everyone stays here
   static final deliveryReceipts = ValueNotifier(true); // double ticks
 
   /// Who may add me to groups: "all" or "contacts".
@@ -99,6 +101,8 @@ class Prefs {
   static Future<void> load() async {
     readReceipts.value = await _read('readReceipts') != 'off';
     deliveryReceipts.value = await _read('deliveryReceipts') != 'off';
+    recentStickers.value = (await _read('recentStickers') ?? '').split(' ').where((e) => e.isNotEmpty).toList();
+    keepDeleted.value = await _read('keepDeleted') == 'on';
     groupAdd.value = await _read('groupAdd') ?? 'all';
     appLock.value = int.tryParse(await _read('appLock') ?? '') ?? -1;
     autoImage.value = await _read('autoImage') ?? 'always';
@@ -138,6 +142,12 @@ class Prefs {
 
   static Future<void> setReadReceipts(bool v) => setBool(readReceipts, 'readReceipts', v);
   static Future<void> setDeliveryReceipts(bool v) => setBool(deliveryReceipts, 'deliveryReceipts', v);
+  static Future<void> addRecentSticker(String code) async {
+    recentStickers.value = [code, ...recentStickers.value.where((e) => e != code)].take(12).toList();
+    await _write('recentStickers', recentStickers.value.join(' '));
+  }
+
+  static Future<void> setKeepDeleted(bool v) => setBool(keepDeleted, 'keepDeleted', v);
   static Future<void> setGroupAdd(String v) => setString(groupAdd, 'groupAdd', v);
   static Future<void> setEnterSends(bool v) => setBool(enterSends, 'enterSends', v);
 
