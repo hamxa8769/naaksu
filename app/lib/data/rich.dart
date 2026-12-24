@@ -73,13 +73,25 @@ class Poll {
 /// A sticker: a big emoji {e}, or an image (a MediaRef body with "sticker": true).
 class Sticker {
   final String emoji;
-  const Sticker(this.emoji);
-  String encode() => jsonEncode({'e': emoji});
+  final String? naaksu; // one of Naaksu's own ("love"); [emoji] is what older apps show
+  const Sticker(this.emoji, [this.naaksu]);
+  Sticker.ofNaaksu(String id) : this(naaksuPack[id]!, id);
+  String encode() => jsonEncode({'e': emoji, 'n': ?naaksu});
+
+  /// Naaksu's stickers and emoji, each with the plain emoji it stands for.
+  static const naaksuPack = {
+    'salam': '👋', 'love': '❤️', 'laugh': '😂', 'sad': '😢', 'angry': '😡', 'shock': '😮', //
+    'yes': '👍', 'no': '🙅', 'party': '🎉', 'sleep': '😴', 'attack': '⚔️', 'run': '🏃',
+  };
+
+  /// As a reaction, they are written "n:love".
+  static String? naaksuId(String emoji) => emoji.startsWith('n:') && naaksuPack.containsKey(emoji.substring(2)) ? emoji.substring(2) : null;
   static Sticker? tryParse(String body) {
     try {
       final j = (jsonDecode(body) as Map).cast<String, dynamic>();
       final e = j['e'];
-      return e is String && e.isNotEmpty && e.length <= 16 ? Sticker(e) : null;
+      final n = j['n'];
+      return e is String && e.isNotEmpty && e.length <= 16 ? Sticker(e, naaksuPack.containsKey(n) ? n as String : null) : null;
     } catch (_) {
       return null;
     }

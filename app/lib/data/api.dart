@@ -9,6 +9,40 @@ import 'e2e.dart' show KeyServer, KeyStatus;
 import 'media.dart' show BlobServer;
 import '../l10n.dart';
 
+/// An AI model the agent can use. Prices are credits per 1,000 tokens.
+class AiModel {
+  final String id, label, provider;
+  final bool free;
+  final double inPer1k, outPer1k;
+  const AiModel({required this.id, required this.label, required this.provider, required this.free, this.inPer1k = 0, this.outPer1k = 0});
+}
+
+class AiAccount {
+  final double credits;
+  final int freePerDay, freeLeft;
+  final List<AiModel> models;
+  final List<({double credits, String kind, String note, DateTime at})> history;
+  const AiAccount({required this.credits, required this.freePerDay, required this.freeLeft, required this.models, required this.history});
+
+  factory AiAccount.fromJson(Map<String, dynamic> j) {
+    double d(Object? v) => (v as num? ?? 0).toDouble();
+    return AiAccount(
+      credits: d(j['credits']),
+      freePerDay: (j['freePerDay'] ?? 0) as int,
+      freeLeft: (j['freeLeft'] ?? 0) as int,
+      models: [
+        for (final m in (j['models'] as List? ?? const []).cast<Map<String, dynamic>>())
+          AiModel(
+              id: m['id'] as String, label: m['label'] as String, provider: m['provider'] as String, free: m['free'] == true, inPer1k: d(m['inPer1k']), outPer1k: d(m['outPer1k'])),
+      ],
+      history: [
+        for (final h in (j['history'] as List? ?? const []).cast<Map<String, dynamic>>())
+          (credits: d(h['credits']), kind: h['kind'] as String, note: (h['note'] ?? '') as String, at: DateTime.fromMillisecondsSinceEpoch(h['at'] as int)),
+      ],
+    );
+  }
+}
+
 class ApiException implements Exception {
   final int status;
   final String message;
@@ -331,11 +365,14 @@ class Api implements KeyServer, BlobServer {
               })),
           timeout: const Duration(minutes: 2));
 
-  Future<Map<String, dynamic>> agentStep(List<Map<String, dynamic>> messages) async {
+  /// Credits, free questions left today, and the models to choose from.
+  Future<AiAccount> aiAccount() async => AiAccount.fromJson(await _send(_http.get(Config.api('/v1/ai/account'), headers: _headers)));
+
+  Future<Map<String, dynamic>> agentStep(List<Map<String, dynamic>> messages, {String model = 'free'}) async {
     final http.Response r;
     try {
       r = await _http
-          .post(Config.api('/v1/agent/step'), headers: _headers, body: jsonEncode({'messages': messages}))
+          .post(Config.api('/v1/agent/step'), headers: _headers, body: jsonEncode({'messages': messages, 'model': model}))
           .timeout(const Duration(minutes: 3));
     } catch (_) {
       throw ApiException(0, tr('Server tak nahi pohanch sakay. Internet check karein.', 'Cannot reach the server. Check your internet.'));

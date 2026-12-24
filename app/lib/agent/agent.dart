@@ -30,6 +30,28 @@ class AgentController {
   final AgentTools tools;
   AgentController(this.api, this.tools);
 
+  /// The model chosen for smart mode, and what the account has left.
+  final model = ValueNotifier('free');
+  final account = ValueNotifier<AiAccount?>(null);
+
+  Future<void> refreshAccount() async {
+    try {
+      final a = await api.aiAccount();
+      account.value = a;
+      if (!a.models.any((m) => m.id == model.value)) model.value = 'free';
+    } catch (e) {
+      debugPrint('ai account: $e');
+    }
+  }
+
+  /// Another model starts a fresh conversation: each provider signs its own
+  /// turns, and would refuse the other's.
+  void setModel(String id) {
+    if (model.value == id) return;
+    model.value = id;
+    _history.clear();
+  }
+
   final items = ValueNotifier<List<AgentItem>>([]);
   final busy = ValueNotifier(false);
 
@@ -83,14 +105,27 @@ class AgentController {
   // ---------------- smart mode (online AI via the server) ----------------
 
   Future<void> _smart(String text) async {
+    try {
+      await _smartSteps(text);
+    } on ApiException {
+      // Not answered: asking again must not send it twice.
+      if (_history.isNotEmpty && _history.last['role'] == 'user') _history.removeLast();
+      rethrow;
+    } finally {
+      unawaited(refreshAccount());
+    }
+  }
+
+  Future<void> _smartSteps(String text) async {
     _history.add({
       'role': 'user',
       'content': [
         {'type': 'text', 'text': text},
+        {'type': 'text', 'text': '(Phone time: ${_phoneTime()})'}, // so "at 5" can be worked out
       ],
     });
     for (var step = 0; step < _maxSteps; step++) {
-      final resp = await api.agentStep(_history);
+      final resp = await api.agentStep(_history, model: model.value);
       final content = (resp['content'] as List).cast<Map<String, dynamic>>();
       _history.add({'role': 'assistant', 'content': content});
       for (final b in content) {
@@ -121,11 +156,21 @@ class AgentController {
     _add(AgentItem('error', tr('Bohat qadam ho gaye, yahin rok diya. Dobara thora wazeh likhein.', 'That took too many steps, so it stopped here. Please ask again a little more clearly.')));
   }
 
+  static String _phoneTime() {
+    final n = DateTime.now();
+    return '${const ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][n.weekday - 1]} ${n.toIso8601String().substring(0, 16).replaceFirst('T', ' ')}';
+  }
+
+  /// A line from outside a question: a reminder that came due.
+  void note(String text) => _add(AgentItem('assistant', text));
+
   static String _toolLabel(String name, Map<String, dynamic> input) => switch (name) {
         'list_chats' => tr('Chats dekh raha hoon…', 'Looking at your chats…'),
         'find_contact' => tr('"${input['query']}" dhoond raha hoon…', 'Looking for "${input['query']}"…'),
         'read_messages' => tr('Messages parh raha hoon…', 'Reading messages…'),
         'search_messages' => tr('"${input['query']}" talaash kar raha hoon…', 'Searching for "${input['query']}"…'),
+        'list_tasks' => tr('Tasks dekh raha hoon…', 'Looking at your tasks…'),
+        'cancel_task' => tr('Task hata raha hoon…', 'Removing the task…'),
         'list_statuses' => tr('Status dekh raha hoon…', 'Looking at status updates…'),
         _ => '$name…',
       };

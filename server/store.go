@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -64,6 +65,9 @@ func OpenStore(path string) (*Store, error) {
 	}
 	if err == nil {
 		err = s.migrateAdmin()
+	}
+	if err == nil {
+		err = s.migrateCredits()
 	}
 	if err != nil {
 		db.Close()
@@ -137,6 +141,23 @@ func randomDigits(n int) string {
 }
 
 func nowMs() int64 { return time.Now().UnixMilli() }
+
+var lastStamp atomic.Int64
+
+// stampMs is the time given to a message. Never the same twice, and always
+// later than the one before: two messages in the same millisecond would
+// otherwise have no order, and could arrive swapped.
+func stampMs() int64 {
+	for {
+		last, now := lastStamp.Load(), nowMs()
+		if now <= last {
+			now = last + 1
+		}
+		if lastStamp.CompareAndSwap(last, now) {
+			return now
+		}
+	}
+}
 
 // ---- auth ----
 

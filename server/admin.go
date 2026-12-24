@@ -115,6 +115,9 @@ func (s *Server) routesForAdmin(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/admin/reports/{id}", s.adminOnly(s.adminReportStatus))
 	mux.HandleFunc("GET /v1/admin/support", s.adminOnly(s.adminSupport))
 	mux.HandleFunc("GET /v1/admin/settings", s.adminOnly(s.adminSettings))
+	mux.HandleFunc("GET /v1/admin/ai", s.adminOnly(s.adminAI))
+	mux.HandleFunc("PUT /v1/admin/ai", s.adminOnly(s.adminSetAI))
+	mux.HandleFunc("POST /v1/admin/users/{id}/credits", s.adminOnly(s.adminCredits))
 }
 
 func (s *Server) adminLogin(w http.ResponseWriter, r *http.Request) {
@@ -202,9 +205,12 @@ func (s *Server) adminUser(w http.ResponseWriter, r *http.Request) {
 	if support == nil {
 		support = []SupportRow{}
 	}
+	bal, _ := s.store.Credits(id)
+	ledger, _ := s.store.Ledger(id, 30)
 	u.LastSeen = s.lastSeenNow(id, u.LastSeen)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"user": u, "banned": s.store.IsBanned(id), "reports": reports, "support": support, "devices": s.hub.deviceCount(id),
+		"credits": float64(bal) / microPerCredit, "ledger": ledger,
 	})
 }
 

@@ -689,4 +689,48 @@ void main() {
     final t = (await alice.db.messageById(third.id))!;
     expect((t.status, t.deliveredAt), (MsgStatus.sent, null), reason: 'one tick only');
   }, timeout: const Timeout(Duration(minutes: 2)));
+
+  test('delete for everyone turned off, Naaksu reactions, and the AI account', () async {
+    if (!reachable) {
+      markTestSkipped('no server at ${Config.server}');
+      return;
+    }
+    final n = Random().nextInt(9000000) + 1000000;
+    final alice = await signUp('Alice', '+92326$n');
+    final bob = await signUp('Bob', '+92327$n');
+    addTearDown(() async {
+      for (final p in [alice, bob]) {
+        await p.sync.stop();
+        await p.db.close();
+      }
+    });
+    for (final p in [alice, bob]) {
+      await waitFor(() async => p.sync.isOnline, what: '${p.name} online');
+    }
+    await alice.db.upsertContact(bob.id, '', 'Bob');
+    await bob.db.upsertContact(alice.id, '', 'Alice');
+
+    await alice.sync.sendText(bob.id, 'wada');
+    final m = await waitFor(() async => (await msgs(bob, alice.id)).where((m) => m.body == 'wada').firstOrNull, what: 'message');
+
+    // Bob turns it off: Alice is told, and can no longer take it back.
+    await bob.sync.setKeep(alice.id, true);
+    await waitFor(() async => ((await alice.db.chat(bob.id))?.keepTheirs ?? false) ? true : null, what: 'Alice is told');
+    expect((await msgs(alice, bob.id)).any((x) => x.kind == 'system' && x.body.contains('sab ke liye mitana')), isTrue);
+    await alice.sync.deleteForEveryone(bob.id, m.id);
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    expect((await alice.db.messageById(m.id))!.kind, 'text', reason: 'not deleted on her side either');
+    expect((await bob.db.messageById(m.id))!.kind, 'text');
+
+    // Back on: deleting works again.
+    await bob.sync.setKeep(alice.id, false);
+    await waitFor(() async => (await alice.db.chat(bob.id))!.keepTheirs ? null : true, what: 'on again');
+    await bob.sync.react(alice.id, m.id, 'n:love');
+    await waitFor(() async => (await alice.db.watchReactions(bob.id).first)[m.id]?.first.emoji == 'n:love' ? true : null, what: 'Naaksu reaction');
+    await alice.sync.deleteForEveryone(bob.id, m.id);
+    await waitFor(() async => (await bob.db.messageById(m.id))!.kind == 'deleted' ? true : null, what: 'deleted for both');
+
+    final acc = await alice.sync.api.aiAccount();
+    expect((acc.credits, acc.freeLeft), (0.0, acc.freePerDay));
+  }, timeout: const Timeout(Duration(minutes: 2)));
 }

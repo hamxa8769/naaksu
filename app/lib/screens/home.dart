@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../widgets/companion.dart';
+import 'agent_extras.dart';
 
 import '../data/notify.dart';
 import '../data/session.dart';
@@ -52,6 +53,10 @@ class _HomeScreenState extends State<HomeScreen> {
     Notify.launchedFor = null;
     if (!mounted) return;
     Navigator.of(context).popUntil((r) => r.isFirst);
+    if (chatId == Notify.agentPayload) {
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NaaksuChatScreen()));
+      return;
+    }
     openChat(context, chatId);
   }
   String _query = '';
@@ -226,19 +231,19 @@ class _HomeScreenState extends State<HomeScreen> {
         const AgentTab(),
       ]),
       floatingActionButton: switch (_tab) {
-        0 => FloatingActionButton(
+        0 => MascotPerch(id: 'new_chat', child: FloatingActionButton(
             tooltip: tr('Nayi chat', 'New chat'),
             onPressed: () => _newMenu(context),
             child: const Icon(Icons.add_comment_rounded),
-          ),
-        1 => FloatingActionButton(
+          )),
+        1 => MascotPerch(id: 'new_chat', child: FloatingActionButton(
             tooltip: 'Status',
             onPressed: () => composeStatus(context),
             child: const Icon(Icons.camera_alt_rounded),
-          ),
+          )),
         _ => null,
       },
-      bottomNavigationBar: desktop ? null : NavigationBar(
+      bottomNavigationBar: desktop ? null : MascotPerch(id: 'nav', child: NavigationBar(
         selectedIndex: _tab,
         onDestinationSelected: (i) => setState(() {
           _tab = i;
@@ -250,7 +255,7 @@ class _HomeScreenState extends State<HomeScreen> {
           NavigationDestination(icon: Icon(Icons.call_outlined), selectedIcon: Icon(Icons.call_rounded), label: 'Calls'),
           NavigationDestination(icon: Icon(Icons.auto_awesome_outlined), selectedIcon: Icon(Icons.auto_awesome_rounded), label: 'Agent'),
         ],
-      ),
+      )),
     );
   }
 

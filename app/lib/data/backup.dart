@@ -155,6 +155,12 @@ class BackupService {
     }
   }
 
+  /// A backup as a file, to keep wherever the person likes.
+  Future<Uint8List> makeFile(BackupKey k) => BackupFile.create(db, userId, k);
+
+  Future<int> restoreFile(Uint8List file, String password) async =>
+      BackupFile.restore(db, userId, file, await BackupKey.derive(password, BackupFile.saltOf(file)));
+
   /// Once a day, quietly, if the user turned backups on. A failure is tried
   /// again the next time the app opens.
   Future<void> autoRun() async {

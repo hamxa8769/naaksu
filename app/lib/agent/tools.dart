@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 
 import '../calls/call_manager.dart';
 import '../data/db.dart';
+import '../data/db_chats.dart';
 import '../data/db_social.dart';
 import '../data/sync.dart';
 import '../l10n.dart';
@@ -27,7 +28,11 @@ class AgentTools {
   final String myId;
   AgentTools(this.db, this.sync, this.calls, this.myId);
 
-  static const actions = {'send_message', 'start_call', 'create_group', 'post_status'};
+  static const actions = {'send_message', 'start_call', 'create_group', 'post_status', 'schedule_task'};
+
+  /// Set by [AgentTasks], which keeps the list and wakes up on time.
+  Future<void> Function(String what, DateTime at, String repeat, bool reminder)? onSchedule;
+  Future<void> Function(String id)? onCancel;
 
   /// Runs one tool. Returns (result text, isError).
   Future<(String, bool)> run(String name, Map<String, dynamic> input, Approve approve) async {
@@ -42,6 +47,9 @@ class AgentTools {
         'start_call' => await _call(_str(input, 'chat_id'), input['video'] == true, approve),
         'create_group' => await _group(_str(input, 'name'), (input['member_ids'] as List? ?? []).cast<String>(), approve),
         'post_status' => await _status(_str(input, 'text'), approve),
+        'schedule_task' => await _schedule(input, approve),
+        'list_tasks' => await _tasks(),
+        'cancel_task' => await _cancel(_str(input, 'task_id')),
         _ => throw ArgumentError('unknown tool $name'),
       };
       return (jsonEncode(result), false);
@@ -149,6 +157,31 @@ class AgentTools {
     if (SocialDb.isGroupId(chatId) ? await db.group(chatId) == null : await db.contact(chatId) == null) {
       throw ArgumentError('Unknown chat_id. Use find_contact first.');
     }
+  }
+
+  Future<Object> _schedule(Map<String, dynamic> input, Approve approve) async {
+    final what = _str(input, 'what');
+    final at = DateTime.tryParse(_str(input, 'at').replaceFirst(' ', 'T'));
+    if (at == null) throw ArgumentError('at must look like "2026-12-24 17:00" (the phone\'s own time)');
+    if (at.isBefore(DateTime.now())) throw ArgumentError('That time has passed. The phone\'s time is ${_when(DateTime.now().millisecondsSinceEpoch)}.');
+    final repeat = const {'daily', 'weekly'}.contains(input['repeat']) ? input['repeat'] as String : 'none';
+    final reminder = input['kind'] != 'task';
+    final when = '${_when(at.millisecondsSinceEpoch)}${switch (repeat) { 'daily' => tr(' · rozana', ' · every day'), 'weekly' => tr(' · har hafte', ' · every week'), _ => '' }}';
+    final title = reminder ? tr('Yaad dilana', 'Set a reminder') : tr('Waqt par kaam karna', 'Schedule a task');
+    if (!await approve(AgentAction('schedule_task', title, '$what\n$when'))) return _declined;
+    if (onSchedule == null) throw StateError('Tasks are not available here.');
+    await onSchedule!(what, at, repeat, reminder);
+    return {'result': 'Saved for $when.'};
+  }
+
+  Future<Object> _tasks() async => [
+        for (final t in await db.jobs()) {'task_id': t.id, 'what': t.what, 'at': _when(t.at), 'repeat': t.repeat, 'kind': t.reminder ? 'reminder' : 'task'},
+      ];
+
+  Future<Object> _cancel(String id) async {
+    if (!(await db.jobs()).any((t) => t.id == id)) throw ArgumentError('Unknown task_id. Use list_tasks first.');
+    await onCancel?.call(id);
+    return {'result': 'Removed.'};
   }
 
   static const _declined = {'result': 'The user declined. Do not retry this action.'};

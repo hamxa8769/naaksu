@@ -1,6 +1,8 @@
 import 'package:drift/drift.dart';
 
 import 'db.dart';
+import 'db_social.dart';
+import 'group_rules.dart';
 import 'media.dart';
 
 /// How each chat is kept: archived, muted, favourite, locked, its wallpaper,
@@ -27,6 +29,23 @@ extension ChatsDb on AppDb {
   Future<void> setTimer(String id, int seconds) => _set([id], ChatsCompanion(timer: Value(seconds)));
   Future<void> setReadReceipts(String id, int v) => _set([id], ChatsCompanion(readReceipts: Value(v)));
   Future<void> setDeliveryReceipts(String id, int v) => _set([id], ChatsCompanion(deliveryReceipts: Value(v)));
+  Future<void> setKeep(String id, {bool? mine, bool? theirs}) => _set([
+        id
+      ], ChatsCompanion(keepMine: mine == null ? const Value.absent() : Value(mine), keepTheirs: theirs == null ? const Value.absent() : Value(theirs)));
+
+  /// May messages in this chat be deleted for everyone by [userId]?
+  Future<bool> mayDeleteForAll(String chatId, String userId) async {
+    if (chatId.startsWith('g_')) return (await group(chatId))?.canDeleteForAll(userId) ?? true;
+    final c = await chat(chatId);
+    return c == null || !(c.keepMine || c.keepTheirs);
+  }
+
+  // ---- the agent's tasks ----
+  Stream<List<AgentJob>> watchJobs() => (select(agentJobs)..orderBy([(j) => OrderingTerm.asc(j.at)])).watch();
+  Future<List<AgentJob>> jobs() => (select(agentJobs)..orderBy([(j) => OrderingTerm.asc(j.at)])).get();
+  Future<void> saveJob(AgentJob j) => into(agentJobs).insertOnConflictUpdate(j);
+  Future<void> removeJob(String id) => (delete(agentJobs)..where((j) => j.id.equals(id))).go();
+
   Future<void> setLastSeenRule(String id, int v) => _set([id], ChatsCompanion(lastSeenRule: Value(v)));
 
   /// Live typing: my key ('' = off) and the other person's ('' = they are off).

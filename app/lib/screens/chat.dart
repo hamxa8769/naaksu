@@ -18,6 +18,7 @@ import '../data/db_social.dart';
 import '../data/group_rules.dart';
 import '../data/rich.dart';
 import '../widgets/rich_widgets.dart';
+import '../widgets/naaksu_stickers.dart';
 import 'package:geolocator/geolocator.dart';
 import '../data/media.dart';
 import '../data/session.dart';
@@ -931,7 +932,7 @@ class _ChatScreenState extends State<ChatScreen> {
               leading: Avatar(name: _nameOf(r.userId, contacts), seed: r.userId, size: 40, photo: contacts[r.userId]?.photo ?? ''),
               title: Text(r.userId == _s.myId ? tr('Aap', 'You') : _nameOf(r.userId, contacts)),
               subtitle: r.userId == _s.myId ? Text(tr('Hatane ke liye tap karein', 'Tap to remove')) : null,
-              trailing: Text(r.emoji, style: const TextStyle(fontSize: 24)),
+              trailing: EmojiView(r.emoji),
               onTap: r.userId == _s.myId
                   ? () {
                       _s.sync.react(widget.peerId, m.id, '');
@@ -1032,12 +1033,16 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _delete(List<Message> msgs) async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    final forAll = msgs.isNotEmpty &&
+    final recent = msgs.isNotEmpty &&
         msgs.every((m) => m.fromMe && m.kind != 'deleted' && now - m.ts < const Duration(hours: 48).inMilliseconds);
+    final allowed = await _s.db.mayDeleteForAll(widget.peerId, _s.myId);
+    final forAll = recent && allowed;
+    if (!mounted) return;
     final choice = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(msgs.length == 1 ? tr('Message delete karein?', 'Delete message?') : tr('${msgs.length} messages delete karein?', 'Delete ${msgs.length} messages?')),
+        content: recent && !allowed ? Text(tr('Is chat mein "sab ke liye mitana" band hai.', '"Delete for everyone" is turned off in this chat.')) : null,
         actionsOverflowDirection: VerticalDirection.up,
         actionsOverflowButtonSpacing: 4,
         actions: [
@@ -1728,10 +1733,13 @@ class _ReactionChips extends StatelessWidget {
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: Theme.of(context).scaffoldBackgroundColor, width: 1.5),
         ),
-        child: Text(
-          counts.entries.map((e) => e.value > 1 ? '${e.key}${e.value}' : e.key).join(' '),
-          style: const TextStyle(fontSize: 13),
-        ),
+        child: Wrap(spacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          for (final e in counts.entries)
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              EmojiView(e.key, size: Sticker.naaksuId(e.key) == null ? 13 : 16),
+              if (e.value > 1) Text('${e.value}', style: const TextStyle(fontSize: 12)),
+            ]),
+        ]),
       ),
     );
   }
@@ -1765,13 +1773,14 @@ class _ReactionStrip extends StatelessWidget {
 
 /// A full set of emoji to react with.
 class _EmojiGrid extends StatelessWidget {
+  static final _naaksu = [for (final id in Sticker.naaksuPack.keys) 'n:$id'];
   const _EmojiGrid();
 
   static const all = '😀😃😄😁😆😅🤣😂🙂😉😊😇🥰😍🤩😘😗😚😋😛😜🤪😝🤗🤭🤫🤔🤐🤨😐😑😶😏😒🙄😬😮‍💨🤥😌😔😪🤤😴😷🤒🤕🤢🤮🥵🥶🥴😵🤯🤠🥳😎🤓🧐😕😟🙁😮😯😲😳🥺😦😧😨😰😥😢😭😱😖😣😞😓😩😫🥱😤😡😠🤬😈💀💩🤡👻👽🤖😺😸😹😻😼😽🙀😿😾🙈🙉🙊💋💌💘💝💖💗💓💞💕💟❣️💔❤️🧡💛💚💙💜🤎🖤🤍💯💢💥💫💦💨🕳️💬💭💤👋🤚🖐️✋🖖👌🤌🤏✌️🤞🤟🤘🤙👈👉👆🖕👇☝️👍👎✊👊🤛🤜👏🙌👐🤲🤝🙏✍️💪🦾🫶🌹🌸🌺🌻🌷🍀🍁🔥⭐🌟✨⚡🌈☀️🌙🎉🎊🎈🎁🏆⚽🏏🎵🎶☕🍵🍕🍔🍟🍰🎂🍫🍎🍉🇵🇰✅❌❓❗';
 
   @override
   Widget build(BuildContext context) {
-    final emoji = all.characters.toList();
+    final emoji = [..._naaksu, ...all.characters];
     return SafeArea(
       child: SizedBox(
         height: 320,
@@ -1782,7 +1791,7 @@ class _EmojiGrid extends StatelessWidget {
           itemBuilder: (_, i) => InkWell(
             borderRadius: BorderRadius.circular(10),
             onTap: () => Navigator.pop(context, emoji[i]),
-            child: Center(child: Text(emoji[i], style: const TextStyle(fontSize: 26))),
+            child: Center(child: EmojiView(emoji[i], size: 26)),
           ),
         ),
       ),

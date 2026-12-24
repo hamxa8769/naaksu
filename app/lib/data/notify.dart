@@ -6,6 +6,8 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart' hi
 import 'package:flutter_local_notifications/flutter_local_notifications.dart' as ln show Message;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import 'package:timezone/timezone.dart' as tz;
+
 import '../l10n.dart';
 import 'bg_sync.dart';
 import 'db.dart';
@@ -221,6 +223,51 @@ class Notify {
       );
     }
   }
+
+  // ---- the agent's tasks ----
+
+  /// What a tap on one of these opens.
+  static const agentPayload = 'naaksu:agent';
+
+  static NotificationDetails get _taskDetails => NotificationDetails(
+        android: AndroidNotificationDetails('agent', tr('Agent ke kaam aur yaad-dihaniyan', 'Agent tasks and reminders'),
+            importance: Importance.high, priority: Priority.high, category: AndroidNotificationCategory.reminder, color: const Color(0xFFE63946)),
+        iOS: const DarwinNotificationDetails(),
+        windows: const WindowsNotificationDetails(),
+      );
+
+  static Future<void> showTask(String id, String title, String body) async {
+    if (!_ready) return;
+    try {
+      await _p.show(id: idFor('task:$id'), title: title, body: body, notificationDetails: _taskDetails, payload: agentPayload);
+    } catch (e) {
+      debugPrint('task notification: $e');
+    }
+  }
+
+  /// Hands a reminder to the phone, which shows it even if the app is
+  /// closed. False where the system cannot (then the open app shows it).
+  static Future<bool> scheduleTask(String id, String title, String body, DateTime at, {String repeat = 'none'}) async {
+    if (!_ready || (defaultTargetPlatform != TargetPlatform.android && defaultTargetPlatform != TargetPlatform.iOS)) return false;
+    try {
+      await _p.zonedSchedule(
+        id: idFor('task:$id'),
+        title: title,
+        body: body,
+        scheduledDate: tz.TZDateTime.from(at, tz.UTC),
+        notificationDetails: _taskDetails,
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle, // no "exact alarm" permission needed
+        matchDateTimeComponents: switch (repeat) { 'daily' => DateTimeComponents.time, 'weekly' => DateTimeComponents.dayOfWeekAndTime, _ => null },
+        payload: agentPayload,
+      );
+      return true;
+    } catch (e) {
+      debugPrint('schedule task: $e');
+      return false;
+    }
+  }
+
+  static Future<void> cancelTask(String id) => cancelChat('task:$id');
 
   static bool isMutedNow(Chat c) => c.mutedUntil > DateTime.now().millisecondsSinceEpoch;
 }

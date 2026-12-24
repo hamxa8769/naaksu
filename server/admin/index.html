@@ -73,6 +73,7 @@
     <button data-tab="users">Users</button>
     <button data-tab="reports">Reports</button>
     <button data-tab="support">Support chats</button>
+    <button data-tab="ai">AI &amp; credits</button>
     <button data-tab="settings">Server settings</button>
     <div class="bottom"><button id="logout">Log out</button></div>
   </nav>
@@ -123,7 +124,7 @@ document.querySelectorAll('nav [data-tab]').forEach(b => b.onclick = () => show(
 function show(tab) {
   document.querySelectorAll('nav [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   closeDrawer();
-  ({ overview, users, reports, support, settings })[tab]().catch(err => { $('#main').replaceChildren(h('p', { class: 'err' }, err.message)); });
+  ({ overview, users, reports, support, ai, settings })[tab]().catch(err => { $('#main').replaceChildren(h('p', { class: 'err' }, err.message)); });
 }
 function page(title, sub, ...body) { $('#main').replaceChildren(h('h1', {}, title), h('p', { class: 'sub' }, sub), ...body); }
 
@@ -190,6 +191,10 @@ async function openUser(id) {
         ? h('button', { class: 'btn ok', onclick: () => act(`/v1/admin/users/${id}/ban`, { on: false }, id) }, 'Unban')
         : h('button', { class: 'btn', onclick: () => confirm('Ban this account? They are signed out at once.') && act(`/v1/admin/users/${id}/ban`, { on: true, reason: reason.value }, id) }, 'Ban'),
       h('button', { class: 'btn ghost', style: 'color:var(--crimson)', onclick: () => confirm('Delete this account and everything the server keeps about it? This cannot be undone.') && del(id) }, 'Delete account')),
+    h('h3', {}, `AI credits: ${fmt(j.credits)}`),
+    creditForm(id),
+    j.ledger.length ? h('table', {}, j.ledger.map(l => h('tr', {}, h('td', {}, when(l.at)), h('td', {}, l.kind === 'grant' ? 'Added' : 'Used', l.note ? ' · ' + l.note : ''),
+      h('td', { style: 'text-align:right' }, (l.delta > 0 ? '+' : '') + fmt(l.delta / 1000))))) : h('div', { class: 'empty' }, 'No credit history'),
     privacyNote(),
     h('h3', {}, `Reports about this person (${j.reports.length})`),
     j.reports.length ? j.reports.map(r => h('div', { class: 'card', style: 'margin-bottom:10px' },
@@ -224,6 +229,55 @@ async function support() {
       h('div', { class: 'row', style: 'margin:0 0 8px;align-items:center' }, h('span', {}, when(sp.createdAt)),
         h('button', { class: 'btn ghost', onclick: () => openUser(sp.userId) }, 'From: ' + sp.userId)),
       sp.note ? h('p', {}, sp.note) : '', chatView(sp.messages))) : h('div', { class: 'empty' }, 'Nothing sent to support yet'));
+}
+
+const fmt = n => Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 });
+
+function creditForm(id) {
+  const n = h('input', { type: 'number', step: '1', placeholder: 'Credits (minus takes back)', style: 'width:210px' });
+  const note = h('input', { placeholder: 'Note (the user sees it)', maxlength: '200', style: 'width:210px' });
+  return h('div', { class: 'row' }, n, note, h('button', { class: 'btn ok', onclick: () => {
+    const c = parseInt(n.value, 10);
+    if (!c) return alert('Enter a whole number of credits');
+    act(`/v1/admin/users/${id}/credits`, { credits: c, note: note.value }, id);
+  } }, 'Add credits'));
+}
+
+async function ai() {
+  const { config, keys, totals, freeModel } = await api('/v1/admin/ai');
+  const card = (n, l) => h('div', { class: 'card' }, h('div', { class: 'n' }, n), h('div', { class: 'l' }, l));
+  const usd = m => '$' + (m / 1e6).toFixed(2);
+  const free = h('input', { type: 'number', min: '0', max: '400', value: config.freePerDay, style: 'width:120px' });
+  const names = { gemini: 'Gemini (Google)', grok: 'Grok (xAI)', qwen: 'Qwen (Alibaba Cloud)' };
+  const envs = { gemini: 'GEMINI_PAID_API_KEY or GEMINI_API_KEY', grok: 'XAI_API_KEY', qwen: 'DASHSCOPE_API_KEY' };
+  const forms = config.models.map(m => {
+    const f = {
+      label: h('input', { value: m.label, maxlength: '40' }), model: h('input', { value: m.model, placeholder: 'Exact name from the provider' }),
+      inPrice: h('input', { type: 'number', min: '0', step: '0.01', value: m.inPrice / 1e6 }), outPrice: h('input', { type: 'number', min: '0', step: '0.01', value: m.outPrice / 1e6 }),
+      markup: h('input', { type: 'number', min: '0', max: '1000', value: m.markup }), enabled: h('input', { type: 'checkbox', style: 'width:auto' }),
+    };
+    f.enabled.checked = m.enabled;
+    f.enabled.disabled = !keys[m.id] && !m.enabled;
+    const el = h('div', { class: 'card', style: 'margin-bottom:12px' },
+      h('div', { class: 'row', style: 'margin:0 0 12px;align-items:center;justify-content:space-between' }, h('b', {}, names[m.id]),
+        keys[m.id] ? h('label', {}, f.enabled, ' On for users') : h('span', { class: 'pill amber' }, 'No key: set ' + envs[m.id] + ' on the server')),
+      h('div', { class: 'kv', style: 'align-items:center' }, h('div', {}, 'Name users see'), f.label, h('div', {}, 'Model name'), f.model,
+        h('div', {}, 'Input, $ per 1M tokens'), f.inPrice, h('div', {}, 'Output, $ per 1M tokens'), f.outPrice, h('div', {}, 'Your markup, %'), f.markup));
+    return { id: m.id, f, el };
+  });
+  const save = async () => {
+    const micro = i => Math.round(Number(i.value) * 1e6);
+    const body = { freePerDay: Number(free.value), models: forms.map(({ id, f }) => ({ id, label: f.label.value.trim(), model: f.model.value.trim(),
+      inPrice: micro(f.inPrice), outPrice: micro(f.outPrice), markup: Math.round(Number(f.markup.value)), enabled: f.enabled.checked })) };
+    try { await api('/v1/admin/ai', { method: 'PUT', body: JSON.stringify(body) }); alert('Saved'); ai(); } catch (e) { alert(e.message); }
+  };
+  page('AI & credits', '1 credit = $0.001. Users pay the provider\'s token price plus your markup.',
+    h('div', { class: 'cards', style: 'margin-bottom:18px' }, card(usd(totals.granted), 'Credits given'), card(usd(totals.charged), 'Used by people'),
+      card(usd(totals.cost), 'What providers cost you'), card(usd(totals.charged - totals.cost), 'Difference')),
+    h('div', { class: 'card', style: 'margin-bottom:12px' }, h('b', {}, 'Free: ' + (freeModel || 'off')), h('div', { class: 'row', style: 'align-items:center' }, 'Free questions per person per day', free)),
+    forms.map(x => x.el),
+    h('div', { class: 'note' }, 'Copy prices from each provider\'s own pricing page and check them now and then: when a provider raises a price, change it here or you pay the difference.'),
+    h('button', { class: 'btn', onclick: save }, 'Save'));
 }
 
 async function settings() {

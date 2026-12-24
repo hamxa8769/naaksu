@@ -11,6 +11,8 @@ import '../data/session.dart';
 import '../l10n.dart';
 import '../theme.dart';
 import '../widgets/chat_lock.dart';
+import '../widgets/companion.dart' show MascotHub, MascotPerch;
+import 'agent_extras.dart' show MascotFace, NaaksuChatScreen;
 import '../widgets/chat_pane.dart';
 import '../widgets/update_ui.dart';
 import '../widgets/common.dart';
@@ -150,7 +152,7 @@ class _ChatListState extends State<ChatList> {
                 if (widget.shelf == ChatShelf.main) const SliverToBoxAdapter(child: UpdateBanner()),
                 if (main && q.isEmpty)
                   SliverToBoxAdapter(
-                    child: SingleChildScrollView(
+                    child: MascotPerch(id: 'filters', child: SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
                       child: Row(children: [
@@ -171,6 +173,16 @@ class _ChatListState extends State<ChatList> {
                             ),
                           ),
                       ]),
+                    )),
+                  ),
+                if (main && q.isEmpty && _filter == ChatFilter.all && MascotHub.shown.value)
+                  SliverToBoxAdapter(
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                      leading: const MascotFace(size: 52),
+                      title: const Text('Naaksu', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600)),
+                      subtitle: Text(tr('Aap ka AI saathi: poochein, ya kaam dein', 'Your AI buddy: ask me, or give me a task'), maxLines: 1, overflow: TextOverflow.ellipsis),
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NaaksuChatScreen())),
                     ),
                   ),
                 if (main && q.isEmpty && _filter == ChatFilter.all && locked > 0)

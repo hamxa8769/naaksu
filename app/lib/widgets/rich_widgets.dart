@@ -10,6 +10,7 @@ import '../data/session.dart';
 import '../l10n.dart';
 import '../theme.dart';
 import 'common.dart';
+import 'naaksu_stickers.dart';
 import '../screens/group.dart' show askText;
 
 // =====================================================================
@@ -178,7 +179,7 @@ class StickerView extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.all(4),
-        child: Text(sticker.emoji, style: const TextStyle(fontSize: 96, height: 1.1)),
+        child: sticker.naaksu != null ? NaaksuStickerView(id: sticker.naaksu!) : Text(sticker.emoji, style: const TextStyle(fontSize: 96, height: 1.1)),
       );
 }
 
@@ -223,13 +224,25 @@ Future<Sticker?> pickSticker(BuildContext context) => showModalBottomSheet<Stick
       context: context,
       showDragHandle: true,
       builder: (ctx) => DefaultTabController(
-        length: Sticker.packs.length,
+        length: Sticker.packs.length + 1,
         child: SizedBox(
           height: 340,
           child: Column(children: [
-            TabBar(isScrollable: true, tabs: [for (final name in Sticker.packs.keys) Tab(text: name)]),
+            TabBar(isScrollable: true, tabs: [const Tab(text: 'Naaksu'), for (final name in Sticker.packs.keys) Tab(text: name)]),
             Expanded(
               child: TabBarView(children: [
+                GridView.extent(
+                  maxCrossAxisExtent: 120,
+                  padding: const EdgeInsets.all(12),
+                  children: [
+                    for (final id in Sticker.naaksuPack.keys)
+                      InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () => Navigator.pop(ctx, Sticker.ofNaaksu(id)),
+                        child: Center(child: IgnorePointer(child: NaaksuStickerView(id: id, size: 92))),
+                      ),
+                  ],
+                ),
                 for (final pack in Sticker.packs.values)
                   GridView.count(
                     crossAxisCount: 4,

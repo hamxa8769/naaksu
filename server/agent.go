@@ -37,7 +37,8 @@ The user usually writes in Roman Urdu (Urdu in Latin letters) or English. Reply 
 How to work:
 - Use the tools to look things up; never invent messages, names or numbers.
 - To find a person or group, call find_contact first and use the id it returns.
-- Actions (send_message, start_call, create_group, post_status) are shown to the user for approval before they happen. Call the tool directly; do not ask "should I?" in text first. If the user declines, accept that and do not retry the same action.
+- Actions (send_message, start_call, create_group, post_status, schedule_task) are shown to the user for approval before they happen. Call the tool directly; do not ask "should I?" in text first. If the user declines, accept that and do not retry the same action.
+- For anything later ("remind me", "tomorrow at 5", "every morning"), use schedule_task. The user's message carries the phone's current time; work the time out from it. Use kind "reminder" to tell the user something, "task" when you should look something up or prepare something then.
 - When you write a message for the user to send, write it as the user would, in their voice and language.
 - Keep summaries short: who said what, what needs a reply.
 - Write plain text only: no markdown (no asterisks, headings or bullet symbols). The app shows your words as they are.`
@@ -71,6 +72,16 @@ var agentTools = []anthropic.BetaToolUnionParam{
 			"name":       map[string]any{"type": "string"},
 			"member_ids": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 		}, "name", "member_ids"),
+	agentTool("schedule_task", "Remind the user of something, or do a task, at a later time. The user approves it first.",
+		map[string]any{
+			"what":   map[string]any{"type": "string", "description": "The reminder's words, or the full instruction for the task"},
+			"at":     map[string]any{"type": "string", "description": "When, in the phone's own time: YYYY-MM-DD HH:MM"},
+			"repeat": map[string]any{"type": "string", "enum": []string{"none", "daily", "weekly"}},
+			"kind":   map[string]any{"type": "string", "enum": []string{"reminder", "task"}},
+		}, "what", "at"),
+	agentTool("list_tasks", "List the reminders and tasks saved for later.", map[string]any{}),
+	agentTool("cancel_task", "Remove a saved reminder or task.",
+		map[string]any{"task_id": map[string]any{"type": "string", "description": "task_id from list_tasks"}}, "task_id"),
 	agentTool("post_status", "Post a 24-hour text status to all contacts. The user approves it first.",
 		map[string]any{"text": map[string]any{"type": "string"}}, "text"),
 }
@@ -163,12 +174,13 @@ func (s *Server) agentInfo(w http.ResponseWriter, r *http.Request, u *User) {
 }
 
 func (s *Server) agentStep(w http.ResponseWriter, r *http.Request, u *User) {
-	if s.agent == nil {
+	if s.agent == nil && len(s.paidAI) == 0 {
 		writeErr(w, http.StatusServiceUnavailable, "AI agent is server par band hai")
 		return
 	}
 	var req struct {
 		Messages json.RawMessage `json:"messages"`
+		Model    string          `json:"model"` // "" or "free": the free one; else a paid model's id
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxAgentBody+1))
 	if err != nil || len(body) > maxAgentBody || json.Unmarshal(body, &req) != nil || len(req.Messages) < 2 || req.Messages[0] != '[' {
@@ -185,7 +197,12 @@ func (s *Server) agentStep(w http.ResponseWriter, r *http.Request, u *User) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 	defer cancel()
-	out, err := s.agent.Step(ctx, req.Messages)
+	out, err := s.runAgent(ctx, u.ID, req.Model, req.Messages)
+	var pay *payError
+	if errors.As(err, &pay) {
+		writeErr(w, http.StatusPaymentRequired, pay.msg)
+		return
+	}
 	if err != nil {
 		// Upstream HTTP status, from either provider (0 = network or other).
 		status := 0

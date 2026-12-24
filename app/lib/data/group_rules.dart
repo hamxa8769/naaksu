@@ -7,23 +7,25 @@ class GroupPerms {
   final String edit; // name, description, photo
   final String send; // send messages
   final String add; // add members (and share the invite link)
-  const GroupPerms({this.edit = 'all', this.send = 'all', this.add = 'all'});
+  final String del; // delete their own messages for everyone
+  const GroupPerms({this.edit = 'all', this.send = 'all', this.add = 'all', this.del = 'all'});
 
   factory GroupPerms.parse(String raw) {
     if (raw.isEmpty) return const GroupPerms();
     try {
       final j = (jsonDecode(raw) as Map).cast<String, dynamic>();
       String v(String k) => j[k] == 'admins' ? 'admins' : 'all';
-      return GroupPerms(edit: v('edit'), send: v('send'), add: v('add'));
+      return GroupPerms(edit: v('edit'), send: v('send'), add: v('add'), del: v('del'));
     } catch (_) {
       return const GroupPerms();
     }
   }
 
-  String encode() => jsonEncode({'edit': edit, 'send': send, 'add': add});
-  Map<String, String> toJson() => {'edit': edit, 'send': send, 'add': add};
+  String encode() => jsonEncode(toJson());
+  Map<String, String> toJson() => {'edit': edit, 'send': send, 'add': add, 'del': del};
 
-  GroupPerms copyWith({String? edit, String? send, String? add}) => GroupPerms(edit: edit ?? this.edit, send: send ?? this.send, add: add ?? this.add);
+  GroupPerms copyWith({String? edit, String? send, String? add, String? del}) =>
+      GroupPerms(edit: edit ?? this.edit, send: send ?? this.send, add: add ?? this.add, del: del ?? this.del);
 }
 
 extension GroupRules on Group {
@@ -34,6 +36,7 @@ extension GroupRules on Group {
   bool canEdit(String userId) => rules.edit == 'all' || isAdmin(userId);
   bool canSend(String userId) => rules.send == 'all' || isAdmin(userId);
   bool canAdd(String userId) => rules.add == 'all' || isAdmin(userId);
+  bool canDeleteForAll(String userId) => rules.del == 'all' || isAdmin(userId);
 }
 
 /// An invite link carries the group, an admin to ask, the secret and the

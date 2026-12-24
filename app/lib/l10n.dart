@@ -105,6 +105,8 @@ class L10n {
 
   /// Stored notices that carry a name (always saved in Roman Urdu).
   static final _patterns = [
+    (RegExp(r'^(.*) ne is chat mein "sab ke liye mitana" band kiya$'), (List<String> a) => '${_who(a[0])} turned off "delete for everyone" in this chat'),
+    (RegExp(r'^(.*) ne is chat mein "sab ke liye mitana" wapas on kiya$'), (List<String> a) => '${_who(a[0])} turned "delete for everyone" back on in this chat'),
     (RegExp(r'^Aap ne group "(.*)" banaya$'), (List<String> a) => 'You created the group "${a[0]}"'),
     (RegExp(r'^(.*) ne aap ko group "(.*)" mein shamil kiya$'), (List<String> a) => '${a[0]} added you to the group "${a[1]}"'),
     (RegExp(r'^Group ka naam "(.*)" ho gaya$'), (List<String> a) => 'The group is now called "${a[0]}"'),
@@ -141,6 +143,11 @@ class L10n {
   static const _serverWords = {
     'wrong or expired code': 'Wrong or expired code',
     'user not found': 'User not found',
+    'aaj ke muft sawal khatam ho gaye. kal dobara milenge, ya credits se koi aur model chunein.': 'You have used today\'s free questions. More come tomorrow, or choose another model with credits.',
+    'aap ke credits khatam ho gaye hain. muft model chunein ya credits barhwayein.': 'You are out of credits. Choose the free model, or have credits added.',
+    'yeh ai model abhi band hai. koi aur model chunein.': 'This AI model is off right now. Choose another one.',
+    'aaj ke muft sawal khatam ho gaye. kal phir baat karenge!': 'That was today\'s last free question. Let\'s talk again tomorrow!',
+    'yeh account band kar diya gaya hai': 'This account has been closed',
     'email sign-in is not set up on this server': 'Email sign-in is not set up on this server',
     'file too large (max 16 mb)': 'File too large (max 16 MB)',
     'upload failed': 'Upload failed',

@@ -50,6 +50,10 @@ class Chats extends Table {
   IntColumn get readReceipts => integer().withDefault(const Constant(0))(); // blue ticks
   IntColumn get deliveryReceipts => integer().withDefault(const Constant(0))(); // double ticks
   IntColumn get lastSeenRule => integer().withDefault(const Constant(0))(); // my last seen and online
+  // "Delete for everyone" turned off in this chat, by me or by them. Either
+  // one is enough: then nobody can take back what was said here.
+  BoolColumn get keepMine => boolean().withDefault(const Constant(false))();
+  BoolColumn get keepTheirs => boolean().withDefault(const Constant(false))();
 
   @override
   Set<Column> get primaryKey => {peerId};
@@ -206,6 +210,18 @@ class Scheduled extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+/// Things the agent was asked to do later: a reminder, or a task it works on.
+class AgentJobs extends Table {
+  TextColumn get id => text()();
+  TextColumn get what => text()();
+  IntColumn get at => integer()(); // next time (ms)
+  TextColumn get repeat => text().withDefault(const Constant('none'))(); // none | daily | weekly
+  BoolColumn get reminder => boolean().withDefault(const Constant(true))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 class Reactions extends Table {
   TextColumn get messageId => text()();
   TextColumn get userId => text()();
@@ -283,13 +299,13 @@ class ChatRow {
   }
 }
 
-@DriftDatabase(tables: [Contacts, Chats, Messages, SignalKv, SignalPreKeys, SignalSignedPreKeys, SignalSessions, SignalIdentities, MediaCache, Groups, GroupMembers, GroupReceipts, Statuses, CallLog, Reactions, ControlOutbox, PollVotes, Scheduled, StatusViews])
+@DriftDatabase(tables: [Contacts, Chats, Messages, SignalKv, SignalPreKeys, SignalSignedPreKeys, SignalSessions, SignalIdentities, MediaCache, Groups, GroupMembers, GroupReceipts, Statuses, CallLog, Reactions, ControlOutbox, PollVotes, Scheduled, StatusViews, AgentJobs])
 class AppDb extends _$AppDb {
   AppDb(String name) : super(openConnection(name));
   AppDb.forTesting(super.e);
 
   @override
-  int get schemaVersion => 9;
+  int get schemaVersion => 10;
 
   /// The newest [n] messages of a chat, oldest first.
   Future<List<Message>> lastMessages(String chatId, int n) async {
@@ -343,6 +359,11 @@ class AppDb extends _$AppDb {
             await m.addColumn(messages, messages.forwarded);
             await m.addColumn(chats, chats.pinnedMessage);
             await m.addColumn(chats, chats.pinnedUntil);
+          }
+          if (from < 10) {
+            await m.addColumn(chats, chats.keepMine);
+            await m.addColumn(chats, chats.keepTheirs);
+            await m.createTable(agentJobs);
           }
           if (from < 9) {
             // Per-chat ticks and last seen; when each message was delivered and read.

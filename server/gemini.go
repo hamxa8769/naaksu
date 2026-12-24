@@ -290,17 +290,23 @@ func (a *geminiAgent) fromGemini(data []byte) (json.RawMessage, error) {
 		PromptFeedback struct {
 			BlockReason string `json:"blockReason"`
 		} `json:"promptFeedback"`
+		Usage struct {
+			Prompt   int64 `json:"promptTokenCount"`
+			Answer   int64 `json:"candidatesTokenCount"`
+			Thoughts int64 `json:"thoughtsTokenCount"` // billed as output
+		} `json:"usageMetadata"`
 	}
 	if err := json.Unmarshal(data, &r); err != nil {
 		return nil, err
 	}
+	usage := tokenUse{In: r.Usage.Prompt, Out: r.Usage.Answer + r.Usage.Thoughts}
 	content := []map[string]any{}
 	stop := "end_turn"
 	if len(r.Candidates) == 0 {
 		if r.PromptFeedback.BlockReason != "" {
 			stop = "refusal"
 		}
-		return json.Marshal(map[string]any{"role": "assistant", "content": content, "stop_reason": stop})
+		return json.Marshal(map[string]any{"role": "assistant", "content": content, "stop_reason": stop, "usage": usage})
 	}
 	c := r.Candidates[0]
 	hasCall := false
@@ -339,5 +345,5 @@ func (a *geminiAgent) fromGemini(data []byte) (json.RawMessage, error) {
 	case c.FinishReason == "SAFETY" || c.FinishReason == "PROHIBITED_CONTENT" || c.FinishReason == "BLOCKLIST" || c.FinishReason == "SPII" || c.FinishReason == "RECITATION":
 		stop = "refusal"
 	}
-	return json.Marshal(map[string]any{"role": "assistant", "content": content, "stop_reason": stop})
+	return json.Marshal(map[string]any{"role": "assistant", "content": content, "stop_reason": stop, "usage": usage})
 }

@@ -19,7 +19,7 @@ class ScriptedApi extends Api {
   ScriptedApi(this.replies);
 
   @override
-  Future<Map<String, dynamic>> agentStep(List<Map<String, dynamic>> messages) async {
+  Future<Map<String, dynamic>> agentStep(List<Map<String, dynamic>> messages, {String model = 'free'}) async {
     sent.add(jsonDecode(jsonEncode(messages)).cast<Map<String, dynamic>>());
     return replies.removeAt(0);
   }

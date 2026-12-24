@@ -6,8 +6,9 @@ import 'package:speech_to_text/speech_to_text.dart';
 import '../agent/agent.dart';
 import '../data/session.dart';
 import '../theme.dart';
-import '../widgets/common.dart';
 import '../l10n.dart';
+import '../widgets/naaksu_stickers.dart';
+import 'agent_extras.dart';
 
 /// "Agent" tab: talk or type; the assistant reads chats and, with your tap,
 /// sends messages, calls, makes groups and posts status.
@@ -158,8 +159,17 @@ class _AgentTabState extends State<AgentTab> {
               if (!_speakReplies) _tts.stop();
             },
           ),
+          IconButton(
+            tooltip: tr('Tasks aur yaad-dihaniyan', 'Tasks and reminders'),
+            icon: const Icon(Icons.alarm_rounded),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TasksScreen())),
+          ),
           IconButton(tooltip: tr('Nayi baat', 'New conversation'), icon: const Icon(Icons.refresh_rounded), onPressed: agent.clear),
         ]),
+      ),
+      ValueListenableBuilder<String>(
+        valueListenable: AppPrefs.agentMode,
+        builder: (_, mode, _) => mode == 'smart' ? const ModelBar() : const SizedBox.shrink(),
       ),
       Expanded(
         child: ValueListenableBuilder<List<AgentItem>>(
@@ -234,11 +244,15 @@ class _Intro extends StatelessWidget {
       tr('Status lagao: aaj chhutti hai', 'Post status: day off today'),
     ];
     return ListView(padding: const EdgeInsets.all(16), children: [
-      EmptyState(
-        icon: Icons.auto_awesome_rounded,
-        title: 'Naaksu Agent',
-        text: tr('Likh kar ya bol kar kahein. Message, call, group aur status se pehle main hamesha aap se poochunga.', 'Type or speak. I always ask you before a message, call, group or status.'),
+      const SizedBox(height: 8),
+      const Center(child: NaaksuStickerView(id: 'salam', size: 170)),
+      const SizedBox(height: 10),
+      const Text('Naaksu Agent', textAlign: TextAlign.center, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+      const SizedBox(height: 6),
+      Text(textAlign: TextAlign.center, style: TextStyle(color: Theme.of(context).hintColor, height: 1.4),
+        tr('Likh kar ya bol kar kahein. Message, call, group aur status se pehle main hamesha aap se poochunga.', 'Type or speak. I always ask you before a message, call, group or status.'),
       ),
+      const SizedBox(height: 18),
       Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
         for (final e in examples) ActionChip(label: Text(e), onPressed: () => onPick(e)),
       ]),
@@ -292,6 +306,7 @@ class _ItemView extends StatelessWidget {
                   'send_message' => Icons.send_rounded,
                   'start_call' => Icons.call_rounded,
                   'create_group' => Icons.group_add_rounded,
+                  'schedule_task' => Icons.alarm_rounded,
                   _ => Icons.blur_circular_rounded,
                 }, color: Brand.crimson),
                 const SizedBox(width: 8),
@@ -332,16 +347,18 @@ class _ItemView extends StatelessWidget {
           ]),
         );
       default:
-        return Align(
-          alignment: Alignment.centerLeft,
-          child: Container(
-            margin: const EdgeInsets.symmetric(vertical: 4),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.85),
-            decoration: BoxDecoration(color: c.incoming, borderRadius: BorderRadius.circular(18)),
-            child: SelectableText(item.text, style: TextStyle(color: c.incomingText, fontSize: 15.5, height: 1.35)),
+        return Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          const Padding(padding: EdgeInsets.only(right: 8, bottom: 4), child: MascotFace(size: 32)),
+          Flexible(
+            child: Container(
+              margin: const EdgeInsets.only(top: 4, bottom: 4, right: 24),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              constraints: const BoxConstraints(maxWidth: 620),
+              decoration: BoxDecoration(color: c.incoming, borderRadius: BorderRadius.circular(18)),
+              child: SelectableText(item.text, style: TextStyle(color: c.incomingText, fontSize: 15.5, height: 1.35)),
+            ),
           ),
-        );
+        ]);
     }
   }
 }

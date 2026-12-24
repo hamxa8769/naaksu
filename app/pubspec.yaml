@@ -42,6 +42,7 @@ dependencies:
   flutter_secure_storage: ^11.2.0
   uuid: ^4.7.0
   intl: ^0.20.3
+  timezone: ^0.11.2
   path_provider: ^2.1.6
   libsignal_protocol_dart: ^0.8.2
   record: ^7.2.0

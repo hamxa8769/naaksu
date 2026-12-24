@@ -670,6 +670,36 @@ class $ChatsTable extends Chats with TableInfo<$ChatsTable, Chat> {
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _keepMineMeta = const VerificationMeta(
+    'keepMine',
+  );
+  @override
+  late final GeneratedColumn<bool> keepMine = GeneratedColumn<bool>(
+    'keep_mine',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("keep_mine" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _keepTheirsMeta = const VerificationMeta(
+    'keepTheirs',
+  );
+  @override
+  late final GeneratedColumn<bool> keepTheirs = GeneratedColumn<bool>(
+    'keep_theirs',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("keep_theirs" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     peerId,
@@ -694,6 +724,8 @@ class $ChatsTable extends Chats with TableInfo<$ChatsTable, Chat> {
     readReceipts,
     deliveryReceipts,
     lastSeenRule,
+    keepMine,
+    keepTheirs,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -868,6 +900,18 @@ class $ChatsTable extends Chats with TableInfo<$ChatsTable, Chat> {
         ),
       );
     }
+    if (data.containsKey('keep_mine')) {
+      context.handle(
+        _keepMineMeta,
+        keepMine.isAcceptableOrUnknown(data['keep_mine']!, _keepMineMeta),
+      );
+    }
+    if (data.containsKey('keep_theirs')) {
+      context.handle(
+        _keepTheirsMeta,
+        keepTheirs.isAcceptableOrUnknown(data['keep_theirs']!, _keepTheirsMeta),
+      );
+    }
     return context;
   }
 
@@ -965,6 +1009,14 @@ class $ChatsTable extends Chats with TableInfo<$ChatsTable, Chat> {
         DriftSqlType.int,
         data['${effectivePrefix}last_seen_rule'],
       )!,
+      keepMine: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}keep_mine'],
+      )!,
+      keepTheirs: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}keep_theirs'],
+      )!,
     );
   }
 
@@ -997,6 +1049,8 @@ class Chat extends DataClass implements Insertable<Chat> {
   final int readReceipts;
   final int deliveryReceipts;
   final int lastSeenRule;
+  final bool keepMine;
+  final bool keepTheirs;
   const Chat({
     required this.peerId,
     required this.lastText,
@@ -1020,6 +1074,8 @@ class Chat extends DataClass implements Insertable<Chat> {
     required this.readReceipts,
     required this.deliveryReceipts,
     required this.lastSeenRule,
+    required this.keepMine,
+    required this.keepTheirs,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1050,6 +1106,8 @@ class Chat extends DataClass implements Insertable<Chat> {
     map['read_receipts'] = Variable<int>(readReceipts);
     map['delivery_receipts'] = Variable<int>(deliveryReceipts);
     map['last_seen_rule'] = Variable<int>(lastSeenRule);
+    map['keep_mine'] = Variable<bool>(keepMine);
+    map['keep_theirs'] = Variable<bool>(keepTheirs);
     return map;
   }
 
@@ -1081,6 +1139,8 @@ class Chat extends DataClass implements Insertable<Chat> {
       readReceipts: Value(readReceipts),
       deliveryReceipts: Value(deliveryReceipts),
       lastSeenRule: Value(lastSeenRule),
+      keepMine: Value(keepMine),
+      keepTheirs: Value(keepTheirs),
     );
   }
 
@@ -1112,6 +1172,8 @@ class Chat extends DataClass implements Insertable<Chat> {
       readReceipts: serializer.fromJson<int>(json['readReceipts']),
       deliveryReceipts: serializer.fromJson<int>(json['deliveryReceipts']),
       lastSeenRule: serializer.fromJson<int>(json['lastSeenRule']),
+      keepMine: serializer.fromJson<bool>(json['keepMine']),
+      keepTheirs: serializer.fromJson<bool>(json['keepTheirs']),
     );
   }
   @override
@@ -1140,6 +1202,8 @@ class Chat extends DataClass implements Insertable<Chat> {
       'readReceipts': serializer.toJson<int>(readReceipts),
       'deliveryReceipts': serializer.toJson<int>(deliveryReceipts),
       'lastSeenRule': serializer.toJson<int>(lastSeenRule),
+      'keepMine': serializer.toJson<bool>(keepMine),
+      'keepTheirs': serializer.toJson<bool>(keepTheirs),
     };
   }
 
@@ -1166,6 +1230,8 @@ class Chat extends DataClass implements Insertable<Chat> {
     int? readReceipts,
     int? deliveryReceipts,
     int? lastSeenRule,
+    bool? keepMine,
+    bool? keepTheirs,
   }) => Chat(
     peerId: peerId ?? this.peerId,
     lastText: lastText ?? this.lastText,
@@ -1193,6 +1259,8 @@ class Chat extends DataClass implements Insertable<Chat> {
     readReceipts: readReceipts ?? this.readReceipts,
     deliveryReceipts: deliveryReceipts ?? this.deliveryReceipts,
     lastSeenRule: lastSeenRule ?? this.lastSeenRule,
+    keepMine: keepMine ?? this.keepMine,
+    keepTheirs: keepTheirs ?? this.keepTheirs,
   );
   Chat copyWithCompanion(ChatsCompanion data) {
     return Chat(
@@ -1238,6 +1306,10 @@ class Chat extends DataClass implements Insertable<Chat> {
       lastSeenRule: data.lastSeenRule.present
           ? data.lastSeenRule.value
           : this.lastSeenRule,
+      keepMine: data.keepMine.present ? data.keepMine.value : this.keepMine,
+      keepTheirs: data.keepTheirs.present
+          ? data.keepTheirs.value
+          : this.keepTheirs,
     );
   }
 
@@ -1265,7 +1337,9 @@ class Chat extends DataClass implements Insertable<Chat> {
           ..write('peerLiveKey: $peerLiveKey, ')
           ..write('readReceipts: $readReceipts, ')
           ..write('deliveryReceipts: $deliveryReceipts, ')
-          ..write('lastSeenRule: $lastSeenRule')
+          ..write('lastSeenRule: $lastSeenRule, ')
+          ..write('keepMine: $keepMine, ')
+          ..write('keepTheirs: $keepTheirs')
           ..write(')'))
         .toString();
   }
@@ -1294,6 +1368,8 @@ class Chat extends DataClass implements Insertable<Chat> {
     readReceipts,
     deliveryReceipts,
     lastSeenRule,
+    keepMine,
+    keepTheirs,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -1320,7 +1396,9 @@ class Chat extends DataClass implements Insertable<Chat> {
           other.peerLiveKey == this.peerLiveKey &&
           other.readReceipts == this.readReceipts &&
           other.deliveryReceipts == this.deliveryReceipts &&
-          other.lastSeenRule == this.lastSeenRule);
+          other.lastSeenRule == this.lastSeenRule &&
+          other.keepMine == this.keepMine &&
+          other.keepTheirs == this.keepTheirs);
 }
 
 class ChatsCompanion extends UpdateCompanion<Chat> {
@@ -1346,6 +1424,8 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
   final Value<int> readReceipts;
   final Value<int> deliveryReceipts;
   final Value<int> lastSeenRule;
+  final Value<bool> keepMine;
+  final Value<bool> keepTheirs;
   final Value<int> rowid;
   const ChatsCompanion({
     this.peerId = const Value.absent(),
@@ -1370,6 +1450,8 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
     this.readReceipts = const Value.absent(),
     this.deliveryReceipts = const Value.absent(),
     this.lastSeenRule = const Value.absent(),
+    this.keepMine = const Value.absent(),
+    this.keepTheirs = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ChatsCompanion.insert({
@@ -1395,6 +1477,8 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
     this.readReceipts = const Value.absent(),
     this.deliveryReceipts = const Value.absent(),
     this.lastSeenRule = const Value.absent(),
+    this.keepMine = const Value.absent(),
+    this.keepTheirs = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : peerId = Value(peerId);
   static Insertable<Chat> custom({
@@ -1420,6 +1504,8 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
     Expression<int>? readReceipts,
     Expression<int>? deliveryReceipts,
     Expression<int>? lastSeenRule,
+    Expression<bool>? keepMine,
+    Expression<bool>? keepTheirs,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1445,6 +1531,8 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
       if (readReceipts != null) 'read_receipts': readReceipts,
       if (deliveryReceipts != null) 'delivery_receipts': deliveryReceipts,
       if (lastSeenRule != null) 'last_seen_rule': lastSeenRule,
+      if (keepMine != null) 'keep_mine': keepMine,
+      if (keepTheirs != null) 'keep_theirs': keepTheirs,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1472,6 +1560,8 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
     Value<int>? readReceipts,
     Value<int>? deliveryReceipts,
     Value<int>? lastSeenRule,
+    Value<bool>? keepMine,
+    Value<bool>? keepTheirs,
     Value<int>? rowid,
   }) {
     return ChatsCompanion(
@@ -1497,6 +1587,8 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
       readReceipts: readReceipts ?? this.readReceipts,
       deliveryReceipts: deliveryReceipts ?? this.deliveryReceipts,
       lastSeenRule: lastSeenRule ?? this.lastSeenRule,
+      keepMine: keepMine ?? this.keepMine,
+      keepTheirs: keepTheirs ?? this.keepTheirs,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1570,6 +1662,12 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
     if (lastSeenRule.present) {
       map['last_seen_rule'] = Variable<int>(lastSeenRule.value);
     }
+    if (keepMine.present) {
+      map['keep_mine'] = Variable<bool>(keepMine.value);
+    }
+    if (keepTheirs.present) {
+      map['keep_theirs'] = Variable<bool>(keepTheirs.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1601,6 +1699,8 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
           ..write('readReceipts: $readReceipts, ')
           ..write('deliveryReceipts: $deliveryReceipts, ')
           ..write('lastSeenRule: $lastSeenRule, ')
+          ..write('keepMine: $keepMine, ')
+          ..write('keepTheirs: $keepTheirs, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -7661,6 +7761,352 @@ class StatusViewsCompanion extends UpdateCompanion<StatusView> {
   }
 }
 
+class $AgentJobsTable extends AgentJobs
+    with TableInfo<$AgentJobsTable, AgentJob> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $AgentJobsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _whatMeta = const VerificationMeta('what');
+  @override
+  late final GeneratedColumn<String> what = GeneratedColumn<String>(
+    'what',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _atMeta = const VerificationMeta('at');
+  @override
+  late final GeneratedColumn<int> at = GeneratedColumn<int>(
+    'at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _repeatMeta = const VerificationMeta('repeat');
+  @override
+  late final GeneratedColumn<String> repeat = GeneratedColumn<String>(
+    'repeat',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('none'),
+  );
+  static const VerificationMeta _reminderMeta = const VerificationMeta(
+    'reminder',
+  );
+  @override
+  late final GeneratedColumn<bool> reminder = GeneratedColumn<bool>(
+    'reminder',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("reminder" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, what, at, repeat, reminder];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'agent_jobs';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<AgentJob> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('what')) {
+      context.handle(
+        _whatMeta,
+        what.isAcceptableOrUnknown(data['what']!, _whatMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_whatMeta);
+    }
+    if (data.containsKey('at')) {
+      context.handle(_atMeta, at.isAcceptableOrUnknown(data['at']!, _atMeta));
+    } else if (isInserting) {
+      context.missing(_atMeta);
+    }
+    if (data.containsKey('repeat')) {
+      context.handle(
+        _repeatMeta,
+        repeat.isAcceptableOrUnknown(data['repeat']!, _repeatMeta),
+      );
+    }
+    if (data.containsKey('reminder')) {
+      context.handle(
+        _reminderMeta,
+        reminder.isAcceptableOrUnknown(data['reminder']!, _reminderMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  AgentJob map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return AgentJob(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      what: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}what'],
+      )!,
+      at: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}at'],
+      )!,
+      repeat: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}repeat'],
+      )!,
+      reminder: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}reminder'],
+      )!,
+    );
+  }
+
+  @override
+  $AgentJobsTable createAlias(String alias) {
+    return $AgentJobsTable(attachedDatabase, alias);
+  }
+}
+
+class AgentJob extends DataClass implements Insertable<AgentJob> {
+  final String id;
+  final String what;
+  final int at;
+  final String repeat;
+  final bool reminder;
+  const AgentJob({
+    required this.id,
+    required this.what,
+    required this.at,
+    required this.repeat,
+    required this.reminder,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['what'] = Variable<String>(what);
+    map['at'] = Variable<int>(at);
+    map['repeat'] = Variable<String>(repeat);
+    map['reminder'] = Variable<bool>(reminder);
+    return map;
+  }
+
+  AgentJobsCompanion toCompanion(bool nullToAbsent) {
+    return AgentJobsCompanion(
+      id: Value(id),
+      what: Value(what),
+      at: Value(at),
+      repeat: Value(repeat),
+      reminder: Value(reminder),
+    );
+  }
+
+  factory AgentJob.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return AgentJob(
+      id: serializer.fromJson<String>(json['id']),
+      what: serializer.fromJson<String>(json['what']),
+      at: serializer.fromJson<int>(json['at']),
+      repeat: serializer.fromJson<String>(json['repeat']),
+      reminder: serializer.fromJson<bool>(json['reminder']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'what': serializer.toJson<String>(what),
+      'at': serializer.toJson<int>(at),
+      'repeat': serializer.toJson<String>(repeat),
+      'reminder': serializer.toJson<bool>(reminder),
+    };
+  }
+
+  AgentJob copyWith({
+    String? id,
+    String? what,
+    int? at,
+    String? repeat,
+    bool? reminder,
+  }) => AgentJob(
+    id: id ?? this.id,
+    what: what ?? this.what,
+    at: at ?? this.at,
+    repeat: repeat ?? this.repeat,
+    reminder: reminder ?? this.reminder,
+  );
+  AgentJob copyWithCompanion(AgentJobsCompanion data) {
+    return AgentJob(
+      id: data.id.present ? data.id.value : this.id,
+      what: data.what.present ? data.what.value : this.what,
+      at: data.at.present ? data.at.value : this.at,
+      repeat: data.repeat.present ? data.repeat.value : this.repeat,
+      reminder: data.reminder.present ? data.reminder.value : this.reminder,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AgentJob(')
+          ..write('id: $id, ')
+          ..write('what: $what, ')
+          ..write('at: $at, ')
+          ..write('repeat: $repeat, ')
+          ..write('reminder: $reminder')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, what, at, repeat, reminder);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is AgentJob &&
+          other.id == this.id &&
+          other.what == this.what &&
+          other.at == this.at &&
+          other.repeat == this.repeat &&
+          other.reminder == this.reminder);
+}
+
+class AgentJobsCompanion extends UpdateCompanion<AgentJob> {
+  final Value<String> id;
+  final Value<String> what;
+  final Value<int> at;
+  final Value<String> repeat;
+  final Value<bool> reminder;
+  final Value<int> rowid;
+  const AgentJobsCompanion({
+    this.id = const Value.absent(),
+    this.what = const Value.absent(),
+    this.at = const Value.absent(),
+    this.repeat = const Value.absent(),
+    this.reminder = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  AgentJobsCompanion.insert({
+    required String id,
+    required String what,
+    required int at,
+    this.repeat = const Value.absent(),
+    this.reminder = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       what = Value(what),
+       at = Value(at);
+  static Insertable<AgentJob> custom({
+    Expression<String>? id,
+    Expression<String>? what,
+    Expression<int>? at,
+    Expression<String>? repeat,
+    Expression<bool>? reminder,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (what != null) 'what': what,
+      if (at != null) 'at': at,
+      if (repeat != null) 'repeat': repeat,
+      if (reminder != null) 'reminder': reminder,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  AgentJobsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? what,
+    Value<int>? at,
+    Value<String>? repeat,
+    Value<bool>? reminder,
+    Value<int>? rowid,
+  }) {
+    return AgentJobsCompanion(
+      id: id ?? this.id,
+      what: what ?? this.what,
+      at: at ?? this.at,
+      repeat: repeat ?? this.repeat,
+      reminder: reminder ?? this.reminder,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (what.present) {
+      map['what'] = Variable<String>(what.value);
+    }
+    if (at.present) {
+      map['at'] = Variable<int>(at.value);
+    }
+    if (repeat.present) {
+      map['repeat'] = Variable<String>(repeat.value);
+    }
+    if (reminder.present) {
+      map['reminder'] = Variable<bool>(reminder.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AgentJobsCompanion(')
+          ..write('id: $id, ')
+          ..write('what: $what, ')
+          ..write('at: $at, ')
+          ..write('repeat: $repeat, ')
+          ..write('reminder: $reminder, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDb extends GeneratedDatabase {
   _$AppDb(QueryExecutor e) : super(e);
   $AppDbManager get managers => $AppDbManager(this);
@@ -7686,6 +8132,7 @@ abstract class _$AppDb extends GeneratedDatabase {
   late final $PollVotesTable pollVotes = $PollVotesTable(this);
   late final $ScheduledTable scheduled = $ScheduledTable(this);
   late final $StatusViewsTable statusViews = $StatusViewsTable(this);
+  late final $AgentJobsTable agentJobs = $AgentJobsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -7710,6 +8157,7 @@ abstract class _$AppDb extends GeneratedDatabase {
     pollVotes,
     scheduled,
     statusViews,
+    agentJobs,
   ];
 }
 
@@ -7955,6 +8403,8 @@ typedef $$ChatsTableCreateCompanionBuilder = ChatsCompanion Function({
   Value<int> readReceipts,
   Value<int> deliveryReceipts,
   Value<int> lastSeenRule,
+  Value<bool> keepMine,
+  Value<bool> keepTheirs,
   Value<int> rowid,
 });
 typedef $$ChatsTableUpdateCompanionBuilder = ChatsCompanion Function({
@@ -7980,6 +8430,8 @@ typedef $$ChatsTableUpdateCompanionBuilder = ChatsCompanion Function({
   Value<int> readReceipts,
   Value<int> deliveryReceipts,
   Value<int> lastSeenRule,
+  Value<bool> keepMine,
+  Value<bool> keepTheirs,
   Value<int> rowid,
 });
 
@@ -8098,6 +8550,16 @@ class $$ChatsTableFilterComposer extends Composer<_$AppDb, $ChatsTable> {
 
   ColumnFilters<int> get lastSeenRule => $composableBuilder(
     column: $table.lastSeenRule,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get keepMine => $composableBuilder(
+    column: $table.keepMine,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get keepTheirs => $composableBuilder(
+    column: $table.keepTheirs,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -8219,6 +8681,16 @@ class $$ChatsTableOrderingComposer extends Composer<_$AppDb, $ChatsTable> {
     column: $table.lastSeenRule,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<bool> get keepMine => $composableBuilder(
+    column: $table.keepMine,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get keepTheirs => $composableBuilder(
+    column: $table.keepTheirs,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$ChatsTableAnnotationComposer extends Composer<_$AppDb, $ChatsTable> {
@@ -8314,6 +8786,14 @@ class $$ChatsTableAnnotationComposer extends Composer<_$AppDb, $ChatsTable> {
     column: $table.lastSeenRule,
     builder: (column) => column,
   );
+
+  GeneratedColumn<bool> get keepMine =>
+      $composableBuilder(column: $table.keepMine, builder: (column) => column);
+
+  GeneratedColumn<bool> get keepTheirs => $composableBuilder(
+    column: $table.keepTheirs,
+    builder: (column) => column,
+  );
 }
 
 class $$ChatsTableTableManager
@@ -8366,6 +8846,8 @@ class $$ChatsTableTableManager
                 Value<int> readReceipts = const Value.absent(),
                 Value<int> deliveryReceipts = const Value.absent(),
                 Value<int> lastSeenRule = const Value.absent(),
+                Value<bool> keepMine = const Value.absent(),
+                Value<bool> keepTheirs = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ChatsCompanion(
                 peerId: peerId,
@@ -8390,6 +8872,8 @@ class $$ChatsTableTableManager
                 readReceipts: readReceipts,
                 deliveryReceipts: deliveryReceipts,
                 lastSeenRule: lastSeenRule,
+                keepMine: keepMine,
+                keepTheirs: keepTheirs,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -8416,6 +8900,8 @@ class $$ChatsTableTableManager
                 Value<int> readReceipts = const Value.absent(),
                 Value<int> deliveryReceipts = const Value.absent(),
                 Value<int> lastSeenRule = const Value.absent(),
+                Value<bool> keepMine = const Value.absent(),
+                Value<bool> keepTheirs = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ChatsCompanion.insert(
                 peerId: peerId,
@@ -8440,6 +8926,8 @@ class $$ChatsTableTableManager
                 readReceipts: readReceipts,
                 deliveryReceipts: deliveryReceipts,
                 lastSeenRule: lastSeenRule,
+                keepMine: keepMine,
+                keepTheirs: keepTheirs,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -11937,6 +12425,207 @@ typedef $$StatusViewsTableProcessedTableManager =
       StatusView,
       PrefetchHooks Function()
     >;
+typedef $$AgentJobsTableCreateCompanionBuilder = AgentJobsCompanion Function({
+  required String id,
+  required String what,
+  required int at,
+  Value<String> repeat,
+  Value<bool> reminder,
+  Value<int> rowid,
+});
+typedef $$AgentJobsTableUpdateCompanionBuilder = AgentJobsCompanion Function({
+  Value<String> id,
+  Value<String> what,
+  Value<int> at,
+  Value<String> repeat,
+  Value<bool> reminder,
+  Value<int> rowid,
+});
+
+class $$AgentJobsTableFilterComposer
+    extends Composer<_$AppDb, $AgentJobsTable> {
+  $$AgentJobsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get what => $composableBuilder(
+    column: $table.what,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get at => $composableBuilder(
+    column: $table.at,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get repeat => $composableBuilder(
+    column: $table.repeat,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get reminder => $composableBuilder(
+    column: $table.reminder,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$AgentJobsTableOrderingComposer
+    extends Composer<_$AppDb, $AgentJobsTable> {
+  $$AgentJobsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get what => $composableBuilder(
+    column: $table.what,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get at => $composableBuilder(
+    column: $table.at,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get repeat => $composableBuilder(
+    column: $table.repeat,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get reminder => $composableBuilder(
+    column: $table.reminder,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$AgentJobsTableAnnotationComposer
+    extends Composer<_$AppDb, $AgentJobsTable> {
+  $$AgentJobsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get what =>
+      $composableBuilder(column: $table.what, builder: (column) => column);
+
+  GeneratedColumn<int> get at =>
+      $composableBuilder(column: $table.at, builder: (column) => column);
+
+  GeneratedColumn<String> get repeat =>
+      $composableBuilder(column: $table.repeat, builder: (column) => column);
+
+  GeneratedColumn<bool> get reminder =>
+      $composableBuilder(column: $table.reminder, builder: (column) => column);
+}
+
+class $$AgentJobsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDb,
+          $AgentJobsTable,
+          AgentJob,
+          $$AgentJobsTableFilterComposer,
+          $$AgentJobsTableOrderingComposer,
+          $$AgentJobsTableAnnotationComposer,
+          $$AgentJobsTableCreateCompanionBuilder,
+          $$AgentJobsTableUpdateCompanionBuilder,
+          (AgentJob, BaseReferences<_$AppDb, $AgentJobsTable, AgentJob>),
+          AgentJob,
+          PrefetchHooks Function()
+        > {
+  $$AgentJobsTableTableManager(_$AppDb db, $AgentJobsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$AgentJobsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$AgentJobsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$AgentJobsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> what = const Value.absent(),
+                Value<int> at = const Value.absent(),
+                Value<String> repeat = const Value.absent(),
+                Value<bool> reminder = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AgentJobsCompanion(
+                id: id,
+                what: what,
+                at: at,
+                repeat: repeat,
+                reminder: reminder,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String what,
+                required int at,
+                Value<String> repeat = const Value.absent(),
+                Value<bool> reminder = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AgentJobsCompanion.insert(
+                id: id,
+                what: what,
+                at: at,
+                repeat: repeat,
+                reminder: reminder,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$AgentJobsTable, AgentJob>(table),
+                  BaseReferences<_$AppDb, $AgentJobsTable, AgentJob>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$AgentJobsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDb,
+      $AgentJobsTable,
+      AgentJob,
+      $$AgentJobsTableFilterComposer,
+      $$AgentJobsTableOrderingComposer,
+      $$AgentJobsTableAnnotationComposer,
+      $$AgentJobsTableCreateCompanionBuilder,
+      $$AgentJobsTableUpdateCompanionBuilder,
+      (AgentJob, BaseReferences<_$AppDb, $AgentJobsTable, AgentJob>),
+      AgentJob,
+      PrefetchHooks Function()
+    >;
 
 class $AppDbManager {
   final _$AppDb _db;
@@ -11979,4 +12668,6 @@ class $AppDbManager {
       $$ScheduledTableTableManager(_db, _db.scheduled);
   $$StatusViewsTableTableManager get statusViews =>
       $$StatusViewsTableTableManager(_db, _db.statusViews);
+  $$AgentJobsTableTableManager get agentJobs =>
+      $$AgentJobsTableTableManager(_db, _db.agentJobs);
 }

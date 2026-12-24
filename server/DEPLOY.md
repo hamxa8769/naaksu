@@ -38,6 +38,9 @@ Chats aur message history kabhi server par nahi jati (end-to-end encryption). Su
 | `SUPABASE_SERVICE_KEY` | Project Settings → API → `service_role` key (sirf server par; app ya web mein kabhi nahi) |
 | `GEMINI_API_KEY` | Google AI Studio (Smart mode) |
 | `SMTP_PASS` | email provider (sign-in codes) |
+| `GEMINI_PAID_API_KEY` | (ikhtiyari) billing wale Google project ki key, paid Gemini model ke liye. Na ho to `GEMINI_API_KEY` hi istemal hoti hai |
+| `XAI_API_KEY` | (ikhtiyari) xAI console, Grok ke liye |
+| `DASHSCOPE_API_KEY` | (ikhtiyari) Alibaba Cloud Model Studio (international), Qwen ke liye |
 | `ADMIN_PASSWORD` | khud banayein, kam az kam 10 harf (lamba aur random behtar). Is se `/admin` par admin dashboard khulta hai: users, reports, support chats, ban/delete, server settings. Na ho to dashboard band rehta hai. |
 
 ## 4. Aasaan tareeqa: `deploy/` folder (Oracle Cloud / koi bhi Ubuntu VPS)
@@ -106,3 +109,16 @@ Phir app khud batati hai: Android (seedhi APK) aur Windows par download, SHA-256
 App GitHub ki aakhri release bhi dekhti hai (`hamxa8769/naaksu`). Installers banne ke baad:
 `gh release create v1.0.2 --title "Naaksu 1.0.2" dist\Naaksu-Setup-1.0.2.exe dist\Naaksu-1.0.2.apk dist\latest.json`
 Teeno files zaroori hain; `latest.json` ke baghair app ko update nazar nahi aata.
+
+
+## AI agent: muft had, credits aur paid models
+
+Admin dashboard → **AI & credits**:
+
+1. Provider ki key server par lagayein (upar wali table), phir server restart karein.
+2. Model ka asal naam aur us ki qeemat (input/output, $ per 1M tokens) provider ke apne pricing page se dekh kar likhein, apna markup (%) likhein, aur "On for users" karein. Qeemat ke baghair model on nahi hota.
+3. Rozana ke muft sawal bhi yahin se.
+4. Credits kisi user ko: Users → user kholein → "Add credits". 1 credit = $0.001.
+
+Users ko credits **bechne** ke liye abhi koi payment juri hui nahi. Android app mein digital cheez bechne ke liye Google Play Billing lazmi hai.
+Provider apni qeemat badle to yahan bhi badlein, warna farq aap ki jeb se jayega.

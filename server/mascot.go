@@ -244,11 +244,25 @@ func (s *Server) mascotTalk(w http.ResponseWriter, r *http.Request, u *User) {
 		writeErr(w, http.StatusTooManyRequests, "Aaj ki had poori ho gayi, thori der baad baat karein")
 		return
 	}
+	// Talking to the mascot is one of the day's free questions.
+	cfg, err := s.aiConfig()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	if ok, err := s.store.TakeFree(u.ID, cfg.FreePerDay); err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	} else if !ok {
+		writeErr(w, http.StatusPaymentRequired, "Aaj ke muft sawal khatam ho gaye. Kal phir baat karenge!")
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
 	heard, reply, speech, err := s.mascot.answer(ctx, req.Lang, req.Topic, req.Text, req.Audio, req.Mime, req.History)
 	if err != nil {
 		log.Printf("mascot: %v", err)
+		s.store.ReturnFree(u.ID)
 		var pe *providerError
 		if errors.As(err, &pe) && pe.Status == http.StatusTooManyRequests {
 			writeErr(w, http.StatusTooManyRequests, "Gemini abhi masroof hai, thori der baad")

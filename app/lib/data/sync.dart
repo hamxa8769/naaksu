@@ -651,7 +651,12 @@ class SyncEngine {
 
   Future<void> react(String chatId, String messageId, String emoji) async {
     await db.setReaction(messageId, myId, emoji);
-    await _controlToChat(chatId, 'reaction', {'m': messageId, 'e': emoji});
+    await _controlToChat(chatId, 'reaction', {
+      'm': messageId,
+      // Older apps know only plain emoji: they get the closest one.
+      'e': Sticker.naaksuPack[Sticker.naaksuId(emoji)] ?? emoji,
+      'n': ?Sticker.naaksuId(emoji),
+    });
   }
 
   /// Changes my text message (or a caption) for everyone, within 15 minutes.
@@ -691,6 +696,7 @@ class SyncEngine {
   }
 
   Future<void> deleteForEveryone(String chatId, String messageId) async {
+    if (!await db.mayDeleteForAll(chatId, myId)) return;
     if (await db.deleteForEveryone(messageId, by: myId, myId: myId)) {
       await _controlToChat(chatId, 'delete', {'m': messageId});
     }
@@ -739,6 +745,19 @@ class SyncEngine {
       secs == 0 ? '$who ne disappearing messages band kar diye' : '$who ne disappearing messages ${timerLabel(secs)} ke liye on kiye';
 
   static String liveNotice(String who, bool on) => on ? '$who ne live typing on ki' : '$who ne live typing band ki';
+
+  static String keepNotice(String who, bool keep) =>
+      keep ? '$who ne is chat mein "sab ke liye mitana" band kiya' : '$who ne is chat mein "sab ke liye mitana" wapas on kiya';
+
+  /// Turns "delete for everyone" off (or back on) in a one-to-one chat. The
+  /// other person is told, so nobody believes a message is gone when it is not.
+  Future<void> setKeep(String chatId, bool keep) async {
+    if (isGroup(chatId)) return;
+    await db.ensureChat(chatId);
+    await db.setKeep(chatId, mine: keep);
+    await db.addSystem(chatId, keepNotice('Aap', keep));
+    await _controlToChat(chatId, 'keep', {'on': keep});
+  }
 
   /// Turns disappearing messages on (seconds) or off (0) for everyone in the chat.
   Future<void> setTimer(String chatId, int secs) async {
@@ -1267,9 +1286,16 @@ class SyncEngine {
         await db.deleteStatus(id, onlyBy: from);
       case 'reaction':
         final r = j();
-        await db.setReaction(r['m'] as String, from, (r['e'] ?? '') as String);
+        await db.setReaction(r['m'] as String, from, Sticker.naaksuPack.containsKey(r['n']) ? 'n:${r['n']}' : (r['e'] ?? '') as String);
       case 'delete':
-        await db.deleteForEveryone(j()['m'] as String, by: from, myId: myId);
+        final gone = await db.messageById(j()['m'] as String);
+        if (gone == null || !await db.mayDeleteForAll(gone.chatId, from)) return;
+        await db.deleteForEveryone(gone.id, by: from, myId: myId);
+      case 'keep':
+        final keep = j()['on'] == true;
+        await db.ensureChat(from);
+        await db.setKeep(from, theirs: keep);
+        await db.addSystem(from, keepNotice((await db.contact(from))?.name ?? 'Kisi', keep), ts: serverTs);
       case 'timer':
         final chatId = (p.extra['g'] as String?) ?? from;
         if (isGroup(chatId) && !(await db.groupMemberIds(chatId)).contains(from)) return;

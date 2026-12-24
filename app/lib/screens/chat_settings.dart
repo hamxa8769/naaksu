@@ -237,6 +237,18 @@ class ChatSettingsSection extends StatelessWidget {
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatPrivacyPage(chatId: chatId, title: title))),
           ),
+          if (!group)
+            SwitchListTile(
+              secondary: const Icon(Icons.delete_forever_outlined),
+              title: Text(tr('Sab ke liye mitana', 'Delete for everyone')),
+              subtitle: Text(c.keepTheirs
+                  ? tr('Doosre ne band kiya hua hai: is chat mein koi message sab ke liye nahi mit sakta', 'They turned it off: nobody can delete messages for everyone in this chat')
+                  : c.keepMine
+                      ? tr('Band: na woh apna bheja hua message aap ke phone se mita sakte hain, na aap un ke phone se', 'Off: neither of you can remove a sent message from the other\'s phone')
+                      : tr('On. Band karne par doosre ko bataya jayega', 'On. If you turn it off, they are told')),
+              value: !(c.keepMine || c.keepTheirs),
+              onChanged: c.keepTheirs && !c.keepMine ? null : (on) => s.sync.setKeep(chatId, !on),
+            ),
           SwitchListTile(
             secondary: const Icon(Icons.lock_outline_rounded),
             title: Text(tr('Chat lock', 'Chat lock')),

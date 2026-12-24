@@ -423,6 +423,7 @@ class _GroupSettingsPage extends StatelessWidget {
             row(tr('Group ki maloomat badalna', 'Edit group info'), tr('Naam, photo aur tafseel', 'Name, photo and description'), p.edit, (v) => p.copyWith(edit: v)),
             row(tr('Message bhejna', 'Send messages'), tr('Kaun group mein likh sakta hai', 'Who can write in the group'), p.send, (v) => p.copyWith(send: v)),
             row(tr('Members add karna', 'Add members'), tr('Kaun naye log add kare aur link share kare', 'Who can add people and share the invite link'), p.add, (v) => p.copyWith(add: v)),
+            row(tr('Sab ke liye mitana', 'Delete for everyone'), tr('Kaun apna bheja hua message sab ke phone se mita sake', 'Who can remove a message they sent from everyone\'s phone'), p.del, (v) => p.copyWith(del: v)),
             Padding(
               padding: const EdgeInsets.all(16),
               child: Text(tr('Admins hamesha sab kuch kar sakte hain. Admin banane ke liye member par tap karein.', 'Admins can always do all of these. Tap a member to make them an admin.'),

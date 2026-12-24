@@ -45,6 +45,14 @@ class Prefs {
   /// messages are dropped.
   static final declinedGroups = ValueNotifier<Set<String>>({});
 
+  /// AI companies the person agreed to (paid agent models), by name.
+  static final aiConsent = ValueNotifier<Set<String>>({});
+
+  static Future<void> addAiConsent(String provider) async {
+    aiConsent.value = {...aiConsent.value, provider};
+    await _write('aiConsent', aiConsent.value.join(','));
+  }
+
   /// Unsent text left in each chat's message box (chat id -> text).
   static final drafts = ValueNotifier<Map<String, String>>({});
 
@@ -111,6 +119,7 @@ class Prefs {
     } catch (_) {
       drafts.value = {};
     }
+    aiConsent.value = {...(await _read('aiConsent') ?? '').split(',').where((s) => s.isNotEmpty)};
     final d = await _read('declinedGroups');
     declinedGroups.value = {if (d != null && d.isNotEmpty) ...d.split(',')};
     final j = await _read('joiningGroups');

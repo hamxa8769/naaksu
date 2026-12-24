@@ -23,8 +23,10 @@ type Server struct {
 	blobs      *BlobStore
 	mail       *Mailer
 	agent      AgentModel
-	agentName  string    // shown to users before they opt in, e.g. "Google Gemini"
-	mascot     *mascotAI // the mascot's voice conversation (Gemini), nil when off
+	agentName  string                                   // shown to users before they opt in, e.g. "Google Gemini"
+	mascot     *mascotAI                                // the mascot's voice conversation (Gemini), nil when off
+	paidAI     map[string]func(model string) AgentModel // paid models by id, for those with a key
+	payLocks   userLocks
 	limits     *abuseLimits
 	adminEmail string       // where abuse reports are mailed (optional)
 	review     *reviewLogin // store reviewers' fixed-code account (REVIEW_LOGIN), or nil
@@ -132,6 +134,9 @@ func main() {
 			log.Fatalf("unknown -agent-provider %q (auto, claude, gemini)", p)
 		}
 	}
+	if *agentOn {
+		s.paidAI = paidModels()
+	}
 	if p := os.Getenv("ADMIN_PASSWORD"); p != "" {
 		if s.admin = newAdminAuth(p); s.admin != nil {
 			log.Printf("admin: dashboard on at /admin")
@@ -197,6 +202,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("PUT /v1/privacy/lastseen", s.authed(s.putLastSeenRule))
 	mux.HandleFunc("POST /v1/mascot/talk", s.authed(s.mascotTalk))
 	mux.HandleFunc("POST /v1/support", s.authed(s.postSupport))
+	mux.HandleFunc("GET /v1/ai/account", s.authed(s.aiAccount))
 	s.routesForAdmin(mux)
 	mux.HandleFunc("PUT /v1/contacts", s.authed(s.putContacts))
 	mux.HandleFunc("PUT /v1/pin", s.authed(s.putPIN))

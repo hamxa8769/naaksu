@@ -313,7 +313,7 @@ func (h *Hub) handle(c *client, f *Frame) error {
 			c.push(Frame{Type: "ack", ID: f.ID, ServerTs: nowMs()})
 			return nil
 		}
-		e := &Envelope{ID: f.ID, From: me, To: f.To, Body: f.Body, Kind: kind, ClientTs: f.Ts, ServerTs: nowMs()}
+		e := &Envelope{ID: f.ID, From: me, To: f.To, Body: f.Body, Kind: kind, ClientTs: f.Ts, ServerTs: stampMs()}
 		if _, err := h.store.QueueMessage(e); err != nil {
 			return err
 		}

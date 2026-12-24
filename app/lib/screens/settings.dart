@@ -181,7 +181,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             borderRadius: BorderRadius.circular(40),
             onTap: me == null ? null : _changePhoto,
             child: Stack(clipBehavior: Clip.none, children: [
-              Avatar(name: me?.name ?? s.myName, seed: s.myId, size: 110, photo: me?.photo ?? ''),
+              MascotPerch(id: 'photo', child: Avatar(name: me?.name ?? s.myName, seed: s.myId, size: 110, photo: me?.photo ?? '')),
               const Positioned(
                 right: -4,
                 bottom: -4,

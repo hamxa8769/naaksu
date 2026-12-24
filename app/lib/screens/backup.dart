@@ -2,7 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../widgets/wide_frame.dart';
 
+import 'package:file_picker/file_picker.dart';
+
 import '../data/backup.dart';
+import '../widgets/files_io.dart' if (dart.library.js_interop) '../widgets/files_web.dart';
 import '../data/session.dart';
 import '../theme.dart';
 import '../l10n.dart';
@@ -182,6 +185,38 @@ class _BackupScreenState extends State<BackupScreen> {
     });
   }
 
+  /// Saves an encrypted backup file where the person chooses.
+  Future<void> _saveFile() async {
+    var k = await _service!.savedKey();
+    if (k == null) {
+      if (!mounted) return;
+      final p = await _askNewPassword(context);
+      if (p == null) return;
+      k = await BackupKey.derive(p);
+    }
+    await _work(tr('File ban rahi hai…', 'Making the file…'), () async {
+      final d = DateTime.now();
+      final name = 'Naaksu backup ${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}.nkb';
+      return await saveCopy(await _service!.makeFile(k!), name) ? tr('Backup file save ho gayi', 'Backup file saved') : tr('File save nahi ki', 'File not saved');
+    });
+  }
+
+  Future<void> _restoreFile() async {
+    final bytes = await (await FilePicker.pickFile())?.readAsBytes();
+    if (bytes == null || !mounted) return;
+    try {
+      BackupFile.saltOf(bytes); // is it ours at all?
+    } on FormatException catch (e) {
+      return _toast(e.message);
+    }
+    final p = await _askPassword(context);
+    if (p == null || p.isEmpty) return;
+    await _work(tr('Restore ho raha hai…', 'Restoring…'), () async {
+      final n = await _service!.restoreFile(bytes, p);
+      return tr('$n messages restore ho gaye', '$n messages restored');
+    });
+  }
+
   static String _when(DateTime t) {
     String two(int n) => n.toString().padLeft(2, '0');
     return '${two(t.day)}/${two(t.month)}/${t.year} ${two(t.hour)}:${two(t.minute)}';
@@ -233,6 +268,20 @@ class _BackupScreenState extends State<BackupScreen> {
             onTap: _delete,
           ),
         ],
+        const Divider(),
+        ListTile(
+          enabled: _busy == null,
+          leading: const Icon(Icons.save_alt_rounded),
+          title: Text(tr('File mein backup', 'Back up to a file')),
+          subtitle: Text(tr('Phone, computer, ya Google Drive jaisi jagah par khud save karein', 'Save it yourself on this device, or somewhere like Google Drive')),
+          onTap: _saveFile,
+        ),
+        ListTile(
+          enabled: _busy == null,
+          leading: const Icon(Icons.file_open_rounded),
+          title: Text(tr('File se chats wapas layein', 'Restore from a file')),
+          onTap: _restoreFile,
+        ),
         const Divider(),
         ListTile(
           leading: Icon(Icons.lock_rounded, color: Brand.mint),

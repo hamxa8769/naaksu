@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../agent/agent.dart';
+import '../agent/tasks.dart';
 import '../agent/tools.dart';
 import '../calls/call_manager.dart';
 import '../calls/group_call.dart';
@@ -30,6 +31,7 @@ class AppServices {
   final String myName;
   final String myPhone;
   late final AgentController agent = AgentController(api, AgentTools(db, sync, calls, myId));
+  late final AgentTasks tasks = AgentTasks(db, agent);
   late final GroupCallManager groupCalls = GroupCallManager(sync, db, calls);
   AppServices(this.db, this.api, this.sync, this.calls, this.myId, this.myName, this.myPhone);
 
@@ -37,6 +39,7 @@ class AppServices {
     BgSync.unregisterApp();
     Notify.onReply = null;
     Notify.onRead = null;
+    tasks.stop();
     await calls.dispose();
     await groupCalls.dispose();
     await sync.stop();
@@ -156,6 +159,7 @@ class SessionStore {
     BackupService(db, api, s['id']!).autoRun(); // daily, if turned on
     final services = AppServices(db, api, sync, CallManager(sync, db), s['id']!, s['name']!, s['phone']!);
     services.groupCalls; // listens for group call invites from the start
+    services.tasks.start();
     return services;
   }
 }

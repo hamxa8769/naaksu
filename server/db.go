@@ -73,6 +73,17 @@ type DB interface {
 	HasContact(owner, contact string) bool
 	LastSeenRule(owner, viewer string) string // "show", "hide" or ""
 
+	// Paying for the AI agent (credits.go)
+	Setting(key string) (string, error) // ErrNotFound if unset
+	SetSetting(key, value string) error
+	Credits(userID string) (int64, error)
+	AddCredits(userID string, delta, cost int64, kind, note string) error
+	Ledger(userID string, limit int) ([]LedgerRow, error)
+	CreditTotals() (CreditTotals, error)
+	TakeFree(userID string, limit int) (bool, error)
+	ReturnFree(userID string) error
+	FreeUsed(userID string) (int, error)
+
 	// Admin dashboard
 	AdminUsers(q string, limit, offset int) ([]AdminUser, int, error)
 	AdminStats() (AdminStats, error)

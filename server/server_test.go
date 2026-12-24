@@ -589,3 +589,14 @@ func TestQuietConnectionIsNotOnline(t *testing.T) {
 	}
 	q.CloseNow()
 }
+
+func TestStampsNeverRepeat(t *testing.T) {
+	last := stampMs()
+	for i := 0; i < 5000; i++ {
+		if s := stampMs(); s <= last {
+			t.Fatalf("%d after %d", s, last)
+		} else {
+			last = s
+		}
+	}
+}
