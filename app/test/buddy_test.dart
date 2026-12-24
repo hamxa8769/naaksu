@@ -22,6 +22,15 @@ void main() {
     expect(AgentTasks.next(at, 'weekly', now), DateTime(2026, 12, 27, 17, 30));
   });
 
+  test('one to three emoji alone are shown big', () {
+    for (final yes in ['😀', '❤️', '👍🏽', '🇵🇰', '😀 😀😀']) {
+      expect(emojiOnly(yes), true, reason: yes);
+    }
+    for (final no in ['', 'salam', '😀 ok', '123', '😀😀😀😀', '...']) {
+      expect(emojiOnly(no), false, reason: no);
+    }
+  });
+
   test('stickers of Naaksu carry a plain emoji for older apps', () {
     final s = Sticker.ofNaaksu('love');
     expect((jsonDecode(s.encode()) as Map)['e'], '❤️');

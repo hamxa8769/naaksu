@@ -1574,7 +1574,7 @@ class _Bubble extends StatelessWidget {
             child: meta,
           ),
         ]);
-      case 'text' when _emojiOnly(m.body):
+      case 'text' when emojiOnly(m.body):
         // One to three emoji alone: shown big, without a bubble, like WhatsApp.
         bare = true;
         content = Column(crossAxisAlignment: me ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -1656,16 +1656,6 @@ class _Bubble extends StatelessWidget {
 Color senderColor(String id) {
   const palette = [Color(0xFFD9480F), Color(0xFF1971C2), Color(0xFF2F9E44), Color(0xFF9C36B5), Color(0xFFC2255C), Color(0xFF0C8599)];
   return palette[id.hashCode.abs() % palette.length];
-}
-
-/// 1 to 3 emoji and nothing else.
-bool _emojiOnly(String s) {
-  final t = s.trim();
-  if (t.isEmpty || t.length > 24) return false;
-  final noEmoji = t.replaceAll(RegExp(r'(\p{Extended_Pictographic}|\p{Emoji_Modifier}|\u200D|\uFE0F|\p{Regional_Indicator}|\s)', unicode: true), '');
-  if (noEmoji.isNotEmpty) return false;
-  final count = RegExp(r'\p{Extended_Pictographic}|\p{Regional_Indicator}{2}', unicode: true).allMatches(t).length;
-  return count >= 1 && count <= 3;
 }
 
 /// "3 unread messages", where the new ones start.

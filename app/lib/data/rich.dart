@@ -178,3 +178,17 @@ class LinkPreview {
 extension _Clip on String {
   String get characters200 => length > 200 ? substring(0, 200) : this;
 }
+
+// The analyzer does not know these Unicode classes; Dart does (see buddy_test).
+// ignore: valid_regexps
+final _emojiParts = RegExp(r'(\p{Extended_Pictographic}|\p{Emoji_Modifier}|\u200D|\uFE0F|\p{Regional_Indicator}|\s)', unicode: true);
+// ignore: valid_regexps
+final _emojiUnits = RegExp(r'\p{Extended_Pictographic}|\p{Regional_Indicator}{2}', unicode: true);
+
+/// One to three emoji and nothing else: shown big in a chat.
+bool emojiOnly(String s) {
+  final t = s.trim();
+  if (t.isEmpty || t.length > 24 || t.replaceAll(_emojiParts, '').isNotEmpty) return false;
+  final n = _emojiUnits.allMatches(t).length;
+  return n >= 1 && n <= 3;
+}
