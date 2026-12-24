@@ -46,4 +46,7 @@ LOG=$!
 adb shell settings put global hide_error_dialogs 1
 adb install -g "$APK"
 adb shell am start -n com.naaksu.naaksu/.MainActivity
+# The AI magic voice must load and run in the real release build.
+for _ in $(seq 60); do grep -q "AI voice:" build/call-shots/logcat.txt && break; sleep 1; done
+grep "AI voice: a 39 ms block takes" build/call-shots/logcat.txt
 flutter test tool/closed_app_call_test.dart --dart-define SERVER=http://127.0.0.1:18080

@@ -5,13 +5,15 @@ import '../l10n.dart';
 
 /// Magic voice: my voice in a call sounds like a child, a woman, a man, a
 /// giant, or a big robot. For fun; only my own screen shows it.
-/// It runs on the phone (Android) before the voice is encrypted.
+/// It runs on the phone (Android) before the voice is encrypted. 'woman_ai' is
+/// a small neural network; a phone too slow for it uses 'woman' by itself.
 class VoiceFx {
   static const _ch = MethodChannel('naaksu/media');
 
   static List<(String, String, String)> get all => [
         ('none', tr('Asli awaaz', 'Normal'), '🙂'),
         ('kid', tr('Bachcha', 'Kid'), '🧒'),
+        ('woman_ai', tr('Aurat (AI)', 'Woman (AI)'), '✨'),
         ('girl', tr('Larki', 'Girl'), '👧'),
         ('woman', tr('Aurat', 'Woman'), '👩'),
         ('boy', tr('Larka', 'Boy'), '👦'),

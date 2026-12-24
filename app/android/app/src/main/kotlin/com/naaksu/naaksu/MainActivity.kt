@@ -27,7 +27,7 @@ class MainActivity : FlutterFragmentActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "voiceFx" -> {
-                        VoiceFx.effect = call.arguments as String
+                        VoiceFx.set(this, call.arguments as String)
                         result.success(VoiceFx.install())
                     }
                     "screenShare" -> {

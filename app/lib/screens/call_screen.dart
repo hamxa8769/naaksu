@@ -795,7 +795,7 @@ Future<void> pickVoiceFx(BuildContext context, String current, Future<void> Func
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(tr('Magic voice', 'Magic voice'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
-          Text(tr('Sirf mazay ke liye. Saamne wale ko pata chalta hai ke effect on hai.', 'Just for fun. The other person sees that an effect is on.'),
+          Text(tr('Sirf mazay ke liye. "Aurat (AI)" sab se qudrati hai; slow phone par us ki jagah aam "Aurat" chalti hai.', 'Just for fun. "Woman (AI)" is the most natural; slow phones use the plain "Woman" instead.'),
               style: TextStyle(color: Theme.of(ctx).hintColor)),
           const SizedBox(height: 12),
           Wrap(spacing: 10, runSpacing: 10, children: [

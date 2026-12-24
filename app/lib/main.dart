@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'data/prefs.dart';
@@ -17,6 +19,9 @@ import 'l10n.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks(['LLVC'], await rootBundle.loadString('assets/licenses/llvc.txt'));
+  });
   runApp(const NaaksuApp());
 }
 
