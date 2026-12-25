@@ -21,9 +21,11 @@ class NotifyPrefs {
   static final sound = ValueNotifier(true); // chats
   static final groupSound = ValueNotifier(true);
   static final groups = ValueNotifier(true); // notify for groups at all
+  static final tones = ValueNotifier(true); // sent and received, in the open chat
+  static final ownRing = ValueNotifier(true); // Naaksu's ringtone; off: the phone's
 
-  static const _keys = {'preview': 'naaksu.prefs.notify.preview', 'sound': 'naaksu.prefs.notify.sound', 'groupSound': 'naaksu.prefs.notify.groupSound', 'groups': 'naaksu.prefs.notify.groups'};
-  static Map<String, ValueNotifier<bool>> get _all => {'preview': preview, 'sound': sound, 'groupSound': groupSound, 'groups': groups};
+  static const _keys = {'preview': 'naaksu.prefs.notify.preview', 'sound': 'naaksu.prefs.notify.sound', 'groupSound': 'naaksu.prefs.notify.groupSound', 'groups': 'naaksu.prefs.notify.groups', 'tones': 'naaksu.prefs.notify.tones', 'ownRing': 'naaksu.prefs.notify.ownRing'};
+  static Map<String, ValueNotifier<bool>> get _all => {'preview': preview, 'sound': sound, 'groupSound': groupSound, 'groups': groups, 'tones': tones, 'ownRing': ownRing};
 
   static Future<void> load() async {
     for (final e in _all.entries) {
@@ -66,8 +68,16 @@ class Notify {
       !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.windows);
 
+  static bool get onComputer =>
+      !kIsWeb && (defaultTargetPlatform == TargetPlatform.windows || defaultTargetPlatform == TargetPlatform.macOS || defaultTargetPlatform == TargetPlatform.linux);
+
+  /// Whether a notification brings its own sound; elsewhere the app plays it.
+  static bool get hasSound => !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
+
+  static const _tone = RawResourceAndroidNotificationSound('naaksu_message');
+
   static int idFor(String chatId) => (chatId.hashCode & 0x3fffffff) + 1000;
-  static const _summaryId = 7;
+  static const _summaryId = 7, _testId = 8;
   static const _group = 'naaksu.messages';
 
   static Future<void> init() async {
@@ -83,6 +93,11 @@ class Notify {
         onDidReceiveNotificationResponse: _onResponse,
         onDidReceiveBackgroundNotificationResponse: onNotificationAction,
       );
+      // Android fixes a channel's sound when it is made: these had none of ours.
+      final android = _p.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+      for (final old in const ['chats', 'groups']) {
+        await android?.deleteNotificationChannel(channelId: old);
+      }
       final launch = await _p.getNotificationAppLaunchDetails();
       final first = (launch?.didNotificationLaunchApp ?? false) ? launch!.notificationResponse?.payload : null;
       if (first != null && first.isNotEmpty) {
@@ -138,6 +153,36 @@ class Notify {
     }
   }
 
+  /// Whether a new message in this chat may make a sound.
+  static Future<bool> audible(AppDb db, String chatId) async {
+    final chat = await db.chat(chatId);
+    if (chat == null || isMutedNow(chat)) return false;
+    return SocialDb.isGroupId(chatId) ? NotifyPrefs.groups.value && NotifyPrefs.groupSound.value : NotifyPrefs.sound.value;
+  }
+
+  /// Settings → "Check the sound". False: the phone blocks our notifications.
+  static Future<bool> test() async {
+    if (!_ready) return true;
+    try {
+      final android = _p.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+      if (await android?.areNotificationsEnabled() == false) return false;
+      await _p.show(
+        id: _testId,
+        title: 'Naaksu',
+        body: tr('Naye message par aisi awaaz aayegi', 'This is how a new message sounds'),
+        notificationDetails: NotificationDetails(
+          android: AndroidNotificationDetails('chats_v2', tr('Messages', 'Messages'),
+              importance: Importance.high, priority: Priority.high, sound: _tone, color: const Color(0xFFE63946), timeoutAfter: 8000),
+          iOS: const DarwinNotificationDetails(presentSound: true),
+          windows: WindowsNotificationDetails(audio: WindowsNotificationAudio.silent()),
+        ),
+      );
+    } catch (e) {
+      debugPrint('test notification: $e');
+    }
+    return true;
+  }
+
   static Future<void> _showChat(AppDb db, String chatId, {required bool alert}) async {
     final chat = await db.chat(chatId);
     final group = SocialDb.isGroupId(chatId);
@@ -161,7 +206,7 @@ class Notify {
     String line(Message m) => AppDb.previewOf(m);
 
     final sound = group ? NotifyPrefs.groupSound.value : NotifyPrefs.sound.value;
-    final channel = '${group ? 'groups' : 'chats'}${sound ? '' : '_quiet'}';
+    final channel = '${group ? 'groups' : 'chats'}${sound ? '_v2' : '_quiet'}';
     final channelName = group
         ? (sound ? tr('Group messages', 'Group messages') : tr('Group messages (be-awaaz)', 'Group messages (silent)'))
         : (sound ? tr('Messages', 'Messages') : tr('Messages (be-awaaz)', 'Messages (silent)'));
@@ -189,6 +234,7 @@ class Notify {
         priority: Priority.high,
         category: AndroidNotificationCategory.message,
         playSound: sound,
+        sound: sound ? _tone : null,
         silent: !alert,
         onlyAlertOnce: !alert,
         color: const Color(0xFFE63946),
@@ -205,7 +251,7 @@ class Notify {
               ],
       ),
       iOS: DarwinNotificationDetails(presentSound: sound && alert, threadIdentifier: chatId),
-      windows: const WindowsNotificationDetails(),
+      windows: WindowsNotificationDetails(audio: WindowsNotificationAudio.silent()), // the app plays it
     );
     final body = hidden ? quietText : (group ? '${nameOf(unread.last.senderId)}: ${line(unread.last)}' : line(unread.last));
     await _p.show(id: idFor(chatId), title: chat.locked ? 'Naaksu' : title, body: body, notificationDetails: details, payload: chat.locked ? '' : chatId);
@@ -218,7 +264,7 @@ class Notify {
         body: tr('Naye messages', 'New messages'),
         notificationDetails: NotificationDetails(
           android: AndroidNotificationDetails(channel, channelName,
-              groupKey: _group, setAsGroupSummary: true, silent: true, color: const Color(0xFFE63946), importance: Importance.high),
+              playSound: sound, sound: sound ? _tone : null, groupKey: _group, setAsGroupSummary: true, silent: true, color: const Color(0xFFE63946), importance: Importance.high),
         ),
       );
     }

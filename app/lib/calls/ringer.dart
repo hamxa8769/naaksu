@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_callkit_incoming/entities/entities.dart';
 import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
+import '../data/notify.dart';
 import '../l10n.dart';
 
 /// A call as the phone's own call screen knows it.
@@ -76,7 +77,7 @@ class AndroidRinger extends Ringer {
         android: AndroidParams(
           isCustomNotification: false,
           isShowLogo: false,
-          ringtonePath: 'system_ringtone_default',
+          ringtonePath: NotifyPrefs.ownRing.value ? 'naaksu_ring' : 'system_ringtone_default',
           backgroundColor: '#1A1B24',
           actionColor: '#E63946',
           textColor: '#FFFFFF',

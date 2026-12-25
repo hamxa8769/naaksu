@@ -17,6 +17,7 @@ import 'find_server.dart';
 import 'notify.dart';
 import 'prefs.dart';
 import 'push.dart';
+import 'sounds.dart';
 import 'sync.dart';
 import '../widgets/companion.dart';
 import '../widgets/mascot_voice.dart';
@@ -34,6 +35,7 @@ class AppServices {
   late final AgentController agent = AgentController(api, AgentTools(db, sync, calls, myId));
   late final AgentTasks tasks = AgentTasks(db, agent);
   late final ServerFollower follower = ServerFollower(sync);
+  VoidCallback? _quiet; // stops following calls with sounds
   late final GroupCallManager groupCalls = GroupCallManager(sync, db, calls);
   AppServices(this.db, this.api, this.sync, this.calls, this.myId, this.myName, this.myPhone);
 
@@ -44,6 +46,7 @@ class AppServices {
     tasks.stop();
     follower.stop();
     await calls.dispose();
+    _quiet?.call();
     await groupCalls.dispose();
     await sync.stop();
     await db.close();
@@ -162,6 +165,7 @@ class SessionStore {
     BackupService(db, api, s['id']!).autoRun(); // daily, if turned on
     final services = AppServices(db, api, sync, CallManager(sync, db), s['id']!, s['name']!, s['phone']!);
     services.groupCalls; // listens for group call invites from the start
+    services._quiet = Sounds.follow(services.calls.call, services.groupCalls.state);
     services.tasks.start();
     services.follower.start(); // a server at home moves with the WiFi
     return services;
@@ -173,11 +177,21 @@ class SessionStore {
 void _wireNotifications(AppDb db, SyncEngine sync, String myName) {
   Notify.init();
   Notify.myName = myName;
-  sync.onIncoming = (chatIds) {
+  sync.onIncoming = (chatIds) async {
     final inFront = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
     // In front on the chat list, the list itself shows it (like WhatsApp).
-    if (inFront && sync.activeChat == null) return;
-    Notify.showChats(db, chatIds.where((c) => c != sync.activeChat));
+    final onList = inFront && sync.activeChat == null;
+    if (!onList) await Notify.showChats(db, chatIds);
+    if (!onList && Notify.hasSound) return;
+    for (final c in chatIds) {
+      if (await Notify.audible(db, c)) return Sounds.play('message');
+    }
+  };
+  sync.onSeen = (chatId) async {
+    if (NotifyPrefs.tones.value && await Notify.audible(db, chatId)) await Sounds.play('received');
+  };
+  sync.onSent = () {
+    if (NotifyPrefs.tones.value) Sounds.play('sent');
   };
   Notify.onReply = (chatId, text) async {
     await sync.sendText(chatId, text);

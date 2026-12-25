@@ -908,15 +908,17 @@ class _ChatScreenState extends State<ChatScreen> {
     } else {
       final quoted = m.replyTo == null ? null : byId[m.replyTo];
       final picked = _selected.contains(m.id);
+      final onReply = m.kind == 'deleted' || m.kind == 'call' || _selected.isNotEmpty
+          ? null
+          : () {
+              setState(() => _replyTo = m);
+              _focus.requestFocus(); // straight to typing, like WhatsApp
+            };
       final bubble = _SwipeToReply(
         key: _rowKey(m.id),
-        onReply: m.kind == 'deleted' || m.kind == 'call' || _selected.isNotEmpty
-            ? null
-            : () {
-                setState(() => _replyTo = m);
-                _focus.requestFocus(); // straight to typing, like WhatsApp
-              },
+        onReply: onReply,
         child: _Bubble(
+          onReply: onReply,
           key: _searchQ.isEmpty && m.id != _flashId ? null : (_hitKeys[m.id] ??= GlobalKey()),
           onQuoteTap: quoted == null || _selected.isNotEmpty ? null : () => _flashTo(quoted.id),
           highlight: _searchQ.length >= 2 ? _searchQ : null,
@@ -1503,6 +1505,13 @@ List<InlineSpan> _mentions(String text) {
   return out;
 }
 
+/// One message as the list shows it, for tests.
+@visibleForTesting
+Widget messageRow(Message m, {VoidCallback? onReply, required VoidCallback onHold}) => _SwipeToReply(
+      onReply: onReply,
+      child: _Bubble(m: m, tail: true, group: false, sender: null, quoted: null, quotedAuthor: null, reactions: const [], onReply: onReply, onLongPress: onHold, onReactions: () {}, onOpenMedia: () {}),
+    );
+
 class _Bubble extends StatelessWidget {
   final Message m;
   final bool tail;
@@ -1513,6 +1522,7 @@ class _Bubble extends StatelessWidget {
   final List<Reaction> reactions;
   final VoidCallback onLongPress;
   final VoidCallback? onTap;
+  final VoidCallback? onReply; // a double tap beside the bubble
   final VoidCallback onReactions;
   final VoidCallback onOpenMedia;
   final VoidCallback? onQuoteTap; // jump to the message this one answers
@@ -1530,6 +1540,7 @@ class _Bubble extends StatelessWidget {
     required this.quotedAuthor,
     required this.reactions,
     required this.onLongPress,
+    this.onReply,
     required this.onReactions,
     required this.onOpenMedia,
     this.onTap,
@@ -1736,10 +1747,26 @@ class _Bubble extends StatelessWidget {
       ),
     );
 
-    return Align(
+    // The whole row belongs to the message, not only the bubble: beside it a
+    // swipe or double tap replies and holding chooses it. A single tap there
+    // stays with the list (it ends choosing).
+    return Stack(children: [
+      Positioned.fill(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onDoubleTap: onReply,
+          onLongPress: onLongPress,
+          onSecondaryTap: onLongPress,
+        ),
+      ),
+      Align(
       alignment: me ? Alignment.centerRight : Alignment.centerLeft,
       child: GestureDetector(
         onTap: onTap,
+        // Opens the reactions. Not where a single tap already does something
+        // (photo, player, file): it would have to wait for a second one.
+        onDoubleTap: onTap == null && const {'text', 'sticker', 'location', 'contact'}.contains(m.kind) ? onLongPress : null,
         onLongPress: onLongPress,
         onSecondaryTap: onLongPress, // right-click on desktop and web
         child: ConstrainedBox(
@@ -1754,7 +1781,8 @@ class _Bubble extends StatelessWidget {
           ),
         ),
       ),
-    );
+      ),
+    ]);
   }
 }
 

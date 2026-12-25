@@ -18,6 +18,7 @@ import '../data/db_social.dart';
 import '../data/notify.dart';
 import '../data/prefs.dart';
 import '../data/session.dart';
+import '../data/sounds.dart';
 import '../l10n.dart';
 import '../theme.dart';
 import '../widgets/chat_lock.dart';
@@ -651,11 +652,28 @@ class NotificationsPage extends StatelessWidget {
             (NotifyPrefs.sound, Icons.volume_up_outlined, tr('Chats ki awaaz', 'Chat sound'), tr('Naye message par awaaz', 'Play a sound for new messages')),
             (NotifyPrefs.groups, Icons.groups_outlined, tr('Group notifications', 'Group notifications'), tr('Groups ke messages par notification', 'Notify for messages in groups')),
             (NotifyPrefs.groupSound, Icons.notifications_active_outlined, tr('Groups ki awaaz', 'Group sound'), tr('Group ke naye message par awaaz', 'Play a sound for group messages')),
+            (NotifyPrefs.tones, Icons.music_note_outlined, tr('Chat ke andar ki awaazein', 'Conversation tones'), tr('Khuli chat mein message bhejne aur aane par halki awaaz', 'A soft sound for messages sent and received in the open chat')),
           ])
             ValueListenableBuilder<bool>(
               valueListenable: pref,
               builder: (_, on, _) => SwitchListTile(secondary: Icon(icon), title: Text(title), subtitle: Text(sub), value: on, onChanged: (v) => NotifyPrefs.set(pref, v)),
             ),
+          ListTile(
+            leading: const Icon(Icons.play_circle_outline_rounded),
+            title: Text(tr('Awaaz check karein', 'Check the sound')),
+            subtitle: Text(tr('Abhi ek namoona notification dikhayein', 'Show a sample notification now')),
+            onTap: () async {
+              final messenger = ScaffoldMessenger.of(context);
+              if (!await Notify.test()) {
+                messenger.showSnackBar(SnackBar(
+                  content: Text(tr('Phone ne Naaksu ki notifications band ki hui hain', 'The phone has turned off Naaksu\'s notifications')),
+                  action: SnackBarAction(label: tr('Kholein', 'Open'), onPressed: openAppSettings),
+                ));
+              } else if (!Notify.hasSound) {
+                await Sounds.play('message');
+              }
+            },
+          ),
           if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
             ListTile(
               leading: const Icon(Icons.tune_rounded),
@@ -667,6 +685,17 @@ class NotificationsPage extends StatelessWidget {
               'Messages are opened only on your phone: the Naaksu server only says "there is a new message". Muted chats do not notify, and locked chats never show their text.')),
           const Divider(),
           SettingsHeader(tr('Calls', 'Calls')),
+          if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+            ValueListenableBuilder<bool>(
+              valueListenable: NotifyPrefs.ownRing,
+              builder: (_, on, _) => SwitchListTile(
+                secondary: const Icon(Icons.ring_volume_outlined),
+                title: Text(tr('Naaksu ki ringtone', 'Naaksu ringtone')),
+                subtitle: Text(tr('Band ho to phone ki apni ringtone bajegi', 'Off plays the phone\'s own ringtone')),
+                value: on,
+                onChanged: (v) => NotifyPrefs.set(NotifyPrefs.ownRing, v),
+              ),
+            ),
           ValueListenableBuilder<String>(
             valueListenable: Prefs.voiceFx,
             builder: (context, fx, _) => ListTile(

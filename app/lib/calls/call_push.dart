@@ -5,6 +5,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../config.dart';
 import '../data/api.dart';
+import '../data/notify.dart';
 import '../data/session.dart';
 import '../l10n.dart';
 import 'ringer.dart';
@@ -48,6 +49,7 @@ class CallPush {
     if (session == null) return;
     await Config.load(); // this runs apart from the app
     await L10n.load();
+    await NotifyPrefs.load(); // which ringtone
     final api = (server ?? Api())..token = session['token'];
     final r = ringer ?? Ringer.instance;
 

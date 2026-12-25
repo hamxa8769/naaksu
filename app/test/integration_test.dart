@@ -396,6 +396,49 @@ void main() {
     await waitFor(() async => alice.sync.presence.value[bob.id]?.online == true ? true : null, what: 'Bob back');
   }, timeout: const Timeout(Duration(minutes: 2)));
 
+  test('a chat left open while the app is not in front: notified and unread, read on coming back', () async {
+    if (!reachable) {
+      markTestSkipped('no server at ${Config.server}');
+      return;
+    }
+    final n = Random().nextInt(9000000) + 1000000;
+    final alice = await signUp('Alice', '+92304$n');
+    final bob = await signUp('Bob', '+92305$n');
+    addTearDown(() async {
+      for (final p in [alice, bob]) {
+        await p.sync.stop();
+        await p.db.close();
+      }
+    });
+    await waitFor(() async => alice.sync.isOnline && bob.sync.isOnline, what: 'online');
+    await alice.db.upsertContact(bob.id, '', 'Bob');
+    await bob.db.upsertContact(alice.id, '', 'Alice');
+    final told = <String>{}, seen = <String>[];
+    var sent = 0;
+    bob.sync.onIncoming = told.addAll;
+    bob.sync.onSeen = seen.add;
+    alice.sync.onSent = () => sent++;
+    await bob.sync.openChat(alice.id);
+
+    await alice.sync.sendText(bob.id, 'dekh raha hai');
+    await waitFor(() async => (await msgs(alice, bob.id)).first.status == MsgStatus.read, what: 'read at once');
+    expect(sent, 1);
+    expect(seen, [alice.id]);
+    expect(told, isEmpty);
+
+    bob.sync.setLooking(false); // home button; the chat stays open behind
+    await alice.sync.sendText(bob.id, 'nahi dekh raha');
+    await waitFor(() async => told.contains(alice.id), what: 'a notification');
+    await waitFor(() async => (await msgs(alice, bob.id)).first.status >= MsgStatus.delivered, what: 'delivered');
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect((await msgs(alice, bob.id)).first.status, MsgStatus.delivered, reason: 'no blue ticks for what was not seen');
+    expect((await bob.db.unreadForNotification(alice.id)).single.body, 'nahi dekh raha');
+
+    bob.sync.setLooking(true);
+    await waitFor(() async => (await msgs(alice, bob.id)).first.status == MsgStatus.read, what: 'read on coming back');
+    expect(await bob.db.unreadForNotification(alice.id), isEmpty);
+  });
+
   test('a phone woken in the background fetches quietly and is told what is new', () async {
     if (!reachable) {
       markTestSkipped('no server at ${Config.server}');

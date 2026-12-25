@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'data/notify.dart';
 import 'data/prefs.dart';
 import 'data/push.dart';
 import 'data/session.dart';
@@ -69,9 +70,16 @@ class _NaaksuAppState extends State<NaaksuApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Coming back to the app: reconnect at once instead of waiting for backoff.
-    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) _services?.sync.setAway(true);
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      _services?.sync.setAway(true);
+      _services?.sync.setLooking(false);
+    }
+    // On a computer this is "another window is in front". (On a phone it is
+    // only the notification shade, or the other half of a split screen.)
+    if (state == AppLifecycleState.inactive && Notify.onComputer) _services?.sync.setLooking(false);
     if (state == AppLifecycleState.resumed) {
       _services?.sync.setAway(false);
+      _services?.sync.setLooking(true);
       _services?.sync.kick();
       Updater.resumed();
     }

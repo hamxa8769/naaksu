@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Used by name from Dart, so the release build would drop them as unused. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@raw/naaksu_message,@raw/naaksu_ring" />

@@ -92,6 +92,12 @@ class SyncEngine {
   /// notifications). Called once per batch with their chat ids.
   void Function(Set<String> chatIds)? onIncoming;
 
+  /// Messages arrived in the chat the user is looking at.
+  void Function(String chatId)? onSeen;
+
+  /// I sent a message.
+  VoidCallback? onSent;
+
   /// Live typing: what each contact is writing right now (both turned it on).
   final live = ValueNotifier<Map<String, String>>({});
   final _liveTimers = <String, Timer>{};
@@ -105,6 +111,21 @@ class SyncEngine {
 
   /// The chat currently on screen: incoming messages there are read at once.
   String? activeChat;
+
+  /// Whether the user can see the app. With the phone locked, another app in
+  /// front or the window in the background, an open chat is not being read:
+  /// its new messages stay unread and are notified like any other.
+  bool _looking = true;
+  void setLooking(bool on) {
+    if (_looking == on) return;
+    _looking = on;
+    final chat = activeChat;
+    if (!on || chat == null) return;
+    unawaited(Notify.cancelChat(chat));
+    unawaited(_sendReadReceipts(chat));
+  }
+
+  String? get _seen => _looking ? activeChat : null;
 
   WebSocketChannel? _ch;
   StreamSubscription? _sub;
@@ -297,6 +318,7 @@ class SyncEngine {
       groupMembers: isGroup(chatId) ? await _othersIn(chatId) : const [],
     );
     _queueMessage(m.id);
+    onSent?.call();
   }
 
   // Sends go one at a time and in order, because encrypting advances the
@@ -1128,7 +1150,7 @@ class SyncEngine {
               ts: serverTs,
               serverTs: serverTs,
               status: MsgStatus.delivered,
-              readByMe: activeChat == from,
+              readByMe: _seen == from,
               readReceiptSent: false,
               editedAt: 0,
               starred: false,
@@ -1136,7 +1158,7 @@ class SyncEngine {
               expiresAt: 0,
               preview: '',
             ),
-            chatOpen: activeChat == from,
+            chatOpen: _seen == from,
           );
         }
         await _askAgain(from, envId);
@@ -1170,7 +1192,7 @@ class SyncEngine {
           continue;
         }
       }
-      final open = activeChat == chatId;
+      final open = _seen == chatId;
       final m = Message(
         id: localId,
         chatId: chatId,
@@ -1206,6 +1228,7 @@ class SyncEngine {
     if (silent.isNotEmpty) _write({'type': 'receipt', 'status': 'delivered', 'ids': silent, 'silent': true});
     if (fresh.isNotEmpty) onIncoming?.call(fresh);
     if (readNow.isNotEmpty) {
+      onSeen?.call(readNow.last.chatId);
       await _receiptsFor(readNow, 'read');
       await db.markReadReceiptsSent([for (final m in readNow) m.id]);
     }
