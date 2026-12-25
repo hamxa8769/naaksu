@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'dart:convert';
+import 'dart:math' show min;
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/services.dart';
@@ -45,7 +46,9 @@ class _VoiceNoteState extends State<VoiceNote> with _MediaLoader {
   @override
   MediaRef get mediaRef => widget.media;
 
-  final _player = AudioPlayer();
+  // Made on the first play: a player for every note in sight slows scrolling.
+  AudioPlayer? _made;
+  AudioPlayer get _player => _made ??= _newPlayer();
   final _subs = <StreamSubscription>[];
   PlayerState _state = PlayerState.stopped;
   Duration _pos = Duration.zero;
@@ -57,17 +60,17 @@ class _VoiceNoteState extends State<VoiceNote> with _MediaLoader {
   Future<void> _nextSpeed() async {
     final s = _speed == 1 ? 1.5 : (_speed == 1.5 ? 2.0 : 1.0);
     setState(() => _speed = s);
-    await _player.setPlaybackRate(s);
+    await _made?.setPlaybackRate(s);
   }
 
-  @override
-  void initState() {
-    super.initState();
+  AudioPlayer _newPlayer() {
+    final p = AudioPlayer();
     _subs
-      ..add(_player.onPlayerStateChanged.listen((s) => setState(() => _state = s)))
-      ..add(_player.onPositionChanged.listen((p) => setState(() => _pos = p)))
-      ..add(_player.onDurationChanged.listen((d) => setState(() => _len = d)))
-      ..add(_player.onPlayerComplete.listen((_) => setState(() => _pos = Duration.zero)));
+      ..add(p.onPlayerStateChanged.listen((s) => setState(() => _state = s)))
+      ..add(p.onPositionChanged.listen((at) => setState(() => _pos = at)))
+      ..add(p.onDurationChanged.listen((d) => setState(() => _len = d)))
+      ..add(p.onPlayerComplete.listen((_) => setState(() => _pos = Duration.zero)));
+    return p;
   }
 
   @override
@@ -75,7 +78,7 @@ class _VoiceNoteState extends State<VoiceNote> with _MediaLoader {
     for (final s in _subs) {
       s.cancel();
     }
-    _player.dispose();
+    _made?.dispose();
     super.dispose();
   }
 
@@ -94,10 +97,11 @@ class _VoiceNoteState extends State<VoiceNote> with _MediaLoader {
     });
     try {
       final b = await bytes;
+      if (!mounted) return;
       await _player.play(BytesSource(b, mimeType: widget.media.mime));
       if (_speed != 1) await _player.setPlaybackRate(_speed);
     } catch (e) {
-      setState(() => _error = tr('Chal nahi saka', 'Could not play'));
+      if (mounted) setState(() => _error = tr('Chal nahi saka', 'Could not play'));
       _bytes = null;
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -247,7 +251,7 @@ class _EncryptedImageState extends State<EncryptedImage> with _MediaLoader {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_allowed != null) return;
-    if (!widget.incoming) {
+    if (!widget.incoming || Services.of(context).sync.media.peek(widget.media) != null) {
       _allowed = true;
       return;
     }
@@ -270,6 +274,7 @@ class _EncryptedImageState extends State<EncryptedImage> with _MediaLoader {
     }
     return FutureBuilder<Uint8List>(
       future: bytes,
+      initialData: Services.of(context).sync.media.peek(widget.media),
       builder: (context, snap) {
         if (snap.hasError) {
           return _placeholder(Icons.broken_image_outlined, tr('Photo load nahi hui', 'Photo did not load'));
@@ -284,13 +289,20 @@ class _EncryptedImageState extends State<EncryptedImage> with _MediaLoader {
               borderRadius: widget.radius,
               child: ConstrainedBox(
                 constraints: BoxConstraints(maxHeight: widget.maxHeight, minWidth: 160),
-                child: Image.memory(snap.data!, fit: BoxFit.cover, gaplessPlayback: true),
+                child: Image(image: _sized(context, snap.data!), fit: BoxFit.cover, gaplessPlayback: true),
               ),
             ),
           ),
         );
       },
     );
+  }
+
+  /// Decoded at the size it is shown, not the camera's twelve megapixels.
+  ImageProvider _sized(BuildContext context, Uint8List b) {
+    final px = MediaQuery.devicePixelRatioOf(context);
+    return ResizeImage(MemoryImage(b),
+        width: (min(MediaQuery.sizeOf(context).width, 520) * px).round(), height: (widget.maxHeight * 1.5 * px).round(), policy: ResizeImagePolicy.fit);
   }
 
   Widget _placeholder(IconData? icon, String text) => ClipRRect(
@@ -307,6 +319,22 @@ class _EncryptedImageState extends State<EncryptedImage> with _MediaLoader {
       );
 }
 
+final _small = <String, Uint8List?>{};
+
+/// A preview picture carried inside a message, decoded once: the same bytes
+/// each time also let Flutter reuse the picture it already has.
+Uint8List? smallPicture(String b64) {
+  if (b64.isEmpty) return null;
+  if (_small.length > 80) _small.clear();
+  return _small.putIfAbsent(b64, () {
+    try {
+      return base64Decode(b64);
+    } catch (_) {
+      return null;
+    }
+  });
+}
+
 String fileSize(int bytes) => bytes < 1024 * 1024
     ? '${(bytes / 1024).ceil()} KB'
     : '${(bytes / 1024 / 1024).toStringAsFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB';
@@ -320,10 +348,7 @@ class VideoTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Uint8List? thumb;
-    try {
-      if (media.thumb.isNotEmpty) thumb = base64Decode(media.thumb);
-    } catch (_) {}
+    final thumb = smallPicture(media.thumb);
     return GestureDetector(
       onTap: onOpen,
       child: ClipRRect(

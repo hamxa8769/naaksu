@@ -59,6 +59,13 @@ class _NaaksuAppState extends State<NaaksuApp> with WidgetsBindingObserver {
     setState(() => _loading = false);
   }
 
+  /// Asked before the app's own pages: during a call, back belongs to the call.
+  @override
+  Future<bool> didPopRoute() async {
+    final s = _services;
+    return s != null && CallOverlay.back(s.calls);
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Coming back to the app: reconnect at once instead of waiting for backoff.

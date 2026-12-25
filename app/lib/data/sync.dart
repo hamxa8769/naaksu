@@ -296,7 +296,7 @@ class SyncEngine {
       preview: preview,
       groupMembers: isGroup(chatId) ? await _othersIn(chatId) : const [],
     );
-    _queue(() => _sendMessage(m.id));
+    _queueMessage(m.id);
   }
 
   // Sends go one at a time and in order, because encrypting advances the
@@ -306,6 +306,24 @@ class SyncEngine {
     _sendChain = _sendChain.then((_) => job()).catchError((Object e) {
       // Stays in the outbox (clock icon) and is retried later.
       debugPrint('sync: send failed: $e');
+      _scheduleOutboxRetry();
+    });
+  }
+
+  /// Photos, videos and files upload on a line of their own: texts and calls
+  /// must not wait for a large video to finish.
+  Future<void> _uploads = Future.value();
+  final _uploading = <String>{};
+  void _queueMessage(String id) {
+    if (!_uploading.add(id)) return;
+    _uploads = _uploads.then((_) async {
+      final m = await db.messageById(id);
+      if (m != null && m.status == MsgStatus.pending && isOnline) await _ensureUploaded(m);
+      _uploading.remove(id);
+      _queue(() => _sendMessage(id));
+    }).catchError((Object e) {
+      _uploading.remove(id);
+      debugPrint('sync: upload failed: $e');
       _scheduleOutboxRetry();
     });
   }
@@ -324,13 +342,17 @@ class SyncEngine {
       _queue(() => _sendControl(c.id));
     }
     for (final m in await db.outbox()) {
-      _queue(() => _sendMessage(m.id));
+      _queueMessage(m.id);
     }
   }
 
+  /// Photos, videos, voice notes, files, and stickers made from a photo.
+  static bool _hasFile(Message m) =>
+      const {'voice', 'image', 'video', 'file'}.contains(m.kind) || (m.kind == 'sticker' && Sticker.tryParse(m.body)?.photo != null);
+
   /// Media must be uploaded before the message can be encrypted.
   Future<Message> _ensureUploaded(Message m) async {
-    if (m.kind != 'voice' && m.kind != 'image' && m.kind != 'video' && m.kind != 'file') return m;
+    if (!_hasFile(m)) return m;
     final ref = MediaRef.tryParse(m.body);
     if (ref == null || ref.uploaded) return m;
     final up = await media.upload(ref);
@@ -343,8 +365,7 @@ class SyncEngine {
     var m = await db.messageById(id);
     if (m == null || m.status != MsgStatus.pending) return;
     m = await _ensureUploaded(m);
-    const mediaKinds = {'voice', 'image', 'video', 'file'};
-    final body = mediaKinds.contains(m.kind) ? (MediaRef.tryParse(m.body)?.encode(forWire: true) ?? m.body) : m.body;
+    final body = _hasFile(m) ? (MediaRef.tryParse(m.body)?.encode(forWire: true) ?? m.body) : m.body;
 
     if (isGroup(m.chatId)) {
       // One encrypted copy per member still waiting. Copy ids are
@@ -699,7 +720,7 @@ class SyncEngine {
           forwarded: true,
           groupMembers: isGroup(chatId) ? await _othersIn(chatId) : const [],
         );
-        _queue(() => _sendMessage(saved.id));
+        _queueMessage(saved.id);
       }
     }
   }
@@ -716,15 +737,26 @@ class SyncEngine {
   /// Call set-up messages are encrypted like everything else but never
   /// stored: a call is only worth setting up now. [push] tells the server, which
   /// cannot read them, whether to ring the other phone (see server/calls.go).
+  ///
+  /// A signal lost on the way would leave the call hanging, so without a
+  /// connection it waits for one, and it is sent again until the server
+  /// confirms it. False if no connection came in time.
   Future<bool> sendCallSignal(String to, Map<String, dynamic> data, {String push = 'none'}) async {
-    if (!isOnline) return false;
+    if (!isOnline && !await _waitOnline(const Duration(seconds: 15))) return false;
     final done = Completer<bool>();
     _queue(() async {
       try {
         final (kind, wire) = await e2e.encrypt(to, Plain('call', jsonEncode(data)));
-        _write({
-          'type': 'send', 'id': _uuid.v4(), 'to': to, 'body': wire, 'kind': kind, 'ts': _now(), //
+        final id = _uuid.v4();
+        final frame = {
+          'type': 'send', 'id': id, 'to': to, 'body': wire, 'kind': kind, 'ts': _now(), //
           'push': push, 'call': data['call'],
+        };
+        _unconfirmed[id] = (DateTime.now(), frame);
+        _write(frame);
+        // No word from the server: the connection may be dead without saying so.
+        Timer(const Duration(seconds: 3), () {
+          if (_unconfirmed.containsKey(id) && isOnline && !_stopped) kick();
         });
         done.complete(true);
       } catch (e) {
@@ -732,6 +764,29 @@ class SyncEngine {
       }
     });
     return done.future;
+  }
+
+  /// Call signals the server has not confirmed yet, oldest first.
+  final _unconfirmed = <String, (DateTime, Map<String, dynamic>)>{};
+  Completer<void>? _onlineAgain;
+
+  Future<bool> _waitOnline(Duration most) async {
+    if (_stopped) return false;
+    kick();
+    try {
+      await (_onlineAgain ??= Completer<void>()).future.timeout(most);
+      return isOnline;
+    } on TimeoutException {
+      return false;
+    }
+  }
+
+  /// After a reconnect. The other phone ignores one it already has.
+  void _resendCallSignals() {
+    _unconfirmed.removeWhere((_, v) => DateTime.now().difference(v.$1) > const Duration(seconds: 45));
+    for (final (_, frame) in _unconfirmed.values) {
+      _write(frame);
+    }
   }
 
   static int _now() => DateTime.now().millisecondsSinceEpoch;
@@ -952,6 +1007,9 @@ class SyncEngine {
         _attempt = 0;
         if (f['serverTs'] case final int ts) _skew = ts - _now();
         state.value = ConnState.online;
+        _resendCallSignals();
+        _onlineAgain?.complete();
+        _onlineAgain = null;
         await _afterConnect();
       case 'synced':
         synced.value++;
@@ -977,9 +1035,9 @@ class SyncEngine {
         if (p.online && !wasOnline) _drainOutbox();
       case 'call':
         // They declined from the notification, without opening the app.
-        if (f['status'] == 'declined') {
-          _calls.add(CallSignal(f['from'] as String, {'t': 'decline', 'call': f['id']}, serverNow()));
-        }
+        // Or their phone, woken by a push, has started to ring.
+        final t = switch (f['status']) { 'declined' => 'decline', 'ringing' => 'ringing', _ => null };
+        if (t != null) _calls.add(CallSignal(f['from'] as String, {'t': t, 'call': f['id']}, serverNow()));
       case 'live':
         await _onLive(f['from'] as String, (f['body'] ?? '') as String);
       case 'typing':
@@ -988,6 +1046,7 @@ class SyncEngine {
   }
 
   Future<void> _onAck(String id, int serverTs) async {
+    if (_unconfirmed.remove(id) != null) return;
     final tilde = id.indexOf('~');
     if (tilde > 0) {
       await db.setGroupReceipt(id.substring(0, tilde), id.substring(tilde + 1), MsgStatus.sent);
@@ -1186,7 +1245,7 @@ class SyncEngine {
     final times = _resent[envId] = (_resent[envId] ?? 0) + 1;
     if (!fresh || times > 3) return _control(to, 'retry_none', {'m': envId});
     await db.resendLater(id, member: group ? to : null);
-    _queue(() => _sendMessage(id));
+    _queueMessage(id);
   }
 
   /// A contact has a new phone: tell it about the groups I made with them and

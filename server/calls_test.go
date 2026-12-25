@@ -67,6 +67,10 @@ func TestCallRingsClosedPhone(t *testing.T) {
 	if get(bob.Token) != 200 || r.Call != "call-1" || r.From != alice.User.ID || !r.Video || r.Ended || r.Name != "Alice" {
 		t.Fatalf("ringing: %+v", r)
 	}
+	// The woken phone asked who is calling: the caller now sees "Ringing", once.
+	if f := a.until("call"); f.ID != "call-1" || f.Status != "ringing" || f.From != bob.User.ID {
+		t.Fatalf("caller got %+v", f)
+	}
 	if get(eve.Token) != 404 {
 		t.Fatal("someone else can see the call")
 	}

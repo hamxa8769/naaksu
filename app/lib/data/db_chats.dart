@@ -67,7 +67,7 @@ extension ChatsDb on AppDb {
 
   Future<void> _forget(List<String> ids) async {
     if (ids.isEmpty) return;
-    final media = await (select(messages)..where((m) => m.id.isIn(ids) & m.kind.isIn(const ['image', 'video', 'voice', 'file']))).get();
+    final media = await (select(messages)..where((m) => m.id.isIn(ids) & m.kind.isIn(const ['image', 'video', 'voice', 'file', 'sticker']))).get();
     final keys = [
       for (final m in media) ...[MediaRef.tryParse(m.body)?.blob, MediaRef.tryParse(m.body)?.local],
     ].whereType<String>().toList();
@@ -174,7 +174,7 @@ extension ChatsDb on AppDb {
 
   /// Frees a chat's downloaded media (the messages stay; it downloads again when opened).
   Future<void> freeMedia(String chatId) async {
-    final media = await (select(messages)..where((m) => m.chatId.equals(chatId) & m.kind.isIn(const ['image', 'video', 'voice', 'file']))).get();
+    final media = await (select(messages)..where((m) => m.chatId.equals(chatId) & m.kind.isIn(const ['image', 'video', 'voice', 'file', 'sticker']))).get();
     final keys = [for (final m in media) MediaRef.tryParse(m.body)?.blob].whereType<String>().toList();
     if (keys.isNotEmpty) await (delete(mediaCache)..where((c) => c.key.isIn(keys))).go();
   }

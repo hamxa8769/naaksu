@@ -36,6 +36,7 @@ type ringing struct {
 	Video bool      `json:"video"`
 	Ended bool      `json:"ended"`
 	at    time.Time // when it started
+	told  bool      // the caller knows the phone is ringing
 }
 
 // callBook remembers the latest call to each person until it is answered.
@@ -136,6 +137,10 @@ func (s *Server) getRinging(w http.ResponseWriter, r *http.Request, u *User) {
 		writeErr(w, http.StatusNotFound, "no call")
 		return
 	}
+	// The app is closed, so the caller hears from us that the phone rings.
+	if !c.Ended && s.hub.calls.rings(u.ID, c.Call) {
+		s.hub.sendTo(c.From, Frame{Type: "call", ID: c.Call, From: u.ID, Status: "ringing"})
+	}
 	name := ""
 	if from, err := s.store.UserByID(c.From); err == nil {
 		name = from.Name
@@ -144,6 +149,18 @@ func (s *Server) getRinging(w http.ResponseWriter, r *http.Request, u *User) {
 		*ringing
 		Name string `json:"name"` // the caller's public profile name
 	}{c, name})
+}
+
+// rings notes that the phone called has the call; true the first time.
+func (b *callBook) rings(to, call string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	r := b.to[to]
+	if r == nil || r.Call != call || r.told {
+		return false
+	}
+	r.told = true
+	return true
 }
 
 // declineCall lets a phone refuse a call without opening the app (and so

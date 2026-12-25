@@ -1,15 +1,17 @@
-import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../data/db.dart';
 import '../data/db_chats.dart';
+import '../data/media.dart';
 import '../data/rich.dart';
 import '../data/session.dart';
 import '../l10n.dart';
 import '../theme.dart';
 import 'common.dart';
+import 'media_widgets.dart';
 import 'naaksu_stickers.dart';
 import '../screens/group.dart' show askText;
 
@@ -172,6 +174,34 @@ class PollCard extends StatelessWidget {
   }
 }
 
+/// A sticker made from a photo.
+class PhotoSticker extends StatefulWidget {
+  final MediaRef media;
+  const PhotoSticker({super.key, required this.media});
+
+  @override
+  State<PhotoSticker> createState() => _PhotoStickerState();
+}
+
+class _PhotoStickerState extends State<PhotoSticker> {
+  Future<Uint8List>? _bytes;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = Services.of(context).sync.media;
+    return SizedBox.square(
+      dimension: 160,
+      child: FutureBuilder<Uint8List>(
+        future: _bytes ??= store.bytes(widget.media),
+        initialData: store.peek(widget.media),
+        builder: (context, snap) => snap.hasData
+            ? Image.memory(snap.data!, fit: BoxFit.contain, gaplessPlayback: true, semanticLabel: 'Sticker')
+            : Center(child: snap.hasError ? const Icon(Icons.broken_image_outlined, size: 40) : const CircularProgressIndicator(strokeWidth: 2.4)),
+      ),
+    );
+  }
+}
+
 class StickerView extends StatelessWidget {
   final Sticker sticker;
   const StickerView({super.key, required this.sticker});
@@ -179,7 +209,9 @@ class StickerView extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.all(4),
-        child: sticker.naaksu != null ? NaaksuStickerView(id: sticker.naaksu!) : Text(sticker.emoji, style: const TextStyle(fontSize: 96, height: 1.1)),
+        child: sticker.photo != null
+            ? PhotoSticker(media: sticker.photo!)
+            : sticker.naaksu != null ? NaaksuStickerView(id: sticker.naaksu!) : Text(sticker.emoji, style: const TextStyle(fontSize: 96, height: 1.1)),
       );
 }
 
@@ -198,10 +230,10 @@ class LinkPreviewCard extends StatelessWidget {
           decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.06), borderRadius: BorderRadius.circular(10)),
           clipBehavior: Clip.antiAlias,
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            if (p.image.isNotEmpty)
+            if (smallPicture(p.image) case final picture?)
               ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 160),
-                child: Image.memory(base64Decode(p.image), fit: BoxFit.cover, errorBuilder: (_, _, _) => const SizedBox.shrink()),
+                child: Image.memory(picture, fit: BoxFit.cover, errorBuilder: (_, _, _) => const SizedBox.shrink()),
               ),
             Padding(
               padding: const EdgeInsets.all(8),
@@ -315,14 +347,58 @@ Future<SharedContact?> pickContactToShare(BuildContext context) async {
 Future<(String, DateTime)?> askSchedule(BuildContext context, {String initial = ''}) async {
   final text = await askText(context, title: tr('Baad mein bhejne wala message', 'Message to send later'), initial: initial);
   if (text == null || text.trim().isEmpty || !context.mounted) return null;
+  final at = await askWhen(context);
+  return at == null ? null : (text.trim(), at);
+}
+
+/// When to send: a few usual times, or any day and hour.
+Future<DateTime?> askWhen(BuildContext context) async {
   final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final hour = now.add(const Duration(hours: 1));
+  final evening = today.add(const Duration(hours: 21));
+  final morning = DateTime(now.year, now.month, now.day + 1, 9);
+  final pick = await showModalBottomSheet<DateTime>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true, // all of it also on a phone on its side
+    builder: (ctx) {
+      Widget row(IconData icon, String text, DateTime at, {bool time = true}) => ListTile(
+            leading: Icon(icon),
+            title: Text(text),
+            trailing: time ? Text(bubbleTime(at.millisecondsSinceEpoch)) : null,
+            onTap: () => Navigator.pop(ctx, at),
+          );
+      return SafeArea(
+        child: ListView(shrinkWrap: true, children: [
+          ListTile(title: Text(tr('Message kab bhejein?', 'Schedule message'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18))),
+          row(Icons.timelapse_rounded, tr('Ek ghante baad', 'In one hour'), hour),
+          if (evening.isAfter(hour)) row(Icons.nights_stay_outlined, tr('Aaj raat', 'Tonight'), evening),
+          row(Icons.wb_sunny_outlined, tr('Kal subah', 'Tomorrow morning'), morning),
+          row(Icons.edit_calendar_rounded, tr('Khud waqt chunein…', 'Pick a date and time…'), today, time: false),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            child: Text(
+              tr('Us waqt Naaksu chal raha ho aur internet ho; warna app khulte hi chala jayega.', 'Naaksu must be running and online then; otherwise it goes out as soon as you open the app.'),
+              style: TextStyle(fontSize: 12.5, color: Theme.of(ctx).hintColor),
+            ),
+          ),
+        ]),
+      );
+    },
+  );
+  if (pick != today) return pick;
+  if (!context.mounted) return null;
   final day = await showDatePicker(context: context, firstDate: now, lastDate: now.add(const Duration(days: 365)), initialDate: now);
   if (day == null || !context.mounted) return null;
   final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(now.add(const Duration(minutes: 10))));
   if (time == null) return null;
   final at = DateTime(day.year, day.month, day.day, time.hour, time.minute);
-  if (at.isBefore(now)) return null;
-  return (text.trim(), at);
+  if (at.isBefore(DateTime.now())) {
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Woh waqt guzar chuka hai', 'That time has already passed'))));
+    return null;
+  }
+  return at;
 }
 
 class ScheduledSheet extends StatelessWidget {

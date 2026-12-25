@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'media.dart';
+
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
@@ -96,10 +98,14 @@ class Poll {
 /// A sticker: a big emoji {e}, or an image (a MediaRef body with "sticker": true).
 class Sticker {
   final String emoji;
+  final MediaRef? photo; // made from a photo; [emoji] is what older apps show
   final String? naaksu; // one of Naaksu's own ("love"); [emoji] is what older apps show
-  const Sticker(this.emoji, [this.naaksu]);
+  const Sticker(this.emoji, [this.naaksu]) : photo = null;
+  const Sticker.ofPhoto(MediaRef this.photo)
+      : emoji = '🖼️',
+        naaksu = null;
   Sticker.ofNaaksu(String id) : this(naaksuPack[id]!, id);
-  String encode() => jsonEncode({'e': emoji, 'n': ?naaksu});
+  String encode() => photo?.encode() ?? jsonEncode({'e': emoji, 'n': ?naaksu});
 
   /// Naaksu's stickers and emoji, each with the plain emoji it stands for.
   static const naaksuPack = {
@@ -112,6 +118,10 @@ class Sticker {
   static Sticker? tryParse(String body) {
     try {
       final j = (jsonDecode(body) as Map).cast<String, dynamic>();
+      if (j['blob'] != null || j['local'] != null) {
+        final p = MediaRef.tryParse(body);
+        return p == null ? null : Sticker.ofPhoto(p);
+      }
       final e = j['e'];
       final n = j['n'];
       return e is String && e.isNotEmpty && e.length <= 16 ? Sticker(e, naaksuPack.containsKey(n) ? n as String : null) : null;

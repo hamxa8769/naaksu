@@ -95,7 +95,7 @@ void main() {
     expect(ringer.log, ['ring Bob']);
     ringer.pressed.add((RingAction.decline, ali));
     await settle();
-    expect(sync.sent, [('decline', 'done')]);
+    expect(sync.sent, [('ringing', 'none'), ('decline', 'done')]);
     expect(ringer.log, ['ring Bob', 'lock false', 'stop c1']);
     expect(calls.call.value!.phase, CallPhase.ended);
   });
@@ -131,11 +131,11 @@ void main() {
     await settle();
     final w = calls.call.value!.waiting!;
     expect((w.id, w.peerId, w.video), ('c2', 'eve', true));
-    expect(sync.sent, isEmpty, reason: 'eve hears ringing, not busy');
+    expect(sync.sent, [('ringing', 'none')], reason: 'eve sees ringing, not busy');
     // A third caller gets busy.
     sync.signals.add(CallSignal('zed', {'t': 'offer', 'call': 'c3', 'sdp': 'v=0'}, sync.serverNow()));
     await settle();
-    expect(sync.sent, [('busy', 'none')]);
+    expect(sync.sent.last, ('busy', 'none'));
     calls.declineWaiting();
     await settle();
     expect(calls.call.value!.waiting, isNull);
@@ -161,6 +161,17 @@ void main() {
     sync.signals.add(CallSignal('eve', {'t': 'cam', 'call': 'c1', 'on': false}, 0));
     await settle();
     expect(calls.call.value!.remoteVideo, isTrue, reason: 'only bob can say so');
+  });
+
+  test('"Calling" until their phone has it, then "Ringing"', () async {
+    calls.debugSetCall(const CallInfo(id: 'c1', peerId: 'bob', video: false, outgoing: true, phase: CallPhase.ringingOut));
+    expect(calls.call.value!.ringing, isFalse);
+    sync.signals.add(CallSignal('bob', {'t': 'ringing', 'call': 'other'}, 0));
+    await settle();
+    expect(calls.call.value!.ringing, isFalse, reason: 'another call');
+    sync.signals.add(CallSignal('bob', {'t': 'ringing', 'call': 'c1'}, 0));
+    await settle();
+    expect(calls.call.value!.ringing, isTrue);
   });
 
   test('signal bars from round-trip time and lost packets', () {

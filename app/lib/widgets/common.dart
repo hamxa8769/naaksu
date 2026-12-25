@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart' show Uint8List;
 import 'package:intl/intl.dart';
@@ -57,7 +59,8 @@ class Avatar extends StatelessWidget {
                 ? const SizedBox.shrink()
                 : ClipRRect(
                     borderRadius: BorderRadius.circular(size * 0.36),
-                    child: Image.memory(snap.data!, width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true),
+                    child: Image.memory(snap.data!,
+                        width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true, cacheWidth: (size * MediaQuery.devicePixelRatioOf(context) * 1.4).round()),
                   ),
           ),
         if (online)
@@ -107,21 +110,24 @@ String chatListTime(int ms) {
   final today = DateTime(now.year, now.month, now.day);
   final day = DateTime(d.year, d.month, d.day);
   final diff = today.difference(day).inDays;
-  if (diff == 0) return DateFormat.jm().format(d);
+  if (diff == 0) return _jm.format(d);
   if (diff == 1) return tr('Kal', 'Yesterday');
-  if (diff < 7) return DateFormat.EEEE().format(d);
-  return DateFormat('d/M/yy').format(d);
+  if (diff < 7) return _eeee.format(d);
+  return _dmy.format(d);
 }
 
-String bubbleTime(int ms) => DateFormat.jm().format(DateTime.fromMillisecondsSinceEpoch(ms));
+// Made once: each is costly to build, and every message shows a time.
+final _jm = DateFormat.jm(), _eeee = DateFormat.EEEE(), _dmy = DateFormat('d/M/yy'), _ymd = DateFormat.yMMMd(), _md = DateFormat.MMMd();
+
+String bubbleTime(int ms) => _jm.format(DateTime.fromMillisecondsSinceEpoch(ms));
 
 String dayLabel(DateTime d) {
   final now = DateTime.now();
   final diff = DateTime(now.year, now.month, now.day).difference(DateTime(d.year, d.month, d.day)).inDays;
   if (diff == 0) return tr('Aaj', 'Today');
   if (diff == 1) return tr('Kal', 'Yesterday');
-  if (diff < 7) return DateFormat.EEEE().format(d);
-  return DateFormat.yMMMd().format(d);
+  if (diff < 7) return _eeee.format(d);
+  return _ymd.format(d);
 }
 
 String lastSeenLabel(int ms) {
@@ -129,9 +135,9 @@ String lastSeenLabel(int ms) {
   final d = DateTime.fromMillisecondsSinceEpoch(ms);
   final now = DateTime.now();
   final diff = DateTime(now.year, now.month, now.day).difference(DateTime(d.year, d.month, d.day)).inDays;
-  if (diff == 0) return tr('aakhri dafa aaj ${DateFormat.jm().format(d)} par', 'last seen today at ${DateFormat.jm().format(d)}');
-  if (diff == 1) return tr('aakhri dafa kal ${DateFormat.jm().format(d)} par', 'last seen yesterday at ${DateFormat.jm().format(d)}');
-  return tr('aakhri dafa ${DateFormat.MMMd().format(d)} ko', 'last seen ${DateFormat.MMMd().format(d)}');
+  if (diff == 0) return tr('aakhri dafa aaj ${_jm.format(d)} par', 'last seen today at ${_jm.format(d)}');
+  if (diff == 1) return tr('aakhri dafa kal ${_jm.format(d)} par', 'last seen yesterday at ${_jm.format(d)}');
+  return tr('aakhri dafa ${_md.format(d)} ko', 'last seen ${_md.format(d)}');
 }
 
 /// Soft dotted wallpaper behind the chat, drawn once and cached.
@@ -145,33 +151,41 @@ class ChatWallpaper extends StatelessWidget {
     final c = Theme.of(context).extension<ChatColors>()!;
     if (color != null) return ColoredBox(color: color!, child: child);
     return CustomPaint(
-      painter: _DotsPainter(c.wallpaper, c.wallpaperDots),
-      isComplex: true,
-      willChange: false,
-      child: child,
+      painter: _DotsPainter(c.wallpaper, c.wallpaperDots, MediaQuery.devicePixelRatioOf(context)),
+      child: RepaintBoundary(child: child),
     );
   }
 }
 
 class _DotsPainter extends CustomPainter {
   final Color bg, dot;
-  _DotsPainter(this.bg, this.dot);
+  final double dpr;
+  _DotsPainter(this.bg, this.dot, this.dpr);
+
+  // One small tile, repeated by the graphics chip: over a thousand separate
+  // dots in every frame made scrolling stutter.
+  static const _w = 22.0, _h = 44.0;
+  static final _tiles = <(Color, Color, double), ui.Image>{};
+
+  ui.Image _tile() => _tiles[(bg, dot, dpr)] ??= () {
+        final rec = ui.PictureRecorder();
+        final c = Canvas(rec)..scale((_w * dpr).ceil() / _w, (_h * dpr).ceil() / _h);
+        c.drawRect(const Rect.fromLTWH(0, 0, _w, _h), Paint()..color = bg);
+        final p = Paint()..color = dot;
+        c.drawCircle(const Offset(5.5, 11), 1.6, p);
+        c.drawCircle(const Offset(16.5, 33), 1.6, p);
+        return rec.endRecording().toImageSync((_w * dpr).ceil(), (_h * dpr).ceil());
+      }();
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = bg);
-    final p = Paint()..color = dot;
-    const step = 22.0;
-    for (double y = 0; y < size.height; y += step) {
-      final shift = ((y / step).round().isOdd) ? step / 2 : 0.0;
-      for (double x = shift; x < size.width; x += step) {
-        canvas.drawCircle(Offset(x, y), 1.6, p);
-      }
-    }
+    final t = _tile();
+    final m = Matrix4.diagonal3Values(_w / t.width, _h / t.height, 1).storage;
+    canvas.drawRect(Offset.zero & size, Paint()..shader = ImageShader(t, TileMode.repeated, TileMode.repeated, m));
   }
 
   @override
-  bool shouldRepaint(_DotsPainter old) => old.bg != bg || old.dot != dot;
+  bool shouldRepaint(_DotsPainter old) => old.bg != bg || old.dot != dot || old.dpr != dpr;
 }
 
 /// A friendly empty screen: icon, title, one line of help.

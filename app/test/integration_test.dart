@@ -24,6 +24,7 @@ import 'package:naaksu/data/media.dart';
 import 'package:naaksu/data/prefs.dart';
 import 'package:naaksu/data/rich.dart';
 import 'package:naaksu/data/sync.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 
 class Phone {
   final String name;
@@ -632,6 +633,46 @@ void main() {
     await alice.sync.sendDue();
     await arrives(bob, alice.id, (m) => m.body == 'yaad dihani', 'scheduled message');
   }, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('a call signal sent while the connection is down still arrives, once; a photo sticker opens on the other phone', () async {
+    if (!reachable) return markTestSkipped('no server');
+    final n = Random().nextInt(8999999) + 1000000;
+    final bob = await signUp('Bob', '+92311$n');
+    // Ali's connection can be cut from here.
+    final api = Api();
+    final otp = await api.requestOtp('+92312$n');
+    final (token, user, _) = await api.verify('+92312$n', otp.devCode!, name: 'Ali');
+    api.token = token;
+    final db = AppDb.forTesting(NativeDatabase.memory());
+    WebSocketChannel? ch;
+    final ali = Phone('Ali', db, SyncEngine(db: db, api: api, e2e: E2E(db, api), myId: user.id, token: token, connect: (u) => ch = WebSocketChannel.connect(u))..start());
+    await waitFor(() async => ali.sync.isOnline && bob.sync.isOnline, what: 'both online');
+    final got = <String>[];
+    bob.sync.callSignals.listen((s) => got.add('${s.data['t']}'));
+
+    expect(await ali.sync.sendCallSignal(bob.id, {'t': 'offer', 'call': 'c1'}), isTrue);
+    await waitFor(() async => got.length == 1, what: 'the first signal');
+    await ch!.sink.close();
+    await waitFor(() async => !ali.sync.isOnline, what: 'ali offline');
+    final sent = ali.sync.sendCallSignal(bob.id, {'t': 'ice', 'call': 'c1'});
+    expect(await sent, isTrue, reason: 'it waits for the connection');
+    await waitFor(() async => got.length == 2, what: 'the signal after reconnecting');
+    // Cut right after sending: sent again if it was lost, never handled twice.
+    unawaited(ali.sync.sendCallSignal(bob.id, {'t': 'end', 'call': 'c1'}).then((_) => ch!.sink.close()));
+    await waitFor(() async => got.contains('end'), what: 'the last signal');
+    await waitFor(() async => ali.sync.isOnline, what: 'ali online again');
+    await Future<void>.delayed(const Duration(seconds: 1));
+    expect(got, ['offer', 'ice', 'end']);
+
+    final png = Uint8List.fromList(List.generate(90000, (i) => i % 251));
+    await ali.sync.sendMedia(bob.id, 'sticker', png, 'image/png', name: MediaRef.stickerName);
+    final m = await waitFor(() async => (await msgs(bob, ali.id)).where((m) => m.kind == 'sticker').firstOrNull, what: 'sticker');
+    final photo = Sticker.tryParse(m.body)!.photo!;
+    expect(photo.local, isNull);
+    expect(await bob.sync.media.bytes(photo), png);
+    await ali.sync.stop();
+    await bob.sync.stop();
+  }, timeout: const Timeout(Duration(minutes: 2)));
 
   test('status: only chosen people get it, views come back, replies land in the chat', () async {
     if (!reachable) {

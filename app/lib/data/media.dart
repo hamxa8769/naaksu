@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:pointycastle/export.dart';
 
 import 'db.dart';
@@ -71,10 +72,20 @@ class MediaRef {
     this.wave = '',
   });
 
+  /// The name that marks a picture as a home-made sticker.
+  static const stickerName = 'sticker.png';
+
   bool get uploaded => blob != null && key != null;
   String get cacheKey => blob ?? local!;
 
+  // Read again and again while scrolling: the last ones are kept.
+  static final _parsed = <String, MediaRef?>{};
   static MediaRef? tryParse(String body) {
+    if (_parsed.length > 200) _parsed.clear();
+    return _parsed.putIfAbsent(body, () => _parse(body));
+  }
+
+  static MediaRef? _parse(String body) {
     try {
       final j = jsonDecode(body) as Map<String, dynamic>;
       return MediaRef(
@@ -104,6 +115,7 @@ class MediaRef {
         if (durationMs > 0) 'dur': durationMs,
         if (caption.isNotEmpty) 'caption': caption,
         if (name.isNotEmpty) 'name': name,
+        if (name == stickerName) 'e': '🖼️', // what older apps show
         if (thumb.isNotEmpty) 'thumb': thumb,
         if (wave.isNotEmpty) 'wave': wave,
       });
@@ -136,10 +148,40 @@ class MediaStore {
 
   final _inflight = <String, Future<Uint8List>>{};
 
+  // The photos looked at last, so scrolling back shows them at once.
+  static const _keep = 24 * 1024 * 1024;
+  final _mem = <String, Uint8List>{};
+  int _memSize = 0;
+
+  Uint8List? peek(MediaRef ref) => _mem[ref.cacheKey];
+
+  void _remember(String key, Uint8List b) {
+    if (b.length > _keep ~/ 4 || _mem.containsKey(key)) return;
+    _mem[key] = b;
+    _memSize += b.length;
+    while (_memSize > _keep) {
+      _memSize -= _mem.remove(_mem.keys.first)!.length;
+    }
+  }
+
+  // Large files on another core: here they would freeze the screen.
+  static Future<Uint8List> _decrypt(Uint8List blob, Uint8List key) async =>
+      blob.length < 64 * 1024 ? MediaCrypto.decrypt(blob, key) : await compute(_decryptJob, (blob, key));
+  static Uint8List _decryptJob((Uint8List, Uint8List) j) => MediaCrypto.decrypt(j.$1, j.$2);
+  static (Uint8List, Uint8List) _encryptJob(Uint8List plain) => MediaCrypto.encrypt(plain);
+
   Future<Uint8List> bytes(MediaRef ref) {
+    final hit = _mem.remove(ref.cacheKey);
+    if (hit != null) {
+      _mem[ref.cacheKey] = hit; // newest again
+      return Future.value(hit);
+    }
     // Block body on purpose: returning the removed Future from whenComplete
     // would make the Future wait for itself.
-    return _inflight[ref.cacheKey] ??= _load(ref).whenComplete(() {
+    return _inflight[ref.cacheKey] ??= _load(ref).then((b) {
+      _remember(ref.cacheKey, b);
+      return b;
+    }).whenComplete(() {
       _inflight.remove(ref.cacheKey);
     });
   }
@@ -151,7 +193,7 @@ class MediaStore {
       if (hit != null) return hit.bytes;
     }
     if (!ref.uploaded) throw StateError('media not available');
-    final plain = MediaCrypto.decrypt(await server.downloadBlob(ref.blob!), base64Decode(ref.key!));
+    final plain = await _decrypt(await server.downloadBlob(ref.blob!), base64Decode(ref.key!));
     await db.cacheMedia(ref.blob!, ref.mime, plain);
     return plain;
   }
@@ -168,7 +210,7 @@ class MediaStore {
     if (ref.uploaded) return ref;
     final hit = await db.cachedMedia(ref.local!);
     if (hit == null) throw StateError('attachment lost before upload');
-    final (blob, key) = MediaCrypto.encrypt(hit.bytes);
+    final (blob, key) = hit.bytes.length < 64 * 1024 ? MediaCrypto.encrypt(hit.bytes) : await compute(_encryptJob, hit.bytes);
     final id = await server.uploadBlob(blob);
     await db.cacheMedia(id, ref.mime, hit.bytes); // so the sender plays it from cache too
     return ref.uploadedAs(id, base64Encode(key));

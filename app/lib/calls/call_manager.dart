@@ -53,6 +53,9 @@ class CallInfo {
   /// Magic voice on my side ("none" = my own voice).
   final String voiceFx;
 
+  /// Their phone has the call and is ringing (outgoing calls).
+  final bool ringing;
+
   /// I am showing my screen instead of my camera.
   final bool sharing;
   final bool remoteSharing; // they are showing their screen
@@ -74,13 +77,14 @@ class CallInfo {
     this.waiting,
     this.note,
     this.voiceFx = 'none',
+    this.ringing = false,
     this.sharing = false,
     this.remoteSharing = false,
   })  : camOn = camOn ?? video,
         remoteVideo = remoteVideo ?? video;
 
   /// Either side shows video: the screen is a video call.
-  bool get showsVideo => camOn || remoteVideo;
+  bool get showsVideo => camOn || remoteVideo || sharing;
 
   CallInfo copy({
     CallPhase? phase,
@@ -93,6 +97,7 @@ class CallInfo {
     Object? waiting = _keep,
     Object? note = _keep,
     String? voiceFx,
+    bool? ringing,
     bool? sharing,
     bool? remoteSharing,
     bool? frontCam,
@@ -112,6 +117,7 @@ class CallInfo {
         waiting: identical(waiting, _keep) ? this.waiting : waiting as WaitingCall?,
         note: identical(note, _keep) ? this.note : note as String?,
         voiceFx: voiceFx ?? this.voiceFx,
+        ringing: ringing ?? this.ringing,
         sharing: sharing ?? this.sharing,
         remoteSharing: remoteSharing ?? this.remoteSharing,
         frontCam: frontCam ?? this.frontCam,
@@ -129,6 +135,7 @@ class CallInfo {
 ///
 /// Signals, all inside the encrypted channel:
 ///   offer / answer / ice      set up the call
+///   ringing                   the phone called has it and rings
 ///   reoffer / reanswer        change it while it runs (camera added, network
 ///                             changed and the connection is restarted)
 ///   cam {on}                  camera turned on or off
@@ -164,6 +171,9 @@ class CallManager {
 
   static const ringTimeout = Duration(seconds: 45);
 
+  /// How long an answered call may take to connect.
+  static const connectFor = Duration(seconds: 30);
+
   /// How long a broken connection may try to come back before the call ends.
   static const reconnectFor = Duration(seconds: 30);
 
@@ -196,6 +206,8 @@ class CallManager {
   bool _restartIce = false;
 
   // connection health
+  Timer? _connectTimer;
+  bool _triedAgain = false; // the first connection failed, a second is being tried
   Timer? _reconnectTimer;
   Timer? _giveUpTimer;
   Timer? _statsTimer;
@@ -279,6 +291,7 @@ class CallManager {
     final id = const Uuid().v4();
     minimized.value = false;
     call.value = CallInfo(id: id, peerId: peerId, video: video, outgoing: true, phase: CallPhase.ringingOut);
+    sync.kick(); // finds a dead connection now, not when the call is sent
     try {
       await _initRenderers();
       await _setUp(video);
@@ -313,6 +326,7 @@ class CallManager {
     if (c == null || c.phase != CallPhase.ringingIn || offer == null) return;
     _ringTimer?.cancel();
     call.value = c.copy(phase: CallPhase.connecting);
+    _mustConnect();
     ringer.overLockScreen(true);
     try {
       await _initRenderers();
@@ -338,6 +352,16 @@ class CallManager {
     if (call.value?.phase != CallPhase.ringingIn) return;
     _send('decline');
     _finish('declined');
+  }
+
+  /// "Connecting…" never lasts forever: it connects, or the call ends.
+  void _mustConnect() {
+    _connectTimer?.cancel();
+    _connectTimer = Timer(connectFor, () {
+      if (call.value?.phase != CallPhase.connecting) return;
+      _send('end');
+      _finish('failed', note: tr('Connection nahi ban saka', 'Could not connect'));
+    });
   }
 
   Future<void> hangUp() async {
@@ -391,6 +415,7 @@ class CallManager {
     _waitingOffer = d;
     _waitingIce.clear();
     _set((c) => c.copy(waiting: w));
+    sync.sendCallSignal(s.from, {'t': 'ringing', 'call': w.id});
     // A short buzz now and then, like call waiting on a phone.
     HapticFeedback.mediumImpact();
     _waitingBuzz = Timer.periodic(const Duration(seconds: 3), (_) => HapticFeedback.mediumImpact());
@@ -417,10 +442,13 @@ class CallManager {
   Future<void> toggleCamera() async {
     final c = call.value;
     if (c == null || c.phase == CallPhase.ended) return;
+    // The call has one picture from me: the screen or the camera.
+    if (c.sharing) {
+      _camBefore = true;
+      return _stopSharing();
+    }
     final on = !c.camOn;
     try {
-      // The call has one picture from me: the screen or the camera.
-      if (on && c.sharing) await _stopSharing();
       _set((c) => c.copy(camOn: on));
       if (on) {
         await _cameraOn();
@@ -473,7 +501,9 @@ class CallManager {
     MediaStream? screen;
     try {
       // Android wants, in this order: the person's yes, the service, the capture.
-      if (VoiceFx.supported && !await Helper.requestCapturePermission()) return;
+      // The whole screen: Android 14 also offers a single app, and then nothing
+      // is seen once that app is left.
+      if (VoiceFx.supported && !await Helper.requestCapturePermission(fullScreenOnly: true)) return;
       await VoiceFx.screenService(true);
       screen = await navigator.mediaDevices.getDisplayMedia({
         'video': source == null ? true : {'deviceId': {'exact': source}, 'mandatory': {'frameRate': 15.0}},
@@ -482,10 +512,13 @@ class CallManager {
       final track = screen.getVideoTracks().first;
       _screenTrack = track;
       track.onEnded = () => _stopSharing();
+      // The camera rests meanwhile: running both makes the phone slow. My own
+      // screen is never drawn here, it would show itself inside itself.
+      _camBefore = call.value?.camOn ?? false;
+      if (_camBefore) await _cameraOff();
       final sender = await _sendVideo(track);
       if (sender != null) await _fitScreen(sender);
-      localRenderer.srcObject = screen;
-      _set((c) => c.copy(sharing: true));
+      _set((c) => c.copy(sharing: true, camOn: false));
       _send('cam', {'on': true});
       _send('share', {'on': true});
       await audio.setVideo(true);
@@ -497,7 +530,23 @@ class CallManager {
         await t.stop();
       }
       await VoiceFx.screenService(false);
-      _set((c) => c.copy(note: tr('Screen share shuru nahi ho saka', 'Could not share the screen')));
+      if (_camBefore && _camTrack == null) await _cameraBack();
+      _set((c) => c.copy(sharing: false, note: tr('Screen share shuru nahi ho saka', 'Could not share the screen')));
+    }
+  }
+
+  bool _camBefore = false; // the camera was on when sharing began
+
+  /// The camera again after sharing. Android refuses it while the app is not
+  /// on screen; then it simply stays off.
+  Future<void> _cameraBack() async {
+    _camBefore = false;
+    try {
+      await _cameraOn();
+      _set((c) => c.copy(camOn: true));
+    } catch (e) {
+      debugPrint('call: camera after sharing: $e');
+      _set((c) => c.copy(camOn: false));
     }
   }
 
@@ -532,7 +581,9 @@ class CallManager {
       final size = WidgetsBinding.instance.platformDispatcher.views.first.display.size;
       final p = sender.parameters;
       for (final e in p.encodings ?? <RTCRtpEncoding>[]) {
-        e.scaleResolutionDownBy = whole ? 1.0 : max(1.0, size.longestSide / 1600);
+        e.scaleResolutionDownBy = whole ? 1.0 : max(1.0, size.longestSide / (VoiceFx.supported ? 1440 : 1920));
+        e.maxFramerate = whole ? 30 : 15;
+        e.maxBitrate = whole ? 2500000 : 1800000;
       }
       await sender.setParameters(p);
     } catch (e) {
@@ -544,17 +595,16 @@ class CallManager {
     final track = _screenTrack;
     _screenTrack = null;
     if (track == null) return;
-    final cam = call.value?.camOn ?? false ? _camTrack : null;
     for (final s in await _pc?.getSenders() ?? <RTCRtpSender>[]) {
       if (s.track?.id != track.id) continue;
-      await s.replaceTrack(cam);
+      await s.replaceTrack(null);
       await _fitScreen(s, whole: true);
     }
     await track.stop();
     await VoiceFx.screenService(false);
-    localRenderer.srcObject = _local;
     _set((c) => c.copy(sharing: false));
-    _send('cam', {'on': cam != null});
+    if (_camBefore && _pc != null) await _cameraBack();
+    _send('cam', {'on': call.value?.camOn ?? false});
     _send('share', {'on': false});
     await audio.setVideo(call.value?.showsVideo ?? false);
     _updateProximity();
@@ -638,6 +688,7 @@ class CallManager {
     final pc = await createPeerConnection(_rtcConfig);
     _pc = pc;
     _remoteSet = false;
+    _triedAgain = false;
     pc.onIceCandidate = (c) {
       if (c.candidate == null) return;
       _send('ice', {
@@ -773,8 +824,10 @@ class CallManager {
         if (c.reconnecting) call.value = c.copy(reconnecting: false);
       case RTCIceConnectionState.RTCIceConnectionStateDisconnected || RTCIceConnectionState.RTCIceConnectionStateFailed:
         if (c.phase != CallPhase.active) {
-          if (s == RTCIceConnectionState.RTCIceConnectionStateFailed) {
-            _finish('failed', note: tr('Connection nahi ban saka', 'Could not connect'));
+          // Try once more from scratch before giving up ([_mustConnect]).
+          if (s == RTCIceConnectionState.RTCIceConnectionStateFailed && c.outgoing && !_triedAgain) {
+            _triedAgain = true;
+            _renegotiate(restartIce: true);
           }
           return;
         }
@@ -922,6 +975,7 @@ class CallManager {
       _ringTimer = Timer(ringTimeout, () {
         if (call.value?.phase == CallPhase.ringingIn) _finish('missed');
       });
+      _send('ringing');
       unawaited(ringer.ring(await _ringCall(call.value!)));
       return;
     }
@@ -944,7 +998,13 @@ class CallManager {
         await _pc?.setRemoteDescription(RTCSessionDescription(d['sdp'] as String, 'answer'));
         _remoteSet = true;
         await _flushIce();
-        if (call.value?.phase == CallPhase.ringingOut) call.value = call.value!.copy(phase: CallPhase.connecting);
+        if (call.value?.phase == CallPhase.ringingOut) {
+          _ringTimer?.cancel();
+          call.value = call.value!.copy(phase: CallPhase.connecting);
+          _mustConnect();
+        }
+      case 'ringing':
+        _set((c) => c.copy(ringing: true));
       case 'reoffer':
         await _onReoffer(d['sdp'] as String);
       case 'reanswer':
@@ -982,6 +1042,7 @@ class CallManager {
       unawaited(VoiceFx.screenService(false));
     }
     _statsTimer?.cancel();
+    _connectTimer?.cancel();
     _reconnectTimer?.cancel();
     _giveUpTimer?.cancel();
     _giveUpTimer = null;

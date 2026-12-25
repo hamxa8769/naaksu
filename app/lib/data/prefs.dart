@@ -11,6 +11,7 @@ class Prefs {
   /// not see theirs (groups still get them, as on WhatsApp).
   static final readReceipts = ValueNotifier(true);
   static final recentStickers = ValueNotifier<List<String>>(const []); // newest first
+  static final myStickers = ValueNotifier<List<String>>(const []); // made from photos, newest first
   static final keepDeleted = ValueNotifier(false); // what others delete for everyone stays here
   static final deliveryReceipts = ValueNotifier(true); // double ticks
 
@@ -102,6 +103,7 @@ class Prefs {
     readReceipts.value = await _read('readReceipts') != 'off';
     deliveryReceipts.value = await _read('deliveryReceipts') != 'off';
     recentStickers.value = (await _read('recentStickers') ?? '').split(' ').where((e) => e.isNotEmpty).toList();
+    myStickers.value = (await _read('myStickers') ?? '').split(' ').where((e) => e.isNotEmpty).toList();
     keepDeleted.value = await _read('keepDeleted') == 'on';
     groupAdd.value = await _read('groupAdd') ?? 'all';
     appLock.value = int.tryParse(await _read('appLock') ?? '') ?? -1;
@@ -145,6 +147,15 @@ class Prefs {
   static Future<void> addRecentSticker(String code) async {
     recentStickers.value = [code, ...recentStickers.value.where((e) => e != code)].take(12).toList();
     await _write('recentStickers', recentStickers.value.join(' '));
+  }
+
+  static Future<void> setMySticker(String key, {required bool on}) async {
+    myStickers.value = [if (on) key, ...myStickers.value.where((e) => e != key)];
+    await _write('myStickers', myStickers.value.join(' '));
+    if (!on) {
+      recentStickers.value = recentStickers.value.where((e) => e != 'p:$key').toList();
+      await _write('recentStickers', recentStickers.value.join(' '));
+    }
   }
 
   static Future<void> setKeepDeleted(bool v) => setBool(keepDeleted, 'keepDeleted', v);

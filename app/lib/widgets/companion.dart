@@ -324,10 +324,13 @@ class _MascotCompanionState extends State<MascotCompanion> with TickerProviderSt
       return;
     }
     if (mounted) setState(() {});
-    if (_seen.add(t) && !(_talk?.active ?? false)) _attend(guideTip(t), quietAfter: const Duration(seconds: 8));
+    if (_seen.add(t) && !(_talk?.active ?? false)) _attend(guideTip(t), quietAfter: const Duration(seconds: 4));
   }
 
-  void _attend(String tip, {Duration quietAfter = const Duration(seconds: 15)}) {
+  // What he says goes away soon: it covers the screen.
+  static const _quiet = Duration(seconds: 6);
+
+  void _attend(String tip, {Duration quietAfter = _quiet}) {
     _wake(spokenTo: true);
     setState(() {
       _attending = true;
@@ -335,12 +338,12 @@ class _MascotCompanionState extends State<MascotCompanion> with TickerProviderSt
       _peeking = false;
       _wantSit = 0;
       _do(_Antic.jump);
-      _pointUntil = _now + 6;
+      _pointUntil = _now + 4;
     });
     _touch(quietAfter);
   }
 
-  void _touch([Duration quietAfter = const Duration(seconds: 15)]) {
+  void _touch([Duration quietAfter = _quiet]) {
     _idle?.cancel();
     _idle = Timer(quietAfter, () {
       if (!mounted || (_talk?.active ?? false)) return;

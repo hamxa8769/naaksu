@@ -1,12 +1,16 @@
 import 'package:emoji_picker_flutter/emoji_picker_flutter.dart';
 import 'package:flutter/foundation.dart' hide Category;
 import 'package:material_ui/material_ui.dart';
+import 'package:uuid/uuid.dart';
 
+import '../data/db.dart';
 import '../data/prefs.dart';
 import '../data/rich.dart';
+import '../data/session.dart';
 import '../l10n.dart';
 import '../theme.dart';
 import 'naaksu_stickers.dart';
+import 'sticker_maker.dart';
 
 /// Emoji and stickers under the message box, in the keyboard's place: search,
 /// recent ones, categories, skin tones (hold an emoji), and sticker packs.
@@ -14,7 +18,8 @@ class EmojiPanel extends StatefulWidget {
   final TextEditingController controller; // emoji go in at the cursor
   final VoidCallback onChanged;
   final ValueChanged<Sticker> onSticker;
-  const EmojiPanel({super.key, required this.controller, required this.onChanged, required this.onSticker});
+  final ValueChanged<Uint8List> onPhotoSticker;
+  const EmojiPanel({super.key, required this.controller, required this.onChanged, required this.onSticker, required this.onPhotoSticker});
 
   @override
   State<EmojiPanel> createState() => _EmojiPanelState();
@@ -31,37 +36,69 @@ class _EmojiPanelState extends State<EmojiPanel> {
       color: bg,
       child: SafeArea(
         top: false,
-        child: Column(children: [
-          Expanded(
-            child: _stickers
-                ? StickerGrid(onPick: widget.onSticker)
+        child: _stickers
+                ? Column(children: [
+                    Expanded(child: StickerGrid(onPick: widget.onSticker, onPhoto: widget.onPhotoSticker)),
+                    _bar(),
+                  ])
                 : EmojiPicker(
                     textEditingController: widget.controller,
                     onEmojiSelected: (_, _) => widget.onChanged(),
                     onBackspacePressed: widget.onChanged,
-                    config: emojiConfig(context, bg),
+                    config: emojiConfig(context, bg, bar: (config, state, search) => _bar(search: search, erase: state.onBackspacePressed)),
                   ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: SegmentedButton<bool>(
-              showSelectedIcon: false,
-              style: const ButtonStyle(visualDensity: VisualDensity.compact),
-              segments: [
-                const ButtonSegment(value: false, icon: Icon(Icons.emoji_emotions_outlined, size: 18), label: Text('Emoji')),
-                ButtonSegment(value: true, icon: const Icon(Icons.sticky_note_2_outlined, size: 18), label: Text(tr('Stickers', 'Stickers'))),
-              ],
-              selected: {_stickers},
-              onSelectionChanged: (s) => setState(() => _stickers = s.first),
-            ),
-          ),
-        ]),
       ),
+    );
+  }
+
+  /// One bar under both: search, Emoji | Stickers, backspace.
+  Widget _bar({VoidCallback? search, VoidCallback? erase}) {
+    final theme = Theme.of(context);
+    Widget half(bool stickers, IconData icon, String label) {
+      final on = _stickers == stickers;
+      return Semantics(
+        button: true,
+        selected: on,
+        label: label,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: () => setState(() => _stickers = stickers),
+          child: Container(
+            width: 56,
+            height: 32,
+            decoration: BoxDecoration(color: on ? theme.hintColor.withValues(alpha: 0.25) : null, borderRadius: BorderRadius.circular(18)),
+            child: Icon(icon, size: 21, color: on ? theme.colorScheme.onSurface : theme.hintColor),
+          ),
+        ),
+      );
+    }
+
+    return SizedBox(
+      height: 44,
+      child: Row(children: [
+        SizedBox(
+          width: 52,
+          child: search == null ? null : IconButton(tooltip: tr('Emoji talash karein', 'Search emoji'), icon: Icon(Icons.search_rounded, color: theme.hintColor), onPressed: search),
+        ),
+        const Spacer(),
+        Container(
+          decoration: BoxDecoration(color: theme.hintColor.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(18)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            half(false, Icons.emoji_emotions_outlined, 'Emoji'),
+            half(true, Icons.sticky_note_2_outlined, 'Stickers'),
+          ]),
+        ),
+        const Spacer(),
+        SizedBox(
+          width: 52,
+          child: erase == null ? null : IconButton(tooltip: tr('Mitayein', 'Delete'), icon: Icon(Icons.backspace_outlined, size: 21, color: theme.hintColor), onPressed: erase),
+        ),
+      ]),
     );
   }
 }
 
-Config emojiConfig(BuildContext context, Color bg, {bool backspace = true}) {
+Config emojiConfig(BuildContext context, Color bg, {bool backspace = true, BottomActionBarBuilder? bar}) {
   final theme = Theme.of(context);
   final hint = theme.hintColor;
   return Config(
@@ -85,7 +122,7 @@ Config emojiConfig(BuildContext context, Color bg, {bool backspace = true}) {
       backspaceColor: hint,
       dividerColor: theme.dividerColor.withValues(alpha: 0.2),
     ),
-    bottomActionBarConfig: BottomActionBarConfig(showBackspaceButton: backspace, backgroundColor: bg, buttonColor: Colors.transparent, buttonIconColor: hint),
+    bottomActionBarConfig: BottomActionBarConfig(showBackspaceButton: backspace, backgroundColor: bg, buttonColor: Colors.transparent, buttonIconColor: hint, customBottomActionBar: bar),
     searchViewConfig: SearchViewConfig(
       backgroundColor: bg,
       buttonIconColor: hint,
@@ -96,53 +133,147 @@ Config emojiConfig(BuildContext context, Color bg, {bool backspace = true}) {
   );
 }
 
-/// Every sticker pack, with the ones used last on top.
-class StickerGrid extends StatelessWidget {
+/// Stickers, WhatsApp style: a row of packs on top, the chosen one below.
+/// "Mine" begins with making a new one from a photo.
+class StickerGrid extends StatefulWidget {
   final ValueChanged<Sticker> onPick;
-  const StickerGrid({super.key, required this.onPick});
-
-  static Sticker _of(String code) => code.startsWith('n:') ? Sticker.ofNaaksu(code.substring(2)) : Sticker(code);
+  final ValueChanged<Uint8List> onPhoto; // one of my own, as a PNG
+  const StickerGrid({super.key, required this.onPick, required this.onPhoto});
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-        valueListenable: Prefs.recentStickers,
-        builder: (context, recent, _) => CustomScrollView(slivers: [
-          for (final (name, codes) in [
-            if (recent.isNotEmpty) (tr('Haal hi mein', 'Recent'), recent),
-            ('Naaksu', [for (final id in Sticker.naaksuPack.keys) 'n:$id']),
-            for (final p in Sticker.packs.entries) (p.key, p.value),
-          ]) ...[
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                child: Text(name, style: TextStyle(color: Theme.of(context).hintColor, fontWeight: FontWeight.w600, fontSize: 13)),
-              ),
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              sliver: SliverGrid.extent(
-                maxCrossAxisExtent: 92,
-                children: [
-                  for (final code in codes)
-                    InkWell(
-                      borderRadius: BorderRadius.circular(16),
-                      onTap: () {
-                        Prefs.addRecentSticker(code);
-                        onPick(_of(code));
-                      },
-                      child: Center(
-                        child: code.startsWith('n:')
-                            ? IgnorePointer(child: NaaksuStickerView(id: code.substring(2), size: 72))
-                            : Text(code, style: const TextStyle(fontSize: 44)),
+  State<StickerGrid> createState() => _StickerGridState();
+}
+
+class _StickerGridState extends State<StickerGrid> {
+  static String? _pack; // stays where it was left
+
+  AppDb get _db => Services.of(context).db;
+
+  Future<void> _make() async {
+    final png = await makeSticker(context);
+    if (png == null || !mounted) return;
+    await saveSticker(_db, png);
+    if (mounted) setState(() => _pack = 'mine');
+  }
+
+  Future<void> _remove(String key) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(tr('Yeh sticker hata dein?', 'Remove this sticker?')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Rehne dein', 'Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Hata dein', 'Remove'))),
+        ],
+      ),
+    );
+    if (ok == true) await Prefs.setMySticker(key, on: false);
+  }
+
+  Widget _tile(String code) {
+    if (code.startsWith('p:')) {
+      final key = code.substring(2);
+      return FutureBuilder<Uint8List?>(
+        key: ValueKey(code),
+        future: _MySticker.load(_db, key),
+        builder: (context, snap) => InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: snap.data == null
+              ? null
+              : () {
+                  Prefs.addRecentSticker(code);
+                  widget.onPhoto(snap.data!);
+                },
+          onLongPress: () => _remove(key),
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: snap.data == null ? const SizedBox() : Image.memory(snap.data!, fit: BoxFit.contain, cacheWidth: 240, gaplessPlayback: true),
+          ),
+        ),
+      );
+    }
+    final own = code.startsWith('n:');
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: () {
+        Prefs.addRecentSticker(code);
+        widget.onPick(own ? Sticker.ofNaaksu(code.substring(2)) : Sticker(code));
+      },
+      child: Center(
+        child: own ? IgnorePointer(child: NaaksuStickerView(id: code.substring(2), size: 72)) : Text(code, style: const TextStyle(fontSize: 48)),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Listenable.merge([Prefs.recentStickers, Prefs.myStickers]),
+        builder: (context, _) {
+          final hint = Theme.of(context).hintColor;
+          final recent = Prefs.recentStickers.value;
+          final packs = <(String, String, Widget, List<String>)>[
+            if (recent.isNotEmpty) ('recent', tr('Haal hi mein', 'Recent'), Icon(Icons.schedule_rounded, color: hint), recent),
+            ('mine', tr('Mere stickers', 'My stickers'), Icon(Icons.add_photo_alternate_outlined, color: hint), [for (final k in Prefs.myStickers.value) 'p:$k']),
+            ('naaksu', 'Naaksu', const EmojiView('n:salam', size: 24), [for (final id in Sticker.naaksuPack.keys) 'n:$id']),
+            for (final p in Sticker.packs.entries) (p.key, p.key, Text(p.value.first, style: const TextStyle(fontSize: 22)), p.value),
+          ];
+          final now = packs.firstWhere((p) => p.$1 == _pack, orElse: () => packs.firstWhere((p) => p.$4.isNotEmpty)); // not an empty "mine"
+          return Column(children: [
+            SizedBox(
+              height: 46,
+              child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 6), children: [
+                for (final p in packs)
+                  Tooltip(
+                    message: p.$2,
+                    child: InkWell(
+                      onTap: () => setState(() => _pack = p.$1),
+                      child: Container(
+                        width: 50,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          border: Border(bottom: BorderSide(width: 2.5, color: p.$1 == now.$1 ? Brand.crimson : Colors.transparent)),
+                        ),
+                        child: p.$3,
                       ),
                     ),
+                  ),
+              ]),
+            ),
+            Expanded(
+              child: GridView.extent(
+                key: PageStorageKey(now.$1),
+                maxCrossAxisExtent: 96,
+                padding: const EdgeInsets.all(8),
+                children: [
+                  if (now.$1 == 'mine' || now.$1 == 'recent')
+                    InkWell(
+                      borderRadius: BorderRadius.circular(16),
+                      onTap: _make,
+                      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        const CircleAvatar(radius: 24, backgroundColor: Brand.crimson, child: Icon(Icons.add_rounded, color: Colors.white, size: 28)),
+                        const SizedBox(height: 4),
+                        Text(tr('Banayein', 'Create'), style: const TextStyle(fontSize: 12.5)),
+                      ]),
+                    ),
+                  for (final code in now.$4) _tile(code),
                 ],
               ),
             ),
-          ],
-          const SliverToBoxAdapter(child: SizedBox(height: 12)),
-        ]),
+          ]);
+        },
       );
+}
+
+class _MySticker {
+  static final _loaded = <String, Future<Uint8List?>>{};
+  static Future<Uint8List?> load(AppDb db, String key) => _loaded[key] ??= db.cachedMedia(key).then((m) => m?.bytes);
+}
+
+/// Adds a picture to "My stickers" on this phone.
+Future<void> saveSticker(AppDb db, Uint8List png) async {
+  final key = 'sticker-${const Uuid().v4()}';
+  await db.cacheMedia(key, 'image/png', png);
+  await Prefs.setMySticker(key, on: true);
 }
 
 /// Any emoji as a reaction, Naaksu's own first.

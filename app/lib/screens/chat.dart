@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/hold_button.dart';
 import '../widgets/companion.dart';
 import 'package:record/record.dart';
 
@@ -60,8 +61,9 @@ class _ChatScreenState extends State<ChatScreen> {
   int _limit = _pageSize;
   late Stream<Chat?> _chat;
   bool _hasText = false;
-  bool _showJump = false;
-  int _newBelow = 0; // messages that came in while scrolled up
+  // Not setState: scrolling must not rebuild the whole chat.
+  final _showJump = ValueNotifier(false);
+  final _newBelow = ValueNotifier(0); // messages that came in while scrolled up
   String? _newestSeen; // newest message id when the list was last at the bottom
   int _unreadAtOpen = 0;
   bool _ready = false;
@@ -78,6 +80,7 @@ class _ChatScreenState extends State<ChatScreen> {
   DateTime? _recResumed; // when the current stretch began; null while paused
   Duration _recBefore = Duration.zero; // recorded before the last pause
   bool _recLocked = false; // hands-free: no need to keep holding
+  bool _holding = false; // the finger is on the mic
   Offset _recDrag = Offset.zero; // finger movement while holding the mic
   final _levels = <double>[]; // loudness, 0..1, ten times a second
   StreamSubscription<Amplitude>? _ampSub;
@@ -122,9 +125,8 @@ class _ChatScreenState extends State<ChatScreen> {
     // The list is reversed: maxScrollExtent is the oldest message.
     final p = _scroll.position;
     if (p.pixels > p.maxScrollExtent - 600) _loadOlder();
-    final jump = p.pixels > 400;
-    if (jump != _showJump) setState(() => _showJump = jump);
-    if (p.pixels < 40 && _newBelow > 0) setState(() => _newBelow = 0);
+    _showJump.value = p.pixels > 400;
+    if (p.pixels < 40) _newBelow.value = 0;
   }
 
   // ---------------- search in this chat ----------------
@@ -389,6 +391,18 @@ class _ChatScreenState extends State<ChatScreen> {
     if (_hasCamera && _focus.hasFocus && _panel) setState(() => _panel = false);
   }
 
+  /// Holding the send button: send it later.
+  Future<void> _holdSend() async {
+    final text = _input.text.trim();
+    if (text.isEmpty || _editing != null) return;
+    HapticFeedback.mediumImpact();
+    final at = await askWhen(context);
+    if (at == null || !mounted) return;
+    await _s.sync.schedule(widget.peerId, text, at);
+    if (_input.text.trim() == text) _input.clear();
+    _toast(tr('Schedule ho gaya: ${fullTime(at.millisecondsSinceEpoch)}', 'Scheduled for ${fullTime(at.millisecondsSinceEpoch)}'));
+  }
+
   Future<void> _scheduleMessage() async {
     final r = await askSchedule(context, initial: _input.text);
     if (r == null) return;
@@ -471,7 +485,38 @@ class _ChatScreenState extends State<ChatScreen> {
 
   /// Opens the viewer on [m], able to swipe through the chat's other photos
   /// and videos that are loaded.
+  /// A home-made sticker in the chat: keep it among mine.
+  Future<void> _openSticker(Message m) async {
+    final photo = Sticker.tryParse(m.body)?.photo;
+    if (photo == null) return;
+    final add = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          PhotoSticker(media: photo),
+          ListTile(
+            leading: const Icon(Icons.add_circle_outline_rounded),
+            title: Text(tr('Mere stickers mein rakhein', 'Add to my stickers')),
+            onTap: () => Navigator.pop(ctx, true),
+          ),
+        ]),
+      ),
+    );
+    if (add != true) return;
+    try {
+      await saveSticker(_s.db, await _s.sync.media.bytes(photo));
+      _toast(tr('Sticker rakh liya', 'Sticker added'));
+    } catch (e) {
+      _toast(tr('Sticker nahi mila: internet dekhein', 'Could not get the sticker: check the internet'));
+    }
+  }
+
   void _openMedia(Message m, Map<String, Contact> contacts) {
+    if (m.kind == 'sticker') {
+      _openSticker(m);
+      return;
+    }
     final list = _byId.values.where((x) => x.kind == 'image' || x.kind == 'video').toList()..sort((a, b) => a.ts.compareTo(b.ts));
     final items = <(MediaRef, bool, String)>[];
     final shown = <Message>[];
@@ -519,6 +564,12 @@ class _ChatScreenState extends State<ChatScreen> {
       final encoder = kIsWeb ? AudioEncoder.opus : AudioEncoder.aacLc;
       final path = await newRecordingPath();
       await _recorder.start(RecordConfig(encoder: encoder, numChannels: 1, bitRate: 32000), path: path);
+      // Let go meanwhile (Android was asking about the microphone): not recording.
+      if (!locked && !_holding) {
+        await _recorder.cancel();
+        return _toast(tr('Mic ko daba kar rakhein aur bolein', 'Hold the mic and speak'));
+      }
+      if (!mounted) return;
       HapticFeedback.mediumImpact();
       _levels.clear();
       setState(() {
@@ -567,6 +618,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   void _holdEnded() {
+    _holding = false;
     if (_recStart != null && !_recLocked) _stopRecording(send: true);
   }
 
@@ -679,12 +731,12 @@ class _ChatScreenState extends State<ChatScreen> {
                       final byId = _byId = {for (final m in msgs) m.id: m};
                       // Count what arrived below while scrolled up (for the jump button).
                       if (msgs.isNotEmpty) {
-                        if (!_showJump || _newestSeen == null) {
+                        if (!_showJump.value || _newestSeen == null) {
                           _newestSeen = msgs.first.id;
                         } else if (msgs.first.id != _newestSeen) {
                           final at = msgs.indexWhere((m) => m.id == _newestSeen);
                           final fresh = at < 0 ? 0 : msgs.take(at).where((m) => !m.fromMe).length;
-                          if (fresh != _newBelow) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? setState(() => _newBelow = fresh) : null);
+                          if (fresh != _newBelow.value) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _newBelow.value = fresh : null);
                         }
                       }
                       return StreamBuilder<Map<String, List<Reaction>>>(
@@ -699,7 +751,13 @@ class _ChatScreenState extends State<ChatScreen> {
                           reverse: true,
                           padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
                           itemCount: msgs.length,
-                          itemBuilder: (context, i) => _buildItem(msgs, i, byId, rs.data ?? const {}, contacts),
+                          // A new message moves the others by one: they keep their place and state.
+                          findChildIndexCallback: (key) {
+                            final at = msgs.indexWhere((m) => m.id == (key as ValueKey<String>).value);
+                            return at < 0 ? null : at;
+                          },
+                          itemBuilder: (context, i) =>
+                              KeyedSubtree(key: ValueKey(msgs[i].id), child: _buildItem(msgs, i, byId, rs.data ?? const {}, contacts)),
                         ),
                         ),
                       );
@@ -715,22 +773,25 @@ class _ChatScreenState extends State<ChatScreen> {
                   Positioned(
                     right: 12,
                     bottom: 12,
-                    child: AnimatedScale(
-                      scale: _showJump ? 1 : 0,
+                    child: ListenableBuilder(
+                      listenable: Listenable.merge([_showJump, _newBelow]),
+                      builder: (context, _) => AnimatedScale(
+                      scale: _showJump.value ? 1 : 0,
                       duration: const Duration(milliseconds: 180),
                       child: Badge(
-                        isLabelVisible: _newBelow > 0,
-                        label: Text('$_newBelow'),
+                        isLabelVisible: _newBelow.value > 0,
+                        label: Text('${_newBelow.value}'),
                         backgroundColor: Brand.mint,
                         child: FloatingActionButton.small(
                           heroTag: null,
                           onPressed: () {
-                            setState(() => _newBelow = 0);
+                            _newBelow.value = 0;
                             _scroll.animateTo(0, duration: const Duration(milliseconds: 300), curve: Curves.easeOutCubic);
                           },
                           child: const Icon(Icons.keyboard_double_arrow_down_rounded),
                         ),
                       ),
+                    ),
                     ),
                   ),
                 ]),
@@ -775,7 +836,11 @@ class _ChatScreenState extends State<ChatScreen> {
                           onCancel: () => _stopRecording(send: false),
                           onPause: _pauseRecording,
                         ),
-                  onMicHold: () => _startRecording(),
+                  onMicHold: () {
+                    _holding = true;
+                    _startRecording();
+                  },
+                  onSendHold: _holdSend,
                   onMicMove: _holdMoved,
                   onMicRelease: _holdEnded,
                   onRecordedSend: () => _stopRecording(send: true),
@@ -791,7 +856,8 @@ class _ChatScreenState extends State<ChatScreen> {
                   panelOpen: _panel,
                 ),
                 ),
-                if (_panel) EmojiPanel(controller: _input, onChanged: _typed, onSticker: (st) => _s.sync.sendSticker(widget.peerId, st)),
+                if (_panel) EmojiPanel(controller: _input, onChanged: _typed, onSticker: (st) => _s.sync.sendSticker(widget.peerId, st),
+                    onPhotoSticker: (b) => _s.sync.sendMedia(widget.peerId, 'sticker', b, 'image/png', name: MediaRef.stickerName)),
             ]);
           },
         ),
@@ -862,14 +928,12 @@ class _ChatScreenState extends State<ChatScreen> {
           onOpenMedia: () => _openMedia(m, contacts),
         ),
       );
-      item = AnimatedContainer(
-        key: ValueKey('sel-${m.id}'),
-        duration: Duration(milliseconds: m.id == _flashId ? 200 : 700),
-        color: picked
-            ? Brand.crimson.withValues(alpha: 0.14)
-            : (m.id == _flashId && _flashOn ? Brand.mint.withValues(alpha: 0.28) : Colors.transparent),
-        child: bubble,
-      );
+      final tint = picked
+          ? Brand.crimson.withValues(alpha: 0.14)
+          : (m.id == _flashId && _flashOn ? Brand.mint.withValues(alpha: 0.28) : Colors.transparent);
+      item = m.id == _flashId
+          ? AnimatedContainer(duration: Duration(milliseconds: _flashOn ? 200 : 700), color: tint, child: bubble)
+          : ColoredBox(color: tint, child: bubble);
     }
     // The "unread messages" line, above the oldest one that was unread on opening.
     final unreadLine = _unreadAtOpen > 0 && i == min(_unreadAtOpen, msgs.length) - 1 ? _UnreadLine(count: _unreadAtOpen) : null;
@@ -1343,32 +1407,47 @@ class _SwipeToReply extends StatefulWidget {
   State<_SwipeToReply> createState() => _SwipeToReplyState();
 }
 
-class _SwipeToReplyState extends State<_SwipeToReply> {
+class _SwipeToReplyState extends State<_SwipeToReply> with TickerProviderStateMixin {
   double _dx = 0;
+  AnimationController? _back; // slides it back; made only when it is needed
+
+  @override
+  void dispose() {
+    _back?.dispose();
+    super.dispose();
+  }
+
+  void _slideBack() {
+    final from = _dx;
+    final c = _back ??= AnimationController(vsync: this, duration: const Duration(milliseconds: 180));
+    c.value = 0;
+    void move() => setState(() => _dx = from * (1 - Curves.easeOut.transform(c.value)));
+    c.addListener(move);
+    c.forward().whenCompleteOrCancel(() => c.removeListener(move));
+  }
+
   static const _trigger = 64.0;
 
   @override
   Widget build(BuildContext context) {
     if (widget.onReply == null) return widget.child;
     return GestureDetector(
+      onHorizontalDragStart: (_) => _back?.stop(),
       onHorizontalDragUpdate: (d) => setState(() => _dx = (_dx + d.delta.dx).clamp(0, 90)),
       onHorizontalDragEnd: (_) {
         if (_dx >= _trigger) {
           HapticFeedback.lightImpact();
           widget.onReply!();
         }
-        setState(() => _dx = 0);
+        if (_dx > 0) _slideBack();
       },
       child: Stack(alignment: Alignment.centerLeft, children: [
-        Opacity(
-          opacity: (_dx / _trigger).clamp(0, 1),
-          child: const Padding(padding: EdgeInsets.only(left: 8), child: Icon(Icons.reply_rounded, size: 22)),
-        ),
-        AnimatedContainer(
-          duration: Duration(milliseconds: _dx == 0 ? 180 : 0),
-          transform: Matrix4.translationValues(_dx, 0, 0),
-          child: widget.child,
-        ),
+        Transform.translate(offset: Offset(_dx, 0), child: widget.child),
+        if (_dx > 0)
+          Positioned(
+            left: 8,
+            child: Opacity(opacity: (_dx / _trigger).clamp(0, 1), child: const Icon(Icons.reply_rounded, size: 22)),
+          ),
       ]),
     );
   }
@@ -1442,6 +1521,17 @@ class _Bubble extends StatelessWidget {
     this.onQuoteTap,
   });
 
+  static final _widths = <(String, double), double>{};
+  static double _timeWidth(String text, TextScaler scaler) {
+    if (_widths.length > 1000) _widths.clear();
+    return _widths.putIfAbsent((text, scaler.scale(11)), () {
+      final p = TextPainter(text: TextSpan(text: text, style: const TextStyle(fontSize: 11)), textDirection: TextDirection.ltr, textScaler: scaler)..layout();
+      final w = p.width;
+      p.dispose();
+      return w;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = Theme.of(context).extension<ChatColors>()!;
@@ -1466,13 +1556,7 @@ class _Bubble extends StatelessWidget {
     ]);
     // Measured, not spaces: spaces at a line end collapse and would let the
     // text run under the time.
-    final timePainter = TextPainter(
-      text: TextSpan(text: '$edited${bubbleTime(m.ts)}', style: const TextStyle(fontSize: 11)),
-      textDirection: TextDirection.ltr,
-      textScaler: MediaQuery.textScalerOf(context),
-    )..layout();
-    final metaWidth = timePainter.width + (me ? 18 : 0) + (m.starred ? 14 : 0) + 8;
-    timePainter.dispose();
+    final metaWidth = _timeWidth('$edited${bubbleTime(m.ts)}', MediaQuery.textScalerOf(context)) + (me ? 18 : 0) + (m.starred ? 14 : 0) + 8;
 
     Widget textWithMeta(String text, {FontStyle? style, Color? color}) => Stack(children: [
           Text.rich(
@@ -1571,7 +1655,10 @@ class _Bubble extends StatelessWidget {
       case 'sticker' when Sticker.tryParse(m.body) != null:
         bare = true;
         content = Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
-          StickerView(sticker: Sticker.tryParse(m.body)!),
+          if (Sticker.tryParse(m.body)!.photo != null)
+            GestureDetector(onTap: onTap ?? onOpenMedia, child: StickerView(sticker: Sticker.tryParse(m.body)!))
+          else
+            StickerView(sticker: Sticker.tryParse(m.body)!),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
             decoration: BoxDecoration(color: bg.withValues(alpha: 0.85), borderRadius: BorderRadius.circular(10)),
@@ -1608,7 +1695,7 @@ class _Bubble extends StatelessWidget {
           : BoxDecoration(
         color: bg,
         borderRadius: radius,
-        boxShadow: const [BoxShadow(color: Color(0x0F000000), blurRadius: 2, offset: Offset(0, 1))],
+        boxShadow: const [BoxShadow(color: Color(0x12000000), offset: Offset(0, 1))],
       ),
       child: Padding(
         padding: pad,
@@ -2093,6 +2180,7 @@ class _InputBar extends StatelessWidget {
   final bool panelOpen;
   final Widget? recording; // in place of the text field while recording
   final VoidCallback onMicHold;
+  final VoidCallback onSendHold; // schedule it
   final void Function(Offset) onMicMove;
   final VoidCallback onMicRelease;
   final VoidCallback onRecordedSend;
@@ -2108,6 +2196,7 @@ class _InputBar extends StatelessWidget {
     required this.onSticker,
     required this.panelOpen,
     required this.onMicHold,
+    required this.onSendHold,
     required this.onMicMove,
     required this.onMicRelease,
     required this.onRecordedSend,
@@ -2161,30 +2250,14 @@ class _InputBar extends StatelessWidget {
           const SizedBox(width: 6),
           // The same button throughout: a finger holding it keeps its gesture
           // while the text field turns into the recording panel.
-          GestureDetector(
-            onLongPressStart: hasText || recording != null ? null : (_) => onMicHold(),
-            onLongPressMoveUpdate: (d) => onMicMove(d.offsetFromOrigin),
-            onLongPressEnd: (_) => onMicRelease(),
-            child: AnimatedScale(
-              scale: recording != null && !(recording as _RecordingPanel).locked ? 1.35 : 1,
-              duration: const Duration(milliseconds: 150),
-              child: SizedBox(
-                width: 50,
-                height: 50,
-                child: FloatingActionButton(
-                  heroTag: null,
-                  elevation: 0,
-                  tooltip: hasText || recording != null ? 'Send' : tr('Voice note (daba kar rakhein)', 'Voice note (hold)'),
-                  onPressed: recording != null ? onRecordedSend : (hasText ? onSend : onMic),
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 150),
-                    transitionBuilder: (child, a) => ScaleTransition(scale: a, child: child),
-                    child: Icon(hasText || recording != null ? Icons.send_rounded : Icons.mic_rounded,
-                        key: ValueKey(hasText || recording != null)),
-                  ),
-                ),
-              ),
-            ),
+          HoldButton(
+            icon: hasText || recording != null ? Icons.send_rounded : Icons.mic_rounded,
+            label: hasText || recording != null ? tr('Bhejein', 'Send') : tr('Voice note (daba kar rakhein)', 'Voice note (hold)'),
+            big: recording != null && !(recording as _RecordingPanel).locked,
+            onTap: recording != null ? onRecordedSend : (hasText ? onSend : onMic),
+            onHold: recording != null ? null : (hasText ? onSendHold : onMicHold),
+            onMove: onMicMove,
+            onRelease: onMicRelease,
           ),
         ]),
       ),

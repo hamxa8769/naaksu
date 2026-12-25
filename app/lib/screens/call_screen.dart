@@ -23,6 +23,23 @@ class CallOverlay extends StatelessWidget {
   final Widget child;
   const CallOverlay({super.key, required this.child});
 
+  /// The call's own navigator: its sheets and menus.
+  static final navigator = GlobalKey<NavigatorState>();
+
+  /// The phone's back button during a call: closes an open menu, else makes the
+  /// call small. It never ends the call or moves the page below it.
+  static bool back(CallManager calls) {
+    final c = calls.call.value;
+    if (c == null || (calls.minimized.value && c.phase != CallPhase.ringingIn)) return false;
+    final nav = navigator.currentState;
+    if (nav != null && nav.canPop()) {
+      nav.pop();
+    } else if (c.phase != CallPhase.ringingIn && c.phase != CallPhase.ended) {
+      calls.minimized.value = true;
+    }
+    return true;
+  }
+
   @override
   Widget build(BuildContext context) {
     final calls = Services.of(context).calls;
@@ -40,7 +57,7 @@ class CallOverlay extends StatelessWidget {
                 tween: Tween(begin: 0, end: 1),
                 duration: const Duration(milliseconds: 220),
                 builder: (context, t, w) => Opacity(opacity: t, child: w),
-                child: OverlayHost(child: AnimatedBuilder(
+                child: OverlayHost(navigatorKey: navigator, child: AnimatedBuilder(
                   animation: calls.call,
                   builder: (context, _) => calls.call.value == null ? const SizedBox.shrink() : CallScreen(info: calls.call.value!),
                 )),
@@ -54,7 +71,7 @@ class CallOverlay extends StatelessWidget {
 
 String callStatus(CallInfo c) => switch (c.phase) {
       _ when c.reconnecting => tr('Dobara jor rahe hain…', 'Reconnecting…'),
-      CallPhase.ringingOut => tr('Ring ho rahi hai…', 'Ringing…'),
+      CallPhase.ringingOut => c.ringing ? tr('Ghanti baj rahi hai…', 'Ringing…') : tr('Call ja rahi hai…', 'Calling…'),
       CallPhase.ringingIn => c.video ? tr('Video call aa rahi hai', 'Incoming video call') : tr('Voice call aa rahi hai', 'Incoming voice call'),
       CallPhase.connecting => tr('Jor rahe hain…', 'Connecting…'),
       CallPhase.active => formatDuration(DateTime.now().difference(c.connectedAt ?? DateTime.now())),
@@ -117,7 +134,8 @@ class _CallScreenState extends State<CallScreen> with _Ticking {
     final big = (_swapped && mine) || (!theirs && mine) ? cm.localRenderer : (theirs ? cm.remoteRenderer : null);
     final small = big == cm.remoteRenderer && mine ? cm.localRenderer : (big == cm.localRenderer && theirs ? cm.remoteRenderer : null);
     final videoCall = big != null;
-    final chrome = _chrome || !videoCall || c.phase != CallPhase.active;
+    // While I share, "Stop" is always one tap away.
+    final chrome = _chrome || !videoCall || c.sharing || c.phase != CallPhase.active;
     // Their screen is shown whole (not cropped); people and my own screen fill the view.
     final fitWhole = big == cm.remoteRenderer && c.remoteSharing;
     return Material(
@@ -148,8 +166,9 @@ class _CallScreenState extends State<CallScreen> with _Ticking {
                       panEnabled: fitWhole,
                       scaleEnabled: fitWhole,
                       maxScale: 5,
-                      child: RTCVideoView(big,
-                          mirror: big == cm.localRenderer && !c.sharing && c.frontCam,
+                      // The key: a browser keeps showing the first picture otherwise.
+                      child: RTCVideoView(big, key: ObjectKey(big),
+                          mirror: big == cm.localRenderer && c.frontCam,
                           objectFit: fitWhole ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain : RTCVideoViewObjectFit.RTCVideoViewObjectFitCover),
                     ),
                   ),
@@ -174,7 +193,7 @@ class _CallScreenState extends State<CallScreen> with _Ticking {
             if (small != null)
               Positioned(
                 right: 16,
-                top: MediaQuery.paddingOf(context).top + 64,
+                top: MediaQuery.paddingOf(context).top + (c.sharing || c.remoteSharing ? 112 : 64), // below the sharing note
                 width: 112,
                 height: 156,
                 child: GestureDetector(
@@ -183,11 +202,8 @@ class _CallScreenState extends State<CallScreen> with _Ticking {
                     borderRadius: BorderRadius.circular(18),
                     child: ColoredBox(
                       color: Colors.black,
-                      child: small == cm.localRenderer && c.sharing
-                          // My own screen in a small window would just repeat itself.
-                          ? const Center(child: Icon(Icons.screen_share_rounded, color: Colors.white70, size: 34))
-                          : Stack(fit: StackFit.expand, children: [
-                              RTCVideoView(small, mirror: small == cm.localRenderer && c.frontCam, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover),
+                      child: Stack(fit: StackFit.expand, children: [
+                              RTCVideoView(small, key: ObjectKey(small), mirror: small == cm.localRenderer && c.frontCam, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover),
                               if (small == cm.localRenderer && c.camOn)
                                 Positioned(
                                   right: 6,
@@ -213,7 +229,7 @@ class _CallScreenState extends State<CallScreen> with _Ticking {
                   duration: const Duration(milliseconds: 220),
                   opacity: chrome ? 1 : 0,
                   child: Column(children: [
-                _TopBar(info: c, onMinimize: live ? () => cm.minimized.value = true : null),
+                _TopBar(info: c, title: videoCall ? name : null, onMinimize: live ? () => cm.minimized.value = true : null),
                 if (c.sharing) _ShareBanner(onStop: cm.toggleScreenShare),
                 if (c.remoteSharing && c.phase == CallPhase.active)
                   Padding(
@@ -228,21 +244,15 @@ class _CallScreenState extends State<CallScreen> with _Ticking {
                     child: Avatar(name: name, seed: c.peerId, size: 128, photo: snap.data?.photo ?? ''),
                   ),
                   const SizedBox(height: 22),
-                ] else
-                  const Spacer(flex: 5),
-                Text(name, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 6),
-                Text(callStatus(c), style: TextStyle(color: c.reconnecting ? const Color(0xFFFFD166) : Colors.white.withValues(alpha: 0.78), fontSize: 15.5)),
+                  Text(name, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 6),
+                  Text(callStatus(c), style: TextStyle(color: c.reconnecting ? const Color(0xFFFFD166) : Colors.white.withValues(alpha: 0.78), fontSize: 15.5)),
+                ],
+                // Over a picture everything stays at the top, never in its middle.
                 if (c.note != null && c.phase != CallPhase.ended)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(c.note!, style: const TextStyle(color: Color(0xFFFFB4BA), fontSize: 13)),
-                  ),
+                  Padding(padding: const EdgeInsets.only(top: 6), child: _Chip(icon: Icons.info_outline_rounded, text: c.note!)),
                 if (live && c.phase == CallPhase.active && c.remoteVideo == false && c.camOn)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(tr('Un ka camera band hai', 'Their camera is off'), style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 13)),
-                  ),
+                  Padding(padding: const EdgeInsets.only(top: 6), child: _Chip(icon: Icons.videocam_off_rounded, text: tr('Un ka camera band hai', 'Their camera is off'))),
                 const Spacer(flex: 3),
                 if (c.phase == CallPhase.ringingIn)
                   _IncomingButtons(info: c)
@@ -264,7 +274,8 @@ class _CallScreenState extends State<CallScreen> with _Ticking {
 class _TopBar extends StatelessWidget {
   final CallInfo info;
   final VoidCallback? onMinimize;
-  const _TopBar({required this.info, this.onMinimize});
+  final String? title; // over a picture: who, and how long
+  const _TopBar({required this.info, this.onMinimize, this.title});
 
   @override
   Widget build(BuildContext context) {
@@ -278,7 +289,13 @@ class _TopBar extends StatelessWidget {
           icon: Icon(Icons.keyboard_arrow_down_rounded, color: onMinimize == null ? Colors.transparent : Colors.white, size: 30),
         ),
         Expanded(
-          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          child: title != null
+              ? Column(mainAxisSize: MainAxisSize.min, children: [
+                  Text(title!, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
+                  Text(callStatus(info),
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: info.reconnecting ? const Color(0xFFFFD166) : Colors.white70, fontSize: 13)),
+                ])
+              : Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             const Icon(Icons.lock_rounded, size: 13, color: Colors.white60),
             const SizedBox(width: 4),
             Flexible(child: Text('End-to-end encrypted', overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 12.5))),
@@ -533,7 +550,7 @@ class _Chip extends StatelessWidget {
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           Icon(icon, color: Colors.white, size: 15),
           const SizedBox(width: 6),
-          Text(text, style: const TextStyle(color: Colors.white, fontSize: 13)),
+          Flexible(child: Text(text, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 13))),
         ]),
       );
 }
@@ -823,13 +840,15 @@ Future<void> pickVoiceFx(BuildContext context, String current, Future<void> Func
 /// call), so menus and sheets it opens show on top of it, not underneath.
 class OverlayHost extends StatelessWidget {
   final Widget child;
-  const OverlayHost({super.key, required this.child});
+  final GlobalKey<NavigatorState>? navigatorKey;
+  const OverlayHost({super.key, required this.child, this.navigatorKey});
 
   @override
   // Without a scope of its own it takes the app navigator's page animations
   // over, and after the call the app's next page or menu stays invisible.
   Widget build(BuildContext context) => HeroControllerScope.none(
         child: Navigator(
+          key: navigatorKey,
           onGenerateRoute: (_) => PageRouteBuilder<void>(
             pageBuilder: (context, _, _) => child,
             transitionDuration: Duration.zero,
