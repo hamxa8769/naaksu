@@ -41,7 +41,7 @@ void main() {
   testWidgets('a long press on the logo asks for the server', (t) async {
     await t.pumpWidget(MaterialApp(home: OnboardingScreen(onSignedIn: (_) {})));
     await t.pumpAndSettle();
-    await t.longPress(find.byType(LinkingLogo));
+    await t.longPress(find.byType(WakingLogo));
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField), 'http://example.com');
     await t.tap(find.text('Connect'));

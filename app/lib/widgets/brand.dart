@@ -7,7 +7,7 @@ import '../theme.dart';
 import 'logo.dart';
 
 /// The Naaksu backdrop: charcoal, a crimson glow, and faint pairs of linked
-/// rings, the same two rings as in the logo.
+/// rings.
 class BrandBackdrop extends StatelessWidget {
   final Widget child;
   const BrandBackdrop({super.key, required this.child});
@@ -61,10 +61,10 @@ class _BackdropPainter extends CustomPainter {
   bool shouldRepaint(_BackdropPainter old) => false;
 }
 
-/// The logo, whose two rings draw themselves and link up when it appears.
-class LinkingLogo extends StatelessWidget {
+/// The logo, whose eyes light up when it appears.
+class WakingLogo extends StatelessWidget {
   final double size;
-  const LinkingLogo({super.key, required this.size});
+  const WakingLogo({super.key, required this.size});
 
   @override
   Widget build(BuildContext context) => TweenAnimationBuilder<double>(

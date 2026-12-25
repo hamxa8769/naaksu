@@ -587,7 +587,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           child: FittedBox(
             fit: BoxFit.scaleDown,
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              LinkingLogo(size: logo * 0.42),
+              WakingLogo(size: logo * 0.42),
               SizedBox(width: logo * 0.14),
               Wordmark(size: logo * 0.42),
             ]),

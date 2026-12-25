@@ -6,8 +6,8 @@ import '../l10n.dart';
 import 'brand.dart';
 import 'mascot.dart';
 
-/// The opening screen while the app gets ready: the mascot drops in, the
-/// logo's rings link up, and the name rises into place.
+/// The opening screen while the app gets ready: the mascot drops in and
+/// the name rises into place.
 class AppSplash extends StatefulWidget {
   const AppSplash({super.key});
 

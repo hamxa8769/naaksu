@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Notification small icon: the Naaksu arch with its two rings, white on
-     transparent (Android tints it). Drawn from assets/logo.svg. -->
+<!-- Notification small icon: the hood with its two eyes, white on transparent
+     (Android tints it). Simplified from assets/logo.svg. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
@@ -9,10 +9,8 @@
     <path
         android:fillColor="#FFFFFFFF"
         android:fillType="evenOdd"
-        android:pathData="M50,12 C34,26 24,44 24,70 L24,88 L76,88 L76,70 C76,44 66,26 50,12 Z M50,40 C38,48 34,58 34,72 L34,88 L66,88 L66,72 C66,58 62,48 50,40 Z" />
+        android:pathData="M50,6 C31,18 19,39 19,62 C19,71 15,79 9,86 L9,94 L91,94 L91,86 C85,79 81,71 81,62 C81,39 69,18 50,6 Z M50,27 C36,37 30,49 30,61 C30,73 39,80 50,80 C61,80 70,73 70,61 C70,49 64,37 50,27 Z" />
     <path
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="3.5"
-        android:fillColor="#00000000"
-        android:pathData="M37,73 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 M49,73 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0" />
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M34,51 L48,58 C45,65 36,64 34,51 Z M66,51 L52,58 C55,65 64,64 66,51 Z" />
 </vector>

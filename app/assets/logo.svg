@@ -1,8 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 100 100">
   <title>Naaksu</title>
-  <rect width="100" height="100" rx="28" fill="#1A1B24"/>
-  <path d="M50 12 C34 26 24 44 24 70 L24 88 L76 88 L76 70 C76 44 66 26 50 12 Z" fill="#FFFFFF"/>
-  <path d="M50 40 C38 48 34 58 34 72 L34 88 L66 88 L66 72 C66 58 62 48 50 40 Z" fill="#1A1B24"/>
-  <circle cx="44" cy="73" r="7" fill="none" stroke="#E63946" stroke-width="3.5"/>
-  <circle cx="56" cy="73" r="7" fill="none" stroke="#E63946" stroke-width="3.5"/>
+  <defs>
+    <radialGradient id="bg" cx=".5" cy=".42" r=".7"><stop stop-color="#C4142E"/><stop offset=".55" stop-color="#4A0A18"/><stop offset="1" stop-color="#0D0B12"/></radialGradient>
+    <linearGradient id="hood" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#5B5F78"/><stop offset=".45" stop-color="#262837"/><stop offset="1" stop-color="#0E0F17"/></linearGradient>
+    <linearGradient id="scarf" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#FF4D5E"/><stop offset="1" stop-color="#8E0F22"/></linearGradient>
+    <filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="5"/></filter>
+    <filter id="glow" x="-80%" y="-200%" width="260%" height="500%"><feGaussianBlur stdDeviation="2.6"/></filter>
+    <clipPath id="tile"><rect width="100" height="100" rx="28"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="100" height="100" fill="url(#bg)"/>
+    <circle cx="50" cy="42" r="30" fill="#FF2E4A" opacity=".45" filter="url(#soft)"/>
+    <path d="M50 10C32 21 21 41 21 64c0 7-4 14-9 20v16h76V84c-5-6-9-13-9-20 0-23-11-43-29-54Z" fill="url(#hood)"/>
+    <path d="M50 10C32 21 21 41 21 64c0 7-4 14-9 20" fill="none" stroke="#9AA0C4" stroke-width="1.2" opacity=".8"/>
+    <path d="M50 29c-13 9-18 21-18 33 0 11 8 18 18 18s18-7 18-18c0-12-5-24-18-33Z" fill="#050508"/>
+    <path d="M36 54l11 5c-3 4-9 3-11-5ZM64 54l-11 5c3 4 9 3 11-5Z" fill="#FF1F3D" filter="url(#glow)"/>
+    <path d="M36 54l11 5c-3 4-9 3-11-5ZM64 54l-11 5c3 4 9 3 11-5Z" fill="#FF6B7C"/>
+    <path d="M27 72c14 9 32 9 46 0l3 12c-16 10-36 10-52 0Z" fill="url(#scarf)"/>
+    <path d="M29 77c13 7 29 7 42 0" fill="none" stroke="#FFA3AC" opacity=".6"/>
+  </g>
 </svg>

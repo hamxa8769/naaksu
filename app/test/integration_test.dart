@@ -3,7 +3,8 @@
 //   go build -o naaksu-server.exe ./server && naaksu-server.exe -addr 127.0.0.1:18080 -db t.db -blobs t-blobs
 //   flutter test test/integration_test.dart --dart-define=SERVER=http://127.0.0.1:18080
 //
-// Skipped when no server is reachable at SERVER.
+// Skipped unless SERVER is given, so a plain `flutter test` never makes
+// accounts on the local server someone is using, and when it cannot be reached.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -62,7 +63,7 @@ void main() {
 
   setUpAll(() async {
     try {
-      reachable = (await http.get(Uri.parse('${Config.server}/healthz'))).statusCode == 200;
+      reachable = const bool.hasEnvironment('SERVER') && (await http.get(Uri.parse('${Config.server}/healthz'))).statusCode == 200;
     } catch (_) {}
   });
 
