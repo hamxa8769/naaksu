@@ -32,7 +32,7 @@ class _EmojiPanelState extends State<EmojiPanel> {
   Widget build(BuildContext context) {
     final bg = Theme.of(context).extension<ChatColors>()!.inputBar;
     return Container(
-      height: (MediaQuery.sizeOf(context).height * 0.42).clamp(240.0, 360.0),
+      height: (MediaQuery.sizeOf(context).height * 0.42).clamp(160.0, 360.0),
       color: bg,
       child: SafeArea(
         top: false,

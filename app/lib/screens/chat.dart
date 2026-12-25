@@ -26,6 +26,8 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/emoji_panel.dart';
 import '../widgets/media_picker.dart';
+import '../widgets/reaction_bar.dart';
+import '../widgets/chat_pane.dart';
 import '../widgets/media_viewer.dart';
 import '../widgets/media_widgets.dart';
 import '../widgets/read_path_io.dart' if (dart.library.js_interop) '../widgets/read_path_web.dart';
@@ -38,7 +40,6 @@ import '../data/prefs.dart';
 import 'chat_list.dart' show askMute, isMuted, openChat;
 import 'chat_settings.dart';
 
-const quickReactions = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
 class ChatScreen extends StatefulWidget {
   final String peerId; // a user id, or a group id ("g_...")
@@ -721,7 +722,7 @@ class _ChatScreenState extends State<ChatScreen> {
             return Column(children: [
               _PinnedBanner(chatId: widget.peerId, author: (m) => _authorName(m, contacts), onUnpin: () => _s.sync.pin(widget.peerId, null)),
               Expanded(
-                child: Stack(children: [
+                child: Stack(key: _listArea, children: [
                   StreamBuilder<List<Message>>(
                     stream: _messages,
                     builder: (context, snap) {
@@ -764,11 +765,16 @@ class _ChatScreenState extends State<ChatScreen> {
                     },
                   ),
                   if (_selected.length == 1 && _byId[_selected.first] != null && _byId[_selected.first]!.kind != 'call')
-                    Positioned(
-                      top: 8,
-                      left: 0,
-                      right: 0,
-                      child: Center(child: _ReactionStrip(onPick: (e) => _react(_byId[_selected.first]!, e), onMore: () => _moreEmoji(_byId[_selected.first]!))),
+                    Positioned.fill(
+                      child: ReactionBar(
+                        key: ValueKey('react ${_selected.first}'),
+                        message: _rowKey(_selected.first),
+                        area: _listArea,
+                        scroll: _scroll,
+                        mine: _byId[_selected.first]!.fromMe,
+                        onPick: (e) => _react(_byId[_selected.first]!, e),
+                        onMore: () => _moreEmoji(_byId[_selected.first]!),
+                      ),
                     ),
                   Positioned(
                     right: 12,
@@ -903,7 +909,7 @@ class _ChatScreenState extends State<ChatScreen> {
       final quoted = m.replyTo == null ? null : byId[m.replyTo];
       final picked = _selected.contains(m.id);
       final bubble = _SwipeToReply(
-        key: ValueKey(m.id),
+        key: _rowKey(m.id),
         onReply: m.kind == 'deleted' || m.kind == 'call' || _selected.isNotEmpty
             ? null
             : () {
@@ -953,6 +959,11 @@ class _ChatScreenState extends State<ChatScreen> {
   static bool _sameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
 
   // ---------------- choosing messages ----------------
+
+  // Where each message is on screen, so the reactions can sit right by it.
+  final _listArea = GlobalKey();
+  final _rowKeys = <String, GlobalKey>{};
+  GlobalKey _rowKey(String id) => _rowKeys[id] ??= GlobalKey();
 
   void _toggle(Message m) {
     if (m.kind == 'deleted' && _selected.isEmpty) return;
@@ -1191,7 +1202,11 @@ class _ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
     final group = SocialDb.isGroupId(peerId);
     return AppBar(
       toolbarHeight: 64,
-      titleSpacing: 0,
+      titleSpacing: ChatPaneScope.maybeOf(context) != null && !ChatPaneScope.isAlone(context) && !Navigator.of(context).canPop() ? 12 : 0,
+      // In a small computer window the chat takes the list's place.
+      leading: ChatPaneScope.isAlone(context) && !Navigator.of(context).canPop()
+          ? BackButton(onPressed: () => ChatPaneScope.read(context)?.value = null)
+          : null,
       title: group ? _GroupTitle(groupId: peerId) : _PersonTitle(peerId: peerId),
       actions: [
         IconButton(
@@ -1824,32 +1839,6 @@ class _ReactionChips extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Six quick reactions and a + for any emoji, over the chosen message.
-class _ReactionStrip extends StatelessWidget {
-  final void Function(String) onPick;
-  final VoidCallback onMore;
-  const _ReactionStrip({required this.onPick, required this.onMore});
-
-  @override
-  Widget build(BuildContext context) => Material(
-        elevation: 6,
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular(30),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            for (final e in quickReactions)
-              InkWell(
-                borderRadius: BorderRadius.circular(22),
-                onTap: () => onPick(e),
-                child: Padding(padding: const EdgeInsets.all(7), child: Text(e, style: const TextStyle(fontSize: 26))),
-              ),
-            IconButton(tooltip: tr('Aur emoji', 'More emoji'), onPressed: onMore, icon: const Icon(Icons.add_rounded)),
-          ]),
-        ),
-      );
 }
 
 /// A full set of emoji to react with.

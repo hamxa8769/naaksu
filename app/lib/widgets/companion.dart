@@ -10,6 +10,7 @@ import '../theme.dart';
 import 'mascot.dart';
 import 'mascot_talk.dart';
 import 'mascot_voice.dart';
+import 'wide_frame.dart';
 
 /// Where the person is in the app, so the mascot knows what to explain.
 class MascotHub {
@@ -431,10 +432,10 @@ class _MascotCompanionState extends State<MascotCompanion> with TickerProviderSt
 
   static const _perches = ['new_chat', 'filters', 'photo', 'model'];
 
-  double get _bubbleMinX => _screen.width >= 900 ? 104 : 12;
-  double get _minX => _screen.width >= 900 ? 110 : 34;
+  double get _bubbleMinX => twoPane(_screen) ? 104 : 12;
+  double get _minX => twoPane(_screen) ? 110 : 34;
   double get _maxX {
-    final most = _screen.width >= 900 ? min(_screen.width - 40, 520.0) : _screen.width - 34;
+    final most = twoPane(_screen) ? min(_screen.width - 40, 520.0) : _screen.width - 34;
     // On the ground he leaves the round button free; he may stand on top of it.
     final button = MascotPerch.rectOf('new_chat', _screen);
     return button == null || button.bottom < _ground - _size ? most : max(_minX + 20, min(most, button.left - 32));
@@ -485,7 +486,7 @@ class _MascotCompanionState extends State<MascotCompanion> with TickerProviderSt
       final p = _pickPerch();
       if (p != null) return _reach(p.$2, perch: p.$1);
     }
-    if (dice < 0.58 && _screen.width < 900) {
+    if (dice < 0.58 && !twoPane(_screen)) {
       // Up the side of the screen.
       _wallSide = _pos.dx > _screen.width / 2 ? 1 : -1;
       final x = _wallSide > 0 ? _screen.width - 2 : 2.0;
@@ -493,7 +494,7 @@ class _MascotCompanionState extends State<MascotCompanion> with TickerProviderSt
       _pos = Offset(x, _ground - 10);
       return _go(_Move.wall, Offset(x, _screen.height * (0.30 + _rnd.nextDouble() * 0.25)));
     }
-    if (dice < 0.68 && _screen.width < 900) {
+    if (dice < 0.68 && !twoPane(_screen)) {
       _go(_Move.walk, Offset(_screen.width + 10, _ground - 30 - _rnd.nextDouble() * 60), run: true);
       _pos = _from = Offset(_screen.width + 60, _to.dy);
       _dur = 0.6;

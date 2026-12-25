@@ -1,6 +1,10 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+/// Room for the list and a chat side by side: a computer window, half of a
+/// laptop's screen, a tablet. Not a phone on its side, which is too low.
+bool twoPane(Size s) => s.width >= 660 && s.height >= 520;
+
 /// On a computer or a big tablet, a secondary screen (settings, info, lists)
 /// sits as a centred panel instead of stretching edge to edge, the way
 /// desktop apps show such pages, and Esc closes it. On phones it changes nothing.
@@ -29,8 +33,9 @@ class _WideFrameState extends State<WideFrame> {
   // Not a focus shortcut: that would take the cursor from the page's own fields.
   bool _key(KeyEvent e) {
     if (e is! KeyDownEvent || e.logicalKey != LogicalKeyboardKey.escape || !mounted) return false;
+    final view = View.of(context);
     final route = ModalRoute.of(context);
-    if (route == null || !route.isCurrent || route.isFirst || MediaQuery.sizeOf(context).width < 900) return false;
+    if (route == null || !route.isCurrent || route.isFirst || view.physicalSize.width / view.devicePixelRatio < 900) return false;
     Navigator.of(context).maybePop();
     return true;
   }

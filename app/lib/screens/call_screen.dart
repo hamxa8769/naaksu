@@ -134,6 +134,7 @@ class _CallScreenState extends State<CallScreen> with _Ticking {
     final big = (_swapped && mine) || (!theirs && mine) ? cm.localRenderer : (theirs ? cm.remoteRenderer : null);
     final small = big == cm.remoteRenderer && mine ? cm.localRenderer : (big == cm.localRenderer && theirs ? cm.remoteRenderer : null);
     final videoCall = big != null;
+    final low = MediaQuery.sizeOf(context).height < 560; // half a phone's screen
     // While I share, "Stop" is always one tap away.
     final chrome = _chrome || !videoCall || c.sharing || c.phase != CallPhase.active;
     // Their screen is shown whole (not cropped); people and my own screen fill the view.
@@ -241,9 +242,9 @@ class _CallScreenState extends State<CallScreen> with _Ticking {
                   const Spacer(flex: 2),
                   _Pulse(
                     active: c.phase == CallPhase.ringingIn || c.phase == CallPhase.ringingOut || c.reconnecting,
-                    child: Avatar(name: name, seed: c.peerId, size: 128, photo: snap.data?.photo ?? ''),
+                    child: Avatar(name: name, seed: c.peerId, size: low ? 72 : 128, photo: snap.data?.photo ?? ''),
                   ),
-                  const SizedBox(height: 22),
+                  SizedBox(height: low ? 8 : 22),
                   Text(name, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 6),
                   Text(callStatus(c), style: TextStyle(color: c.reconnecting ? const Color(0xFFFFD166) : Colors.white.withValues(alpha: 0.78), fontSize: 15.5)),

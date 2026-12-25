@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -17,6 +18,7 @@ import '../widgets/chat_lock.dart';
 import '../widgets/chat_pane.dart';
 import '../widgets/common.dart';
 import '../widgets/logo.dart';
+import '../widgets/wide_frame.dart';
 import 'new_chat.dart';
 import 'settings.dart';
 import 'starred.dart';
@@ -64,7 +66,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Beside the list on a computer, over it on a phone.
   Future<void> _openHere(String chatId) async {
-    if (MediaQuery.sizeOf(context).width < 900) return openChat(context, chatId);
+    if (!_computer && !twoPane(MediaQuery.sizeOf(context))) return openChat(context, chatId);
     final c = await Services.of(context).db.chat(chatId);
     if ((c?.locked ?? false) && !await ChatLock.unlock()) return;
     if (mounted) _open.value = chatId;
@@ -95,16 +97,57 @@ class _HomeScreenState extends State<HomeScreen> {
   /// The chat open in the right-hand pane on a computer.
   final _open = ValueNotifier<String?>(null);
 
+  // The open chat keeps its place, draft and scroll when the window changes size.
+  var _pane = GlobalKey<NavigatorState>();
+  String? _paneFor;
+
+  static final _computer = defaultTargetPlatform != TargetPlatform.android && defaultTargetPlatform != TargetPlatform.iOS;
+
+  Widget _chatPane(BuildContext context, String id, Size size) {
+    if (_paneFor != id) {
+      _paneFor = id;
+      _pane = GlobalKey<NavigatorState>();
+    }
+    return MediaQuery(
+      data: MediaQuery.of(context).copyWith(size: size), // bubbles and panels fit the pane, not the window
+      child: Navigator(key: _pane, onGenerateRoute: (_) => MaterialPageRoute(builder: (_) => ChatScreen(peerId: id))),
+    );
+  }
+
+  /// A window too small for both: the chat over the list, with a way back.
+  Widget _single(BuildContext context, Set<String> sel, Size size) => ValueListenableBuilder<String?>(
+        valueListenable: _open,
+        builder: (context, id, _) {
+          if (id == null && !_computer) return _phone(context, sel);
+          return ChatPaneScope(
+            current: _open,
+            alone: true,
+            child: Builder(
+              builder: (context) => id == null
+                  ? _phone(context, sel)
+                  : PopScope(
+                      canPop: false,
+                      onPopInvokedWithResult: (didPop, _) async {
+                        if (!didPop && !(await _pane.currentState?.maybePop() ?? false)) _open.value = null;
+                      },
+                      child: _chatPane(context, id, size),
+                    ),
+            ),
+          );
+        },
+      );
+
   Widget _scaffold(BuildContext context, Set<String> sel) {
     MascotTopics.at(context, const ['chats', 'updates', 'calls', 'agent'][_tab]);
     return LayoutBuilder(
-      builder: (context, box) => box.maxWidth >= 900 ? _desktop(context, sel) : _phone(context, sel),
+      builder: (context, box) => twoPane(box.biggest) ? _desktop(context, sel, box.biggest) : _single(context, sel, box.biggest),
     );
   }
 
   /// WhatsApp Desktop's layout: a rail, the list, and the open chat.
-  Widget _desktop(BuildContext context, Set<String> sel) {
+  Widget _desktop(BuildContext context, Set<String> sel, Size size) {
     final s = Services.of(context);
+    final list = (size.width * 0.38).clamp(250.0, 400.0);
     void go(int i) => setState(() {
           _tab = i;
           _sel.value = {};
@@ -139,7 +182,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: Padding(
                       padding: const EdgeInsets.only(bottom: 16),
                       child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        IconButton(
+                        if (size.height >= 620) IconButton(
                           tooltip: tr('Starred messages', 'Starred messages'),
                           icon: const Icon(Icons.star_outline_rounded),
                           onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StarredScreen())),
@@ -149,8 +192,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           icon: const Icon(Icons.settings_outlined),
                           onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SettingsScreen(onSignOut: widget.onSignOut))),
                         ),
-                        const SizedBox(height: 8),
-                        Tooltip(message: '${s.myName}\n${s.myPhone}', child: Avatar(name: s.myName, seed: s.myId, size: 36)),
+                        if (size.height >= 620) const SizedBox(height: 8),
+                        if (size.height >= 620) Tooltip(message: '${s.myName}\n${s.myPhone}', child: Avatar(name: s.myName, seed: s.myId, size: 36)),
                       ]),
                     ),
                   ),
@@ -163,17 +206,14 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
               ),
               const VerticalDivider(width: 1),
-              SizedBox(width: 400, child: _phone(context, sel, desktop: true)),
+              SizedBox(width: list, child: _phone(context, sel, desktop: true)),
               const VerticalDivider(width: 1),
               Expanded(
                 child: ValueListenableBuilder<String?>(
                   valueListenable: _open,
                   builder: (context, id, _) => id == null
                       ? const _DesktopWelcome()
-                      : Navigator(
-                          key: ValueKey(id),
-                          onGenerateRoute: (_) => MaterialPageRoute(builder: (_) => ChatScreen(peerId: id)),
-                        ),
+                      : _chatPane(context, id, Size(size.width - list - 82, size.height)),
                 ),
               ),
             ]),
