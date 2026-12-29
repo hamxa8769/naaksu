@@ -393,7 +393,7 @@ class Api implements KeyServer, BlobServer {
   Future<KeyStatus> keyStatus() async {
     final j = await _send(_http.get(Config.api('/v1/keys'), headers: _headers));
     final ik = (j['identityKey'] ?? '') as String;
-    return KeyStatus(ik.isEmpty ? null : ik, (j['preKeys'] ?? 0) as int);
+    return KeyStatus(ik.isEmpty ? null : ik, (j['preKeys'] ?? 0) as int, j['kem'] as bool?);
   }
 
   @override

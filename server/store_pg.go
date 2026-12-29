@@ -406,6 +406,14 @@ func pgBytes(s string) []byte {
 	return b
 }
 
+// pgOptional is null for a value that was not given.
+func pgOptional(s string) []byte {
+	if s == "" {
+		return nil
+	}
+	return pgBytes(s)
+}
+
 func pgB64(b []byte) string { return base64.StdEncoding.EncodeToString(b) }
 
 func (s *PGStore) SaveKeys(userID string, k *KeyUpload) error {
@@ -429,13 +437,15 @@ func (s *PGStore) SaveKeys(userID string, k *KeyUpload) error {
 		}
 	}
 	if _, err := tx.ExecContext(c, `
-		INSERT INTO naaksu.identity_keys (user_id, registration_id, identity_key, signed_prekey_id, signed_prekey, signed_prekey_sig, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, now())
+		INSERT INTO naaksu.identity_keys (user_id, registration_id, identity_key, signed_prekey_id, signed_prekey, signed_prekey_sig, kem_key, kem_sig, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())
 		ON CONFLICT (user_id) DO UPDATE SET registration_id = excluded.registration_id,
 			identity_key = excluded.identity_key, signed_prekey_id = excluded.signed_prekey_id,
 			signed_prekey = excluded.signed_prekey, signed_prekey_sig = excluded.signed_prekey_sig,
+			kem_key = excluded.kem_key, kem_sig = excluded.kem_sig,
 			updated_at = now()`,
-		userID, k.RegistrationID, pgBytes(k.IdentityKey), k.SignedPreKey.ID, pgBytes(k.SignedPreKey.PublicKey), pgBytes(k.SignedPreKey.Signature)); err != nil {
+		userID, k.RegistrationID, pgBytes(k.IdentityKey), k.SignedPreKey.ID, pgBytes(k.SignedPreKey.PublicKey), pgBytes(k.SignedPreKey.Signature),
+		pgOptional(k.SignedPreKey.KemKey), pgOptional(k.SignedPreKey.KemSig)); err != nil {
 		return err
 	}
 	if len(k.PreKeys) > 0 {
@@ -461,31 +471,32 @@ func (s *PGStore) SaveKeys(userID string, k *KeyUpload) error {
 	return tx.Commit()
 }
 
-func (s *PGStore) KeyStatus(userID string) (string, int, error) {
+func (s *PGStore) KeyStatus(userID string) (string, int, bool, error) {
 	c, cancel := ctx()
 	defer cancel()
 	var ik []byte
 	var n int
-	err := s.db.QueryRowContext(c, `SELECT k.identity_key,
+	var kem bool
+	err := s.db.QueryRowContext(c, `SELECT k.identity_key, k.kem_key is not null,
 		(SELECT count(*) FROM naaksu.one_time_prekeys p WHERE p.user_id = k.user_id)
-		FROM naaksu.identity_keys k WHERE k.user_id = $1`, userID).Scan(&ik, &n)
+		FROM naaksu.identity_keys k WHERE k.user_id = $1`, userID).Scan(&ik, &kem, &n)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", 0, nil
+		return "", 0, false, nil
 	}
 	if err != nil {
-		return "", 0, err
+		return "", 0, false, err
 	}
-	return pgB64(ik), n, nil
+	return pgB64(ik), n, kem, nil
 }
 
 func (s *PGStore) TakeBundle(userID string) (*KeyBundle, error) {
 	c, cancel := ctx()
 	defer cancel()
 	b := &KeyBundle{UserID: userID, DeviceID: 1}
-	var ik, spk, sig []byte
-	err := s.db.QueryRowContext(c, `SELECT registration_id, identity_key, signed_prekey_id, signed_prekey, signed_prekey_sig
+	var ik, spk, sig, kem, kemSig []byte
+	err := s.db.QueryRowContext(c, `SELECT registration_id, identity_key, signed_prekey_id, signed_prekey, signed_prekey_sig, kem_key, kem_sig
 		FROM naaksu.identity_keys WHERE user_id = $1`, userID).
-		Scan(&b.RegistrationID, &ik, &b.SignedPreKey.ID, &spk, &sig)
+		Scan(&b.RegistrationID, &ik, &b.SignedPreKey.ID, &spk, &sig, &kem, &kemSig)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -493,6 +504,7 @@ func (s *PGStore) TakeBundle(userID string) (*KeyBundle, error) {
 		return nil, err
 	}
 	b.IdentityKey, b.SignedPreKey.PublicKey, b.SignedPreKey.Signature = pgB64(ik), pgB64(spk), pgB64(sig)
+	b.SignedPreKey.KemKey, b.SignedPreKey.KemSig = pgB64(kem), pgB64(kemSig)
 	var p OneTimePreKey
 	var pk []byte
 	err = s.db.QueryRowContext(c, `SELECT key_id, public_key FROM naaksu.take_prekey($1)`, userID).Scan(&p.ID, &pk)

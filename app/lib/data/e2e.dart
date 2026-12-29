@@ -5,10 +5,13 @@ import 'package:drift/drift.dart';
 import 'package:libsignal_protocol_dart/libsignal_protocol_dart.dart';
 
 import 'db.dart';
+import 'e2e_pq.dart';
 
 /// End-to-end encryption with the Signal protocol: X3DH to start a session,
 /// then the Double Ratchet for every message, so each message has its own key
-/// and an old key leak does not open past or future messages.
+/// and an old key leak does not open past or future messages. Between two
+/// up-to-date apps the session starts with PQXDH (see e2e_pq.dart), so that a
+/// quantum computer cannot open recorded messages later either.
 ///
 /// Private keys stay in the local database and never go to the server. The
 /// server only ever sees ciphertext and who it is addressed to.
@@ -21,7 +24,10 @@ import 'db.dart';
 class KeyStatus {
   final String? identityKey; // base64, null if nothing uploaded
   final int preKeys;
-  KeyStatus(this.identityKey, this.preKeys);
+
+  /// Whether it holds our quantum-safe key; null for a server too old to know.
+  final bool? kem;
+  KeyStatus(this.identityKey, this.preKeys, [this.kem]);
 }
 
 /// The public key directory on the server (implemented by Api).
@@ -77,14 +83,15 @@ class E2E {
         final identity = await store.getIdentityKeyPair(); // creates on first run
         var spk = await store.currentSignedPreKey();
         final spkAge = DateTime.now().difference(await store.signedPreKeyCreated());
-        final rotate = spk == null || spkAge > signedPreKeyMaxAge;
+        final rotate = spk == null || spkAge > signedPreKeyMaxAge || await store.kemPublic(spk.id) == null;
         if (rotate) spk = await store.newSignedPreKey(identity);
 
         final status = await server.keyStatus();
         final myKey = base64Encode(identity.getPublicKey().serialize());
         final sameIdentity = status.identityKey == myKey;
         final needPreKeys = !sameIdentity || status.preKeys < preKeyLowWater;
-        if (sameIdentity && !rotate && !needPreKeys) return;
+        if (sameIdentity && !rotate && !needPreKeys && status.kem != false) return;
+        final kem = (await store.kemPublic(spk.id))!;
 
         final preKeys = needPreKeys ? await store.newPreKeys(preKeyBatch) : <PreKeyRecord>[];
         await server.uploadKeys({
@@ -94,6 +101,8 @@ class E2E {
             'id': spk.id,
             'publicKey': base64Encode(spk.getKeyPair().publicKey.serialize()),
             'signature': base64Encode(spk.signature),
+            'kemKey': base64Encode(kem),
+            'kemSig': base64Encode(Curve.calculateSignature(identity.getPrivateKey(), Pqxdh.signed(kem))),
           },
           'preKeys': [
             for (final p in preKeys) {'id': p.id, 'publicKey': base64Encode(p.getKeyPair().publicKey.serialize())},
@@ -108,14 +117,69 @@ class E2E {
   Future<(String, String)> encrypt(String userId, Plain msg) => _locked(() async {
         final addr = _addr(userId);
         if (!await store.canSendTo(addr)) {
-          final b = await server.fetchBundle(userId);
-          await SessionBuilder.fromSignalStore(store, addr).processPreKeyBundle(_bundle(b));
+          await _start(addr, await server.fetchBundle(userId));
+        } else {
+          await _upgrade(addr);
         }
         final payload = utf8.encode(jsonEncode({'v': 1, 'k': msg.kind, 'b': msg.body, if (msg.extra.isNotEmpty) 'x': msg.extra}));
         final c = await SessionCipher.fromStore(store, addr).encrypt(_pad(Uint8List.fromList(payload)));
         final kind = c.getType() == CiphertextMessage.prekeyType ? 'prekey' : 'whisper';
-        return (kind, base64Encode(c.serialize()));
+        final body = base64Encode(c.serialize());
+        if (kind == 'whisper') return (kind, body);
+        // Until they answer, every message carries what they need to join.
+        final kem = await store.kemCipherText(addr, (await store.loadSession(addr)).sessionState.aliceBaseKey);
+        return (kind, kem == null ? body : Pqxdh.wrap(kem, body));
       });
+
+  static (Uint8List, Uint8List)? _kemOf(Map<String, dynamic> bundle) {
+    final spk = bundle['signedPreKey'] as Map<String, dynamic>;
+    final key = (spk['kemKey'] ?? '') as String, sig = (spk['kemSig'] ?? '') as String;
+    return key.isEmpty ? null : (base64Decode(key), base64Decode(sig));
+  }
+
+  Future<void> _start(SignalProtocolAddress addr, Map<String, dynamic> json) async {
+    final bundle = _bundle(json), kem = _kemOf(json);
+    if (kem == null) {
+      // Their app or the server is older: Signal's ordinary X3DH.
+      await SessionBuilder.fromSignalStore(store, addr).processPreKeyBundle(bundle);
+      return;
+    }
+    final (state, cipherText) = Pqxdh.start(
+      b: bundle,
+      kemKey: kem.$1,
+      kemSignature: kem.$2,
+      mine: await store.getIdentityKeyPair(),
+      registrationId: await store.getLocalRegistrationId(),
+    );
+    final record = await store.loadSession(addr);
+    if (record.isFresh()) {
+      record.state = state;
+    } else {
+      record.promoteState(state); // messages still on their way use the old one
+    }
+    await store.rememberKem(addr, state.aliceBaseKey, cipherText);
+    await store.saveIdentity(addr, bundle.getIdentityKey());
+    await store.storeSession(addr, record);
+  }
+
+  static const upgradeEvery = Duration(days: 1);
+
+  /// Chats that began before the quantum-safe handshake move to it by
+  /// themselves, once the other side's app knows it too.
+  Future<void> _upgrade(SignalProtocolAddress addr) async {
+    if (await store.isQuantumSafe(addr) || !await store.mayAskAgain(addr, upgradeEvery)) return;
+    try {
+      final b = await server.fetchBundle(addr.getName());
+      if (_kemOf(b) != null) await _start(addr, b);
+    } catch (_) {
+      // Not now; the session we have still works.
+    }
+  }
+
+  /// Whether what we send [userId] is safe from a future quantum computer.
+  /// Null before the first message.
+  Future<bool?> quantumSafe(String userId) async =>
+      await store.containsSession(_addr(userId)) ? await store.isQuantumSafe(_addr(userId)) : null;
 
   /// Forgets the session with [userId]; the next message to them starts a new
   /// one from their current keys. Their identity key is remembered, so a change
@@ -127,13 +191,14 @@ class E2E {
 
   /// Decrypts a message from [userId]. Throws if it cannot be decrypted.
   Future<Plain> decrypt(String userId, String wireKind, String body) => _locked(() async {
-        final cipher = SessionCipher.fromStore(store, _addr(userId));
-        final bytes = base64Decode(body);
         final Uint8List padded;
         if (wireKind == 'prekey') {
-          padded = await cipher.decrypt(PreKeySignalMessage(bytes));
+          final (kem, rest) = Pqxdh.unwrap(body);
+          padded = await _decryptFirst(_addr(userId), PreKeySignalMessage(base64Decode(rest)), kem);
         } else if (wireKind == 'whisper') {
-          padded = await cipher.decryptFromSignal(SignalMessage.fromSerialized(bytes));
+          final addr = _addr(userId);
+          if (!await store.containsSession(addr)) throw NoSessionException('No session for: $addr');
+          padded = await _decryptWith(addr, await store.loadSession(addr), SignalMessage.fromSerialized(base64Decode(body)));
         } else {
           throw const FormatException('not an encrypted message');
         }
@@ -144,6 +209,55 @@ class E2E {
           (j['x'] as Map<String, dynamic>?) ?? const {},
         );
       });
+
+  Future<Uint8List> _decryptWith(SignalProtocolAddress addr, SessionRecord record, SignalMessage m) async {
+    final kems = await store.kemSessions(addr);
+    bool safe(SessionState s) => kems.containsKey(base64Encode(s.aliceBaseKey));
+    // A late message from before the change must not take us back.
+    final (plain, updated) = await decryptWithAny(record, m, store, addr, keepCurrent: (used, now) => safe(now) && !safe(used));
+    await store.storeSession(addr, updated);
+    return plain;
+  }
+
+  /// A message that starts a session (or repeats its start, until we answer).
+  Future<Uint8List> _decryptFirst(SignalProtocolAddress addr, PreKeySignalMessage m, Uint8List? kem) async {
+    final record = await store.loadSession(addr);
+    final base = m.getBaseKey().serialize();
+    int? used;
+    if (!record.hasSessionState(m.getMessageVersion(), base)) {
+      if (kem == null) {
+        final id = await SessionBuilder.fromSignalStore(store, addr).process(record, m);
+        used = id.isPresent ? id.value : null;
+      } else {
+        used = m.getPreKeyId().isPresent ? m.getPreKeyId().value : null;
+        final spk = await store.loadSignedPreKey(m.getSignedPreKeyId());
+        final private = await store.kemPrivate(m.getSignedPreKeyId());
+        if (private == null) throw InvalidKeyIdException('No such quantum-safe key: ${m.getSignedPreKeyId()}');
+        final state = Pqxdh.accept(
+          m: m,
+          kemCipherText: kem,
+          kemPrivateKey: private,
+          mine: await store.getIdentityKeyPair(),
+          signedPreKey: spk.getKeyPair(),
+          oneTime: used == null ? null : (await store.loadPreKey(used)).getKeyPair(),
+          registrationId: await store.getLocalRegistrationId(),
+        );
+        if (record.isFresh()) {
+          record.state = state;
+        } else {
+          record.promoteState(state);
+        }
+      }
+    }
+    final plain = await _decryptWith(addr, record, m.getWhisperMessage());
+    // Only now is it certain that the message is real and the keys match.
+    if (kem != null && !(await store.kemSessions(addr)).containsKey(base64Encode(base))) {
+      await store.rememberKem(addr, base, null);
+    }
+    await store.saveIdentity(addr, m.getIdentityKey());
+    if (used != null) await store.removePreKey(used);
+    return plain;
+  }
 
   /// The 60-digit safety number both people see for this chat. Matching
   /// numbers prove nobody is in the middle. Null before the first message.
@@ -337,6 +451,9 @@ class DbSignalStore extends SignalProtocolStore {
   Future<SignedPreKeyRecord> newSignedPreKey(IdentityKeyPair identity) async {
     final id = ((await _getInt('signedPreKeyId')) ?? 0) % 0xFFFFFE + 1;
     final spk = generateSignedPreKey(identity, id);
+    final (kemPublic, kemPrivate) = Pqxdh.newKey();
+    await _put('kemPub:$id', kemPublic);
+    await _put('kemKey:$id', kemPrivate);
     await storeSignedPreKey(id, spk);
     await _putInt('signedPreKeyId', id);
     await _putInt('signedPreKeyTs', DateTime.now().millisecondsSinceEpoch);
@@ -344,6 +461,7 @@ class DbSignalStore extends SignalProtocolStore {
     final all = await (db.select(db.signalSignedPreKeys)..orderBy([(t) => OrderingTerm.desc(t.id)])).get();
     for (final old in all.skip(3)) {
       await removeSignedPreKey(old.id);
+      await (db.delete(db.signalKv)..where((t) => t.key.isIn(['kemPub:${old.id}', 'kemKey:${old.id}']))).go();
     }
     return spk;
   }
@@ -373,6 +491,45 @@ class DbSignalStore extends SignalProtocolStore {
   @override
   Future<void> removeSignedPreKey(int signedPreKeyId) =>
       (db.delete(db.signalSignedPreKeys)..where((t) => t.id.equals(signedPreKeyId))).go();
+
+  // ---- quantum-safe keys and sessions ----
+
+  /// The ML-KEM key made together with signed prekey [id].
+  Future<Uint8List?> kemPublic(int id) => _get('kemPub:$id');
+  Future<Uint8List?> kemPrivate(int id) => _get('kemKey:$id');
+
+  /// The sessions with [address] that began quantum-safe, by base key; with
+  /// the ML-KEM ciphertext if we started it, else ''. Newest last.
+  Future<Map<String, String>> kemSessions(SignalProtocolAddress address) async {
+    final v = await _get('kemS:$address');
+    return v == null ? {} : (jsonDecode(utf8.decode(v)) as Map).cast<String, String>();
+  }
+
+  Future<void> rememberKem(SignalProtocolAddress address, Uint8List baseKey, Uint8List? cipherText) async {
+    final all = await kemSessions(address);
+    all[base64Encode(baseKey)] = cipherText == null ? '' : base64Encode(cipherText);
+    // As many as a record keeps sessions.
+    while (all.length > SessionRecord.archivedStatesMaxLength + 1) {
+      all.remove(all.keys.first);
+    }
+    await _put('kemS:$address', Uint8List.fromList(utf8.encode(jsonEncode(all))));
+  }
+
+  Future<Uint8List?> kemCipherText(SignalProtocolAddress address, Uint8List baseKey) async {
+    final c = (await kemSessions(address))[base64Encode(baseKey)] ?? '';
+    return c.isEmpty ? null : base64Decode(c);
+  }
+
+  Future<bool> isQuantumSafe(SignalProtocolAddress address) async =>
+      (await kemSessions(address)).containsKey(base64Encode((await loadSession(address)).sessionState.aliceBaseKey));
+
+  /// True once per [every] and address.
+  Future<bool> mayAskAgain(SignalProtocolAddress address, Duration every) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (now - (await _getInt('kemAsk:$address') ?? 0) < every.inMilliseconds) return false;
+    await _putInt('kemAsk:$address', now);
+    return true;
+  }
 
   // ---- sessions ----
 

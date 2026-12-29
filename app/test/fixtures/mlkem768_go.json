@@ -1,0 +1,110 @@
+[
+ {
+  "ctSha": "55v3ltpN5MDmqZHw5TjG67xsh7SxOjJKl9g9Xza9EZU=",
+  "ekSha": "n7uy781zyKhWFXa2z9S3mXK8z/rMAYs0RSg9URkAjec=",
+  "flip": "0",
+  "m": "pmt0MeT+xRBQ+v6O9qI64kpxPK9kNqLz0D3KBfeKMHo=",
+  "rejected": "vN8Y5PARoRZsOwbBnw814vHN+1W7gGiRG/IMxVYLTZk=",
+  "seed": "ktRSZvsiEOnGsuowhw+dGEWnJn2ewRCCkcKIpKb7U/JSmEbScKXgvJFld37UaJC1hgsQWklk6S/KQ0+5QYpy/A==",
+  "ss": "5v+XdztnpDAjx/CH3FPcx5hX6mq7xY/2uLOhcB3LCnw="
+ },
+ {
+  "ctSha": "cK95CDun/aFofe/GA3SeLAGVDlixvD2CS+vvupy+cjc=",
+  "ekSha": "3cWFG1G+/QIBuPQw6BfA4eqreTBZJtHDbqEQhTzv86I=",
+  "flip": "7",
+  "m": "LjTv/FLdPQqyUHlGgmkuPUuQFMaVPokx3VPgMUsRaEo=",
+  "rejected": "YAcp/mZyc1PgruZkE8CzyVBNZODhco/XBbePVUtgzzE=",
+  "seed": "FYIw1Hk67rFPbPVuifzHe+/nj4o5UdR9HilZHYzL2062EfcdzexPONqzOnh9wxXuzCOOJCqlqHrkbgLsYLWMIQ==",
+  "ss": "U0b1KH5Ar44/pjEC1FotlMjf4EX39g4UvVnyc4sS46o="
+ },
+ {
+  "ctSha": "9qBL4klpYmGhrkumXdU1u5eFiVNNkL1s+O+VBNQRcJM=",
+  "ekSha": "jOqBjyLuVN4/KfjvOQWsWVLDekmJU0vfrZLEQo0GnLs=",
+  "flip": "14",
+  "m": "oNUY8Kdnt7tWx0rVUPTCWW/sIO4BNubTipu/44hUGcQ=",
+  "rejected": "jmwkxXqLI2QBkh9ahdUOvDbWQPm7hjAen/0ZGJZsYlY=",
+  "seed": "wSYv6hlj+i/8lizD0NRmu31HwaOI9i7oPRNXnZH3LvwqLpTIcXv0EjtEL/a0J8xHI0AvBA9ADRwna3V2Js2OqA==",
+  "ss": "DsStqoF2s6yU8TDWMmUByAy/K9myQCJe8z/kUwkecsk="
+ },
+ {
+  "ctSha": "3zJonClcipy4hdMcyPI3Ay0Rc0tmFYJIK1HHCedv8Q0=",
+  "ekSha": "LNSHW/RsBKii7ciO44EdAgEzEE+OLz4Q5b77IxhIZOU=",
+  "flip": "21",
+  "m": "vBV7iUgsHa9fheMQhv5pHoEVXcZQJNkgAcMh+pNSp54=",
+  "rejected": "/Uhyx1qmGpyHKel6R6wbpwoVtStg6kLxxjJl9uYV4Ig=",
+  "seed": "fIICSae3HRBX9OUVZ5Ij7uMCTUkPgCiN6M6iqOyVvJKhAOPjtzp4fRrquFIS5yu08wOwqg71RRNMTt7f218D+Q==",
+  "ss": "cXAOVyEep0pA+ndgSnKeg2bwXajX/wfAyWA3LmTEi6Q="
+ },
+ {
+  "ctSha": "SqdvRySDJBItE0Rux2No3xlikkgoWI+CpRj4K7u0jXY=",
+  "ekSha": "fPZuyLgHq9UPuc99Rq8I5fOWR0mK4ysspWNSntuZ8Eg=",
+  "flip": "28",
+  "m": "GTTo3BF4+HDtqZyd0qQL9UdYXx/A0SKo6396oWk+KHw=",
+  "rejected": "mGkYJuFVQTjVo6vT9WZ43o54uF/AA8QtERk8512VtPk=",
+  "seed": "5JJmIUNUbVLqMJ6R1n0EYf3GEcUNoVWo3iH6a6wnM2nMyCH4J2dSRlwebfI27t5MDgf66Ynni+bJiCOHzvmIyw==",
+  "ss": "IBSBBI/iPcE79xcONgCGSptt3XKM4pLbnKFi+K6b7UU="
+ },
+ {
+  "ctSha": "wmwAAk8emEO20uOJVhjTOn5sCaP4IA8yUqlfNuNZQ2o=",
+  "ekSha": "+n84ySZsiBv0ejOca7Qe9Fo8t8zpQjrLvE9JbFWWA+k=",
+  "flip": "35",
+  "m": "rlGk7ExSo3ttTcNyURZ1j63Lsa2TtQ+dVde+MVqlDsQ=",
+  "rejected": "MWOH4Rc1XWP5N3Mf/Ia53ypinj1nRpNh+6NuBrBdSi8=",
+  "seed": "xcwhvZ2DzqLFVtiy/iHOhVr4/SQLli1XOdbBr2kv8MFkzy+gvZ4bby7dEh7Q4ct2nlxMj65wbu1krgdkY3n2yw==",
+  "ss": "7+kXsqiTy5NeShIqa1ZYpSZkKhDqOH0XwhQ2C68iji4="
+ },
+ {
+  "ctSha": "7yI34qw382zKds2Huf+zCedxl9T7g29w0EG9dRUyX10=",
+  "ekSha": "FuFcEUczxtIulzMO+tWAmjwyCYP/LlrOVviYemqeXbQ=",
+  "flip": "42",
+  "m": "zo5/j7nWVzC9zh0Moe6GTaun2X2AGJvscNKbnAXmUP0=",
+  "rejected": "bLjsQtZHH4LS+fo/3jynwk8AwW6BH38IeWZBr2atcK4=",
+  "seed": "i/NZy2IZOQbCjDNXxtCMTFeUSmq4M5I/PmRckFPNTBkCIW0THhsF5MqgRELK4KyZg8gbzY7CEuWDHGS5oyQVhQ==",
+  "ss": "7j9CMStNYVucTUNkrcjnFWTpphzTcXl4J+xL/xEAxs8="
+ },
+ {
+  "ctSha": "SGQemypiyRZV8LpQvgcvuSZFvsQ9TC51NU1VRcA4zR4=",
+  "ekSha": "Zhu3Y2l8TO0jEAlpW4QG5CFDmDReadO4IiFz5/FxG7g=",
+  "flip": "49",
+  "m": "sjhCBmP4VpC6eWUPtfsoXnX9Egtwr0Pmpu/MEWHpYOo=",
+  "rejected": "EJiBEnPzJUkDIy9CuJUQLXeRKoHfQeq4mZ9CL5iVuaQ=",
+  "seed": "EL6Tk2on4PQ7oh7IIlco3TITekzvShy4jMLK4TdE6c94E7m5CikwMF1+lQNaeGadmXpWHpSrAF2HquFItBSZcg==",
+  "ss": "j0rKIfC9Q/gLcoXSEHHkqMow3UcV1APIcae7i1znVOM="
+ },
+ {
+  "ctSha": "s6jN6IDMJRcj7wjKxn//hpxf9R+aYIhlDdQWUH1f+RA=",
+  "ekSha": "+fYkQgLJk5dZAOxzMgmzYPSobaA8s/TmPZmoNtojzUo=",
+  "flip": "56",
+  "m": "eVsHjL77VUlBg4RGsPIGq14NddrSI16dYvolg/ExmHM=",
+  "rejected": "m4UCYy6KhNh87ratg+yVfCWppQzLIWgMsD0G0eDtuI8=",
+  "seed": "kdRpMvpq6tLnGaTqNBvGfnIawT9Vkm/qGujAY2RgvHnbWeXgYKt342VRWGpr00LWjN5c1TCieQiyS+am79KEew==",
+  "ss": "Qsv7fG/TlpXEMtOlxmROMTpe1JVq8PJckkGtBKb/69c="
+ },
+ {
+  "ctSha": "B7pPdJtgtCnxTimQMahksPnXDAubah4iRPxS4lc6Bc0=",
+  "ekSha": "T/pqSaiKMC7M9XIhHQnVy+ZzhToF4CVyn4fnuhxk/Xs=",
+  "flip": "63",
+  "m": "spxRr+vErmFN2YBwjXBPKf00rAovTfbPsqK8NmtBdG0=",
+  "rejected": "OaXqzAnY9iYrz2WmGf8IkbczLoi7XCNoNPn/2dz5/NY=",
+  "seed": "xTqu/pTGwE/lOYznFAmPuiZ1QWOJkcYD6rIfioTXzjP/1b55T5jyl9g4TzyIm6QFX9CNj/1zOUZ3W2or9QFkjQ==",
+  "ss": "pCecakQNtuXWquH7XyToZaYZYVwFX6DNeWNtilHj/NQ="
+ },
+ {
+  "ctSha": "JxBGkhvVEAyEMjdgn/PS3yR0TCz/99Uj6X35cDU6W4c=",
+  "ekSha": "NZaWKONmzM1BsWlzZIGvZVXZzr1BNF1rMmN9JLVKjGY=",
+  "flip": "70",
+  "m": "JssNdCFAwCC+QxEBNYy+gMlXNUAotBT9hwXOPcv4fjM=",
+  "rejected": "9dGo20x9stxHoK+H+2k9QpQJPYROEu3thCufvGVcJa0=",
+  "seed": "CZweN3kICTlKvlgS+KbYKKCSVog7zbCFStlYQjcP925Wr9rAIz6o66EAzlsC2ScV5sXfgsbCGcPGt3+eqFvfuQ==",
+  "ss": "3kA0c016LGD5F8zG8V1D3jugpJsAo9TpTGD1ZoH7pVM="
+ },
+ {
+  "ctSha": "KE+iImU06YJNVv8sf4cKrJRCB8Uc1VzbRUtzs1q63NA=",
+  "ekSha": "2ufI/GKW7r/QdF1FUYfLShQZ/mmzt7gUB7paBgPL904=",
+  "flip": "77",
+  "m": "2aOX0NvM0mfW3rZiGeOXPLfgWxy++GHSEDjsVpYq8G4=",
+  "rejected": "t4QUi8o0dEgevZbhHoV0R5X2wScQlbnxv0Y8MA+CNQ0=",
+  "seed": "noeNNHe5TlYsVgAgC+aptYUG93jDZVbAcbnvk73+JdFgCoHokB2Hj/yQG2IuTCjE0BFbTw3f0Ac7s3EQdU3K6Q==",
+  "ss": "dCcmNAYTPK/LHMUYdx/1nf0LXpO/D1ChTh2JM9Jr38w="
+ }
+]

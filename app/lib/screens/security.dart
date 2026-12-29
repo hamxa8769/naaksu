@@ -27,6 +27,7 @@ class SecurityScreen extends StatefulWidget {
 
 class _SecurityScreenState extends State<SecurityScreen> {
   Future<String?>? _number;
+  Future<bool?>? _quantum;
   bool? _blocked; // null until the server answers
   bool _busy = false;
 
@@ -36,6 +37,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
     final s = Services.of(context);
     if (_number == null) {
       _number = s.sync.e2e.safetyNumber(s.myId, widget.peerId);
+      _quantum = s.sync.e2e.quantumSafe(widget.peerId);
       s.api.blocked().then((ids) {
         if (mounted) setState(() => _blocked = ids.contains(widget.peerId));
       }).catchError((_) {});
@@ -209,6 +211,8 @@ class _SecurityScreenState extends State<SecurityScreen> {
               ]),
             ),
             const SizedBox(height: 8),
+            QuantumTile(safe: _quantum!, name: name),
+            const SizedBox(height: 8),
             ChatSettingsSection(chatId: widget.peerId, title: name, padding: EdgeInsets.zero),
             ListTile(
               contentPadding: EdgeInsets.zero,
@@ -264,6 +268,33 @@ class _SecurityScreenState extends State<SecurityScreen> {
       ),
     ));
   }
+}
+
+/// Whether this chat is protected against a future quantum computer.
+class QuantumTile extends StatelessWidget {
+  final Future<bool?> safe;
+  final String name;
+  const QuantumTile({super.key, required this.safe, required this.name});
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<bool?>(
+        future: safe,
+        builder: (context, snap) {
+          final v = snap.data;
+          return ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+            leading: Icon(Icons.shield_moon_rounded, color: v == true ? Brand.mint : Theme.of(context).extension<ChatColors>()!.meta),
+            title: Text(v == true ? tr('Quantum security on hai', 'Quantum security is on') : 'Quantum security'),
+            subtitle: Text(switch (v) {
+              true => tr('Aaj koi ye messages record kar le to kal ka quantum computer bhi inhein nahi khol sakega (ML-KEM-768).',
+                  'If someone records these messages today, a quantum computer cannot open them later either (ML-KEM-768).'),
+              false => tr('$name ki app update hote hi khud on ho jayegi. Tab tak aam end-to-end encryption hai.',
+                  'Turns on by itself once $name updates the app. Until then the usual end-to-end encryption protects you.'),
+              null => tr('Pehle message ke baad yahan dikhegi.', 'Shows here after the first message.'),
+            }),
+          );
+        },
+      );
 }
 
 class _NumberGrid extends StatelessWidget {

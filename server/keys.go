@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/mlkem"
 	"database/sql"
 	"encoding/base64"
 	"errors"
@@ -24,6 +25,10 @@ type SignedPreKey struct {
 	ID        int    `json:"id"`
 	PublicKey string `json:"publicKey"`
 	Signature string `json:"signature"`
+	// The quantum-safe half (ML-KEM-768, FIPS 203), signed by the same identity
+	// key. Empty for apps older than 1.0.12.
+	KemKey string `json:"kemKey,omitempty"`
+	KemSig string `json:"kemSig,omitempty"`
 }
 
 type OneTimePreKey struct {
@@ -64,7 +69,37 @@ CREATE TABLE IF NOT EXISTS one_time_prekeys (
 	public_key TEXT NOT NULL,
 	PRIMARY KEY (user_id, key_id)
 );`)
-	return err
+	if err != nil {
+		return err
+	}
+	for _, c := range []string{"kem_key", "kem_sig"} {
+		var n int
+		if err := s.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('identity_keys') WHERE name=?`, c).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			if _, err := s.db.Exec(`ALTER TABLE identity_keys ADD COLUMN ` + c + ` TEXT NOT NULL DEFAULT ''`); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// validKem reports whether k is no ML-KEM key at all, or a proper signed one.
+func (k *SignedPreKey) validKem() bool {
+	if k.KemKey == "" && k.KemSig == "" {
+		return true
+	}
+	if !keyLen(k.KemSig, 64) {
+		return false
+	}
+	b, err := base64.StdEncoding.DecodeString(k.KemKey)
+	if err != nil {
+		return false
+	}
+	_, err = mlkem.NewEncapsulationKey768(b)
+	return err == nil
 }
 
 // keyLen checks that s is base64 of exactly n bytes.
@@ -82,7 +117,7 @@ func (k *KeyUpload) valid() bool {
 	if !keyLen(k.IdentityKey, 33) || !keyLen(k.SignedPreKey.PublicKey, 33) || !keyLen(k.SignedPreKey.Signature, 64) {
 		return false
 	}
-	if k.SignedPreKey.ID < 0 || len(k.PreKeys) > maxPreKeysPerUpload {
+	if !k.SignedPreKey.validKem() || k.SignedPreKey.ID < 0 || len(k.PreKeys) > maxPreKeysPerUpload {
 		return false
 	}
 	for _, p := range k.PreKeys {
@@ -112,12 +147,12 @@ func (s *Store) SaveKeys(userID string, k *KeyUpload) error {
 			return err
 		}
 	}
-	if _, err := tx.Exec(`INSERT INTO identity_keys(user_id, registration_id, identity_key, signed_prekey_id, signed_prekey, signed_prekey_sig, updated_at)
-		VALUES(?,?,?,?,?,?,?)
+	if _, err := tx.Exec(`INSERT INTO identity_keys(user_id, registration_id, identity_key, signed_prekey_id, signed_prekey, signed_prekey_sig, kem_key, kem_sig, updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(user_id) DO UPDATE SET registration_id=excluded.registration_id, identity_key=excluded.identity_key,
 			signed_prekey_id=excluded.signed_prekey_id, signed_prekey=excluded.signed_prekey,
-			signed_prekey_sig=excluded.signed_prekey_sig, updated_at=excluded.updated_at`,
-		userID, k.RegistrationID, k.IdentityKey, k.SignedPreKey.ID, k.SignedPreKey.PublicKey, k.SignedPreKey.Signature, nowMs()); err != nil {
+			signed_prekey_sig=excluded.signed_prekey_sig, kem_key=excluded.kem_key, kem_sig=excluded.kem_sig, updated_at=excluded.updated_at`,
+		userID, k.RegistrationID, k.IdentityKey, k.SignedPreKey.ID, k.SignedPreKey.PublicKey, k.SignedPreKey.Signature, k.SignedPreKey.KemKey, k.SignedPreKey.KemSig, nowMs()); err != nil {
 		return err
 	}
 	for _, p := range k.PreKeys {
@@ -137,16 +172,16 @@ func (s *Store) SaveKeys(userID string, k *KeyUpload) error {
 
 // KeyStatus reports what the server holds for the user, so the app can
 // re-upload after a server reset and top up one-time prekeys.
-func (s *Store) KeyStatus(userID string) (identityKey string, preKeys int, err error) {
-	err = s.db.QueryRow(`SELECT identity_key FROM identity_keys WHERE user_id=?`, userID).Scan(&identityKey)
+func (s *Store) KeyStatus(userID string) (identityKey string, preKeys int, kem bool, err error) {
+	err = s.db.QueryRow(`SELECT identity_key, kem_key<>'' FROM identity_keys WHERE user_id=?`, userID).Scan(&identityKey, &kem)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", 0, nil
+		return "", 0, false, nil
 	}
 	if err != nil {
-		return "", 0, err
+		return "", 0, false, err
 	}
 	err = s.db.QueryRow(`SELECT COUNT(*) FROM one_time_prekeys WHERE user_id=?`, userID).Scan(&preKeys)
-	return identityKey, preKeys, err
+	return identityKey, preKeys, kem, err
 }
 
 // TakeBundle returns the user's bundle and removes the one-time prekey it
@@ -159,9 +194,9 @@ func (s *Store) TakeBundle(userID string) (*KeyBundle, error) {
 	defer tx.Rollback()
 
 	b := &KeyBundle{UserID: userID, DeviceID: 1}
-	err = tx.QueryRow(`SELECT registration_id, identity_key, signed_prekey_id, signed_prekey, signed_prekey_sig
+	err = tx.QueryRow(`SELECT registration_id, identity_key, signed_prekey_id, signed_prekey, signed_prekey_sig, kem_key, kem_sig
 		FROM identity_keys WHERE user_id=?`, userID).
-		Scan(&b.RegistrationID, &b.IdentityKey, &b.SignedPreKey.ID, &b.SignedPreKey.PublicKey, &b.SignedPreKey.Signature)
+		Scan(&b.RegistrationID, &b.IdentityKey, &b.SignedPreKey.ID, &b.SignedPreKey.PublicKey, &b.SignedPreKey.Signature, &b.SignedPreKey.KemKey, &b.SignedPreKey.KemSig)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -195,17 +230,17 @@ func (s *Server) putKeys(w http.ResponseWriter, r *http.Request, u *User) {
 		writeErr(w, http.StatusInternalServerError, "could not save keys")
 		return
 	}
-	_, n, _ := s.store.KeyStatus(u.ID)
+	_, n, _, _ := s.store.KeyStatus(u.ID)
 	writeJSON(w, http.StatusOK, map[string]any{"preKeys": n})
 }
 
 func (s *Server) keyStatus(w http.ResponseWriter, r *http.Request, u *User) {
-	ik, n, err := s.store.KeyStatus(u.ID)
+	ik, n, kem, err := s.store.KeyStatus(u.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "error")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"identityKey": ik, "preKeys": n})
+	writeJSON(w, http.StatusOK, map[string]any{"identityKey": ik, "preKeys": n, "kem": kem})
 }
 
 func (s *Server) getBundle(w http.ResponseWriter, r *http.Request, _ *User) {

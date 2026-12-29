@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/mlkem"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
@@ -397,6 +398,40 @@ func TestKeyDirectory(t *testing.T) {
 		} else if b.PreKey != nil {
 			t.Fatalf("prekeys should be used up, got %+v", b.PreKey)
 		}
+	}
+
+	// The quantum-safe key: checked, handed out, and gone when an older app
+	// uploads without one.
+	dk, err := mlkem.GenerateKey768()
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := upload(1, 3)
+	q.SignedPreKey.KemKey = base64.StdEncoding.EncodeToString(dk.EncapsulationKey().Bytes())
+	if code := doJSON(t, "PUT", ts.URL+"/v1/keys", bob.Token, q, nil); code != 400 {
+		t.Fatalf("unsigned kem key: %d", code)
+	}
+	q.SignedPreKey.KemSig = b64(64, 7)
+	if code := doJSON(t, "PUT", ts.URL+"/v1/keys", bob.Token, q, nil); code != 200 {
+		t.Fatalf("kem upload: %d", code)
+	}
+	var kst struct {
+		Kem bool `json:"kem"`
+	}
+	var kb KeyBundle
+	doJSON(t, "GET", ts.URL+"/v1/keys", bob.Token, nil, &kst)
+	doJSON(t, "GET", ts.URL+"/v1/keys/"+bob.User.ID, alice.Token, nil, &kb)
+	if !kst.Kem || kb.SignedPreKey.KemKey != q.SignedPreKey.KemKey || kb.SignedPreKey.KemSig != b64(64, 7) {
+		t.Fatalf("kem status %+v bundle %+v", kst, kb.SignedPreKey)
+	}
+	q.SignedPreKey.KemKey = b64(1184, 0xff) // right length, not a key
+	if code := doJSON(t, "PUT", ts.URL+"/v1/keys", bob.Token, q, nil); code != 400 {
+		t.Fatalf("broken kem key: %d", code)
+	}
+	doJSON(t, "PUT", ts.URL+"/v1/keys", bob.Token, upload(1), nil)
+	doJSON(t, "GET", ts.URL+"/v1/keys", bob.Token, nil, &kst)
+	if kst.Kem {
+		t.Fatal("kem key should be gone")
 	}
 
 	// A new identity (reinstall) drops prekeys of the old one.

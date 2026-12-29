@@ -34,7 +34,7 @@ type DB interface {
 
 	// encryption keys
 	SaveKeys(userID string, k *KeyUpload) error
-	KeyStatus(userID string) (string, int, error)
+	KeyStatus(userID string) (identityKey string, preKeys int, kem bool, err error)
 	TakeBundle(userID string) (*KeyBundle, error)
 
 	// attachments: record an upload; check one may still be served;
