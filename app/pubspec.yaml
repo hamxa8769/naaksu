@@ -70,6 +70,7 @@ dependencies:
   package_info_plus: ^10.2.2
   crypto: ^3.0.8
   pqcrypto: 0.5.0 # ML-KEM-768 (FIPS 203), checked against Go in the tests
+  optional: ^6.1.0+1 # what libsignal hands back
   in_app_update: ^5.0.0
   web: ^1.1.2
   photo_manager: ^3.12.0
