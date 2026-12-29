@@ -10,6 +10,7 @@ import '../data/session.dart';
 import '../l10n.dart';
 import '../theme.dart';
 import 'naaksu_stickers.dart';
+import 'rich_widgets.dart' show TextSticker;
 import 'sticker_maker.dart';
 
 /// Emoji and stickers under the message box, in the keyboard's place: search,
@@ -133,6 +134,51 @@ Config emojiConfig(BuildContext context, Color bg, {bool backspace = true, Botto
   );
 }
 
+class _TextStickerDialog extends StatefulWidget {
+  const _TextStickerDialog();
+
+  @override
+  State<_TextStickerDialog> createState() => _TextStickerDialogState();
+}
+
+class _TextStickerDialogState extends State<_TextStickerDialog> {
+  final _text = TextEditingController();
+  int _color = 0;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = _text.text.trim();
+    return AlertDialog(
+      title: Text(tr('Likh kar sticker', 'Text sticker')),
+      content: SizedBox(
+        width: 320,
+        child: ListView(shrinkWrap: true, children: [
+          SizedBox(height: 150, child: Center(child: TextSticker(text: t.isEmpty ? 'Naaksu' : t, color: _color))),
+          Wrap(alignment: WrapAlignment.center, spacing: 8, children: [
+            for (var i = 0; i < TextSticker.colors.length; i++)
+              InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () => setState(() => _color = i),
+                child: CircleAvatar(radius: 16, backgroundColor: TextSticker.colors[i], child: i == _color ? const Icon(Icons.check_rounded, size: 18, color: Colors.white) : null),
+              ),
+          ]),
+          TextField(controller: _text, autofocus: true, maxLength: Sticker.maxText, decoration: InputDecoration(hintText: tr('Kuch likhein', 'Write something')), onChanged: (_) => setState(() {})),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Rehne dein', 'Cancel'))),
+        FilledButton(onPressed: t.isEmpty ? null : () => Navigator.pop(context, Sticker.ofText(t, _color)), child: Text(tr('Bhejein', 'Send'))),
+      ],
+    );
+  }
+}
+
 /// Stickers, WhatsApp style: a row of packs on top, the chosen one below.
 /// "Mine" begins with making a new one from a photo.
 class StickerGrid extends StatefulWidget {
@@ -154,6 +200,11 @@ class _StickerGridState extends State<StickerGrid> {
     if (png == null || !mounted) return;
     await saveSticker(_db, png);
     if (mounted) setState(() => _pack = 'mine');
+  }
+
+  Future<void> _write() async {
+    final st = await showDialog<Sticker>(context: context, builder: (_) => const _TextStickerDialog());
+    if (st != null) widget.onPick(st);
   }
 
   Future<void> _remove(String key) async {
@@ -253,6 +304,16 @@ class _StickerGridState extends State<StickerGrid> {
                         const CircleAvatar(radius: 24, backgroundColor: Brand.crimson, child: Icon(Icons.add_rounded, color: Colors.white, size: 28)),
                         const SizedBox(height: 4),
                         Text(tr('Banayein', 'Create'), style: const TextStyle(fontSize: 12.5)),
+                      ]),
+                    ),
+                  if (now.$1 == 'mine' || now.$1 == 'recent')
+                    InkWell(
+                      borderRadius: BorderRadius.circular(16),
+                      onTap: _write,
+                      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        const CircleAvatar(radius: 24, backgroundColor: Brand.mint, child: Text('Aa', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900))),
+                        const SizedBox(height: 4),
+                        Text(tr('Likh kar', 'Text'), style: const TextStyle(fontSize: 12.5)),
                       ]),
                     ),
                   for (final code in now.$4) _tile(code),

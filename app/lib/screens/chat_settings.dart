@@ -9,6 +9,7 @@ import '../data/prefs.dart';
 import '../data/db.dart';
 import '../data/db_chats.dart';
 import '../data/db_social.dart';
+import '../data/group_rules.dart';
 import '../data/media.dart';
 import '../data/session.dart';
 import '../l10n.dart';
@@ -95,9 +96,15 @@ Future<void> askWallpaper(BuildContext context, String chatId, String current) a
   if (w != null && context.mounted) await Services.of(context).db.setWallpaper(chatId, w);
 }
 
+String guardedText() => tr('Is chat mein advanced chat privacy on hai: export aur save band hain', 'Advanced chat privacy is on here: no export or saving');
+
 /// The chat as a text file, like WhatsApp's "Export chat" (without media).
 Future<void> exportChat(BuildContext context, String chatId, String title) async {
   final s = Services.of(context);
+  if (await s.db.isGuarded(chatId)) {
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(guardedText())));
+    return;
+  }
   final msgs = await s.db.lastMessages(chatId, 100000);
   final contacts = {for (final c in await s.db.allContacts()) c.id: c.name};
   final out = StringBuffer();
@@ -252,6 +259,17 @@ class ChatSettingsSection extends StatelessWidget {
                       : tr('On: doosre apna bheja hua message aap ke paas se bhi mita sakte hain', 'On: others can also delete what they sent from your phone')),
               value: !all && !c.keepMine,
               onChanged: all ? null : (on) => s.sync.setKeep(chatId, !on),
+            ),
+          ),
+          StreamBuilder<Group?>(
+            stream: group ? s.db.watchGroup(chatId) : const Stream.empty(),
+            builder: (context, g) => SwitchListTile(
+              secondary: const Icon(Icons.shield_outlined),
+              title: Text(tr('Advanced chat privacy', 'Advanced chat privacy')),
+              subtitle: Text(tr('Is chat mein sab ke liye: export band, photo aur video save band, aur AI agent yeh chat nahi parh sakta. Screenshot nahi rukta.',
+                  'For everyone in this chat: no export, no saving photos or videos, and the AI agent cannot read it. Screenshots are not blocked.')),
+              value: c.guarded,
+              onChanged: group && !(g.data?.canEdit(s.myId) ?? false) ? null : (on) => s.sync.setGuarded(chatId, on),
             ),
           ),
           SwitchListTile(
@@ -443,18 +461,18 @@ class ChatMediaScreen extends StatelessWidget {
               final ms = [for (final m in snap.data ?? const <Message>[]) if (MediaRef.tryParse(m.body) != null) m];
               if (snap.hasData && ms.isEmpty) return EmptyState(icon: Icons.photo_outlined, title: tr('Koi photo ya video nahi', 'No photos or videos'));
               final items = [for (final m in ms) (MediaRef.tryParse(m.body)!, m.kind == 'video', chatListTime(m.ts))];
-              return GridView.builder(
+              return FutureBuilder<bool>(future: s.db.isGuarded(chatId), builder: (context, guarded) => GridView.builder(
                 padding: const EdgeInsets.all(2),
                 gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 130, mainAxisSpacing: 2, crossAxisSpacing: 2),
                 itemCount: items.length,
                 itemBuilder: (context, i) {
-                  void open() => openMediaViewer(context, items, i);
+                  void open() => openMediaViewer(context, items, i, canSave: guarded.data == false);
                   final (ref, video, _) = items[i];
                   return video
                       ? FittedBox(fit: BoxFit.cover, clipBehavior: Clip.hardEdge, child: VideoTile(media: ref, onOpen: open))
                       : FittedBox(fit: BoxFit.cover, clipBehavior: Clip.hardEdge, child: EncryptedImage(media: ref, maxHeight: 400, onOpen: open));
                 },
-              );
+              ));
             },
           ),
           FutureBuilder<List<Message>>(

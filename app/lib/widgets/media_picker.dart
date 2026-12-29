@@ -558,10 +558,33 @@ class _CameraPageState extends State<CameraPage> with WidgetsBindingObserver {
 }
 
 /// A last look before sending, with a caption for each. Null when cancelled;
-/// otherwise what is left to send, with its caption.
-Future<List<(Picked, String)>?> reviewMedia(BuildContext context, List<Picked> items) =>
+/// otherwise what is left to send, with its caption, and whether it is to be
+/// seen only once.
+Future<({List<(Picked, String)> items, bool once})?> reviewMedia(BuildContext context, List<Picked> items) =>
     Navigator.of(context, rootNavigator: true)
-        .push<List<(Picked, String)>>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => _ReviewPage(items: items)));
+        .push<({List<(Picked, String)> items, bool once})>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => _ReviewPage(items: items)));
+
+/// The "1" that makes a photo, video or voice note view-once.
+class OnceButton extends StatelessWidget {
+  final bool on;
+  final Color color;
+  final VoidCallback onTap;
+  const OnceButton({super.key, required this.on, required this.color, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+        tooltip: tr('Ek baar dekhne wala', 'View once'),
+        isSelected: on,
+        onPressed: onTap,
+        icon: Container(
+          width: 26,
+          height: 26,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(shape: BoxShape.circle, color: on ? Brand.mint : null, border: Border.all(color: on ? Brand.mint : color, width: 2)),
+          child: Text('1', style: TextStyle(fontSize: 13, height: 1, fontWeight: FontWeight.w800, color: on ? Colors.white : color)),
+        ),
+      );
+}
 
 class _ReviewPage extends StatefulWidget {
   final List<Picked> items;
@@ -575,6 +598,7 @@ class _ReviewPageState extends State<_ReviewPage> {
   late final _items = [...widget.items];
   late final _captions = [for (final _ in widget.items) TextEditingController()];
   int _at = 0;
+  bool _once = false;
 
   @override
   void dispose() {
@@ -584,7 +608,7 @@ class _ReviewPageState extends State<_ReviewPage> {
     super.dispose();
   }
 
-  void _send() => Navigator.of(context).pop([for (var i = 0; i < _items.length; i++) (_items[i], _captions[i].text.trim())]);
+  void _send() => Navigator.of(context).pop((items: [for (var i = 0; i < _items.length; i++) (_items[i], _captions[i].text.trim())], once: _once));
 
   void _remove() {
     if (_items.length == 1) return Navigator.of(context).pop();
@@ -666,7 +690,22 @@ class _ReviewPageState extends State<_ReviewPage> {
                         onSubmitted: (_) => _send(),
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 4),
+                    OnceButton(
+                      on: _once,
+                      color: Colors.white,
+                      onTap: () {
+                        setState(() => _once = !_once);
+                        ScaffoldMessenger.of(context)
+                          ..hideCurrentSnackBar()
+                          ..showSnackBar(SnackBar(
+                              duration: const Duration(seconds: 2),
+                              content: Text(_once
+                                  ? tr('Sirf ek baar dekha ja sakega', 'Can be seen only once')
+                                  : tr('Aam tareeqe se jayega', 'Sent the normal way'))));
+                      },
+                    ),
+                    const SizedBox(width: 4),
                     FloatingActionButton(heroTag: null, tooltip: tr('Bhejein', 'Send'), onPressed: _send, child: const Icon(Icons.send_rounded)),
                   ]),
                 ),

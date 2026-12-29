@@ -95,6 +95,13 @@ class AccountPage extends StatelessWidget {
         appBar: AppBar(title: Text(tr('Account', 'Account'))),
         body: ListView(children: [
           ListTile(
+            leading: const Icon(Icons.alternate_email_rounded),
+            title: Text(tr('Username', 'Username')),
+            subtitle: Text(tr('Log aap ko number ke baghair dhoond sakein', 'Let people find you without your number')),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const UsernamePage())),
+          ),
+          ListTile(
             leading: const Icon(Icons.password_rounded),
             title: Text(tr('Two-step verification', 'Two-step verification')),
             subtitle: Text(tr('Naye phone par login ke liye code ke saath aap ka PIN bhi', 'A PIN as well as the code when signing in on a new phone')),
@@ -117,6 +124,109 @@ class AccountPage extends StatelessWidget {
           ),
         ]),
       ));
+  }
+}
+
+/// My username, and the key others need with it.
+class UsernamePage extends StatefulWidget {
+  const UsernamePage({super.key});
+
+  @override
+  State<UsernamePage> createState() => _UsernamePageState();
+}
+
+class _UsernamePageState extends State<UsernamePage> {
+  final _name = TextEditingController(), _key = TextEditingController();
+  String _had = '';
+  bool _loaded = false, _busy = false;
+  String? _error;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_loaded && _error == null) _load();
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _key.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final (name, key) = await Services.of(context).api.username();
+      if (!mounted) return;
+      setState(() {
+        _name.text = _had = name;
+        _key.text = key;
+        _loaded = true;
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    }
+  }
+
+  Future<void> _save(String name) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await Services.of(context).api.setUsername(name, key: name.isEmpty ? '' : _key.text);
+      if (!mounted) return;
+      _toast(context, name.isEmpty ? tr('Username hata diya', 'Username removed') : tr('Username lag gaya: @$name', 'Your username is @$name'));
+      Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hint = TextStyle(color: Theme.of(context).hintColor);
+    final name = _name.text.trim().toLowerCase().replaceFirst('@', '');
+    return WideFrame(child: Scaffold(
+      appBar: AppBar(title: Text(tr('Username', 'Username'))),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        Text(
+          tr('Username ke saath log aap ko number jaane baghair message kar sakte hain. Username hone par jin ke paas aap ka number ya email nahi, unhein woh nahi, sirf username dikhega.',
+              'With a username people can message you without knowing your number. Once you have one, people who do not have your number or email see only the username.'),
+          style: hint,
+        ),
+        const SizedBox(height: 16),
+        TextField(
+          controller: _name,
+          enabled: _loaded,
+          maxLength: 35,
+          autocorrect: false,
+          decoration: InputDecoration(labelText: 'Username', prefixText: '@', helperText: tr('3 se 35: a-z, 0-9, _ aur .', '3 to 35: a-z, 0-9, _ and .')),
+          onChanged: (_) => setState(() {}),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _key,
+          enabled: _loaded,
+          maxLength: 12,
+          autocorrect: false,
+          decoration: InputDecoration(
+            labelText: tr('Key (zaroori nahi)', 'Key (optional)'),
+            helperMaxLines: 3,
+            helperText: tr('Key laga dein to sirf username kaafi nahi: naye log yeh key bhi likhein ge. Ajnabi messages rokne ke liye.',
+                'With a key, the username alone is not enough: new people must enter this key too. It keeps strangers away.'),
+          ),
+        ),
+        if (_error != null)
+          Padding(padding: const EdgeInsets.only(top: 12), child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
+        const SizedBox(height: 20),
+        FilledButton(onPressed: !_loaded || _busy || name.isEmpty ? null : () => _save(name), child: Text(tr('Save karein', 'Save'))),
+        if (_had.isNotEmpty)
+          TextButton(onPressed: _busy ? null : () => _save(''), child: Text(tr('Username hatayein', 'Remove username'), style: const TextStyle(color: Brand.crimson))),
+      ]),
+    ));
   }
 }
 
@@ -267,6 +377,21 @@ class _PrivacyPageState extends State<PrivacyPage> {
     }
   }
 
+  Future<void> _strict(PrivacySettings now) async {
+    String tighter(String v) => v == 'all' ? 'contacts' : v;
+    final next = now.copyWith(lastSeen: tighter(now.lastSeen), photo: tighter(now.photo), about: tighter(now.about));
+    try {
+      await Services.of(context).api.setPrivacy(next);
+      await Prefs.setGroupAdd('contacts');
+      await Prefs.setSilenceUnknown(true);
+      if (!mounted) return;
+      setState(() => _p = next);
+      _toast(context, tr('Sakht settings lag gayin', 'Strict settings are on'));
+    } catch (e) {
+      if (mounted) _toast(context, '$e');
+    }
+  }
+
   Future<void> _change(String title, String current, PrivacySettings Function(String v) apply, {String? note}) async {
     final v = await _pick(context, title, [('all', audienceName('all')), ('contacts', audienceName('contacts')), ('none', audienceName('none'))], current, note: note);
     if (v == null || v == current || !mounted) return;
@@ -311,6 +436,23 @@ class _PrivacyPageState extends State<PrivacyPage> {
             onTap: () => _change('About', p.about, (v) => p.copyWith(about: v)),
           ),
         ],
+        ValueListenableBuilder<bool>(
+          valueListenable: Prefs.silenceUnknown,
+          builder: (context, on, _) => SwitchListTile(
+            title: Text(tr('Anjaan calls khamosh', 'Silence unknown callers')),
+            subtitle: Text(tr('Jin ko aap ne kabhi message ya call nahi ki, un ki call par ghanti nahi bajegi. Call list mein nazar aayegi.',
+                'Calls from people you never wrote to or called do not ring. They still show in your calls.')),
+            value: on,
+            onChanged: Prefs.setSilenceUnknown,
+          ),
+        ),
+        if (p != null)
+          ListTile(
+            leading: const Icon(Icons.shield_rounded, color: Brand.crimson),
+            title: Text(tr('Sakht settings', 'Strict settings')),
+            subtitle: Text(tr('Ek tap mein: last seen, photo, about aur groups sirf contacts ke liye, aur anjaan calls khamosh', 'One tap: last seen, photo, about and groups for contacts only, and unknown callers silenced')),
+            onTap: () => _strict(p),
+          ),
         ValueListenableBuilder<String>(
           valueListenable: Prefs.groupAdd,
           builder: (context, v, _) => ListTile(

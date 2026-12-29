@@ -18,6 +18,20 @@ Future<String> tempFileFor(Uint8List bytes, String key, String name) async {
   return f.path;
 }
 
+/// Removes the copy [tempFileFor] made (view once).
+Future<void> dropTempFile(String key) async {
+  try {
+    final dir = Directory('${(await getTemporaryDirectory()).path}${Platform.pathSeparator}naaksu-open');
+    if (!await dir.exists()) return;
+    final start = '${key.hashCode.toUnsigned(32)}-';
+    await for (final f in dir.list()) {
+      if (f is File && f.uri.pathSegments.last.startsWith(start)) await f.delete();
+    }
+  } catch (e) {
+    debugPrint('temp file: $e');
+  }
+}
+
 /// Opens a file with the phone's or computer's own app for it.
 /// Returns false if nothing can open it.
 Future<bool> openWithSystem(String path) async {

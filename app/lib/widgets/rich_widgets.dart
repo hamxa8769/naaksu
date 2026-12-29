@@ -11,9 +11,10 @@ import '../data/session.dart';
 import '../l10n.dart';
 import '../theme.dart';
 import 'common.dart';
+import 'event_card.dart';
 import 'media_widgets.dart';
 import 'naaksu_stickers.dart';
-import '../screens/group.dart' show askText;
+import '../screens/group.dart' show askText, fullTime;
 
 // =====================================================================
 // In a chat
@@ -100,16 +101,26 @@ class PollCard extends StatelessWidget {
           }
         }
         final voters = votes.length;
+        final over = poll.over();
         return SizedBox(
           width: 260,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(poll.question, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5)),
             const SizedBox(height: 2),
-            Text(poll.multi ? tr('Ek se zyada chun sakte hain', 'Select one or more') : tr('Ek chunein', 'Select one'), style: TextStyle(fontSize: 12, color: meta)),
+            Text(
+              over
+                  ? tr('Voting khatam', 'Voting has ended')
+                  : [
+                      poll.multi ? tr('Ek se zyada chun sakte hain', 'Select one or more') : tr('Ek chunein', 'Select one'),
+                      if (poll.endsAt > 0) tr('${fullTime(poll.endsAt)} tak', 'until ${fullTime(poll.endsAt)}'),
+                      if (poll.secret) tr('naam chhupe', 'names hidden'),
+                    ].join(' · '),
+              style: TextStyle(fontSize: 12, color: meta),
+            ),
             const SizedBox(height: 6),
             for (var i = 0; i < poll.options.length; i++)
               InkWell(
-                onTap: () {
+                onTap: over ? null : () {
                   final next = poll.multi ? (mine.contains(i) ? (List.of(mine)..remove(i)) : [...mine, i]) : (mine.contains(i) ? <int>[] : [i]);
                   s.sync.vote(m.chatId, m.id, next);
                 },
@@ -140,8 +151,8 @@ class PollCard extends StatelessWidget {
               ),
             const SizedBox(height: 4),
             TextButton(
-              onPressed: () => _showVotes(context, votes),
-              child: Text(tr('$voters ne vote diya · Tafseel', '$voters voted · View votes')),
+              onPressed: poll.secret ? null : () => _showVotes(context, votes),
+              child: Text(poll.secret ? tr('$voters ne vote diya', '$voters voted') : tr('$voters ne vote diya · Tafseel', '$voters voted · View votes')),
             ),
           ]),
         );
@@ -202,6 +213,40 @@ class _PhotoStickerState extends State<PhotoSticker> {
   }
 }
 
+/// Words as a sticker: big, tilted, outlined.
+class TextSticker extends StatelessWidget {
+  static const colors = [Color(0xFFE63946), Color(0xFF2EC4A6), Color(0xFFFFB300), Color(0xFF5C7CFA), Color(0xFFF06595), Color(0xFF212529)];
+  final String text;
+  final int color;
+  const TextSticker({super.key, required this.text, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = colors[color.abs() % colors.length];
+    final size = text.length < 8 ? 44.0 : (text.length < 20 ? 32.0 : 23.0);
+    TextStyle style(Paint? stroke) => TextStyle(fontSize: size, height: 1.12, fontWeight: FontWeight.w900, letterSpacing: -0.5, foreground: stroke, color: stroke == null ? c : null);
+    return Transform.rotate(
+      angle: -0.05,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 210),
+        padding: const EdgeInsets.all(12),
+        child: Stack(alignment: Alignment.center, children: [
+          ExcludeSemantics(
+            child: Text(text,
+                textAlign: TextAlign.center,
+                style: style(Paint()
+                  ..style = PaintingStyle.stroke
+                  ..strokeJoin = StrokeJoin.round
+                  ..strokeWidth = 9
+                  ..color = Colors.white)),
+          ),
+          Text(text, textAlign: TextAlign.center, style: style(null)),
+        ]),
+      ),
+    );
+  }
+}
+
 class StickerView extends StatelessWidget {
   final Sticker sticker;
   const StickerView({super.key, required this.sticker});
@@ -211,7 +256,9 @@ class StickerView extends StatelessWidget {
         padding: const EdgeInsets.all(4),
         child: sticker.photo != null
             ? PhotoSticker(media: sticker.photo!)
-            : sticker.naaksu != null ? NaaksuStickerView(id: sticker.naaksu!) : Text(sticker.emoji, style: const TextStyle(fontSize: 96, height: 1.1)),
+            : sticker.text != null
+                ? TextSticker(text: sticker.text!, color: sticker.color)
+                : sticker.naaksu != null ? NaaksuStickerView(id: sticker.naaksu!) : Text(sticker.emoji, style: const TextStyle(fontSize: 96, height: 1.1)),
       );
 }
 
@@ -264,7 +311,8 @@ class _PollDialog extends StatefulWidget {
 class _PollDialogState extends State<_PollDialog> {
   final _q = TextEditingController();
   final _opts = [TextEditingController(), TextEditingController()];
-  bool _multi = false;
+  bool _multi = false, _secret = false;
+  DateTime? _end;
 
   @override
   void dispose() {
@@ -299,6 +347,22 @@ class _PollDialogState extends State<_PollDialog> {
             value: _multi,
             onChanged: (v) => setState(() => _multi = v),
           ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(tr('Vote dene walon ke naam chhupayein', 'Hide who voted')),
+            value: _secret,
+            onChanged: (v) => setState(() => _secret = v),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(tr('Voting kab khatam ho', 'Voting ends')),
+            subtitle: Text(_end == null ? tr('Kabhi nahi', 'Never') : fullTime(_end!.millisecondsSinceEpoch)),
+            trailing: _end == null ? null : IconButton(tooltip: tr('Hatayein', 'Remove'), icon: const Icon(Icons.close_rounded), onPressed: () => setState(() => _end = null)),
+            onTap: () async {
+              final at = await pickDayAndTime(context, initial: _end);
+              if (at != null && mounted) setState(() => _end = at);
+            },
+          ),
         ]),
       ),
       actions: [
@@ -306,7 +370,8 @@ class _PollDialogState extends State<_PollDialog> {
         FilledButton(
           onPressed: _q.text.trim().isEmpty || filled < 2
               ? null
-              : () => Navigator.pop(context, Poll(_q.text.trim(), [for (final c in _opts) if (c.text.trim().isNotEmpty) c.text.trim()], multi: _multi)),
+              : () => Navigator.pop(context, Poll(_q.text.trim(), [for (final c in _opts) if (c.text.trim().isNotEmpty) c.text.trim()],
+                  multi: _multi, secret: _secret, endsAt: _end?.millisecondsSinceEpoch ?? 0)),
           child: Text(tr('Bhejein', 'Send')),
         ),
       ],
@@ -352,7 +417,7 @@ Future<(String, DateTime)?> askSchedule(BuildContext context, {String initial = 
 }
 
 /// When to send: a few usual times, or any day and hour.
-Future<DateTime?> askWhen(BuildContext context) async {
+Future<DateTime?> askWhen(BuildContext context, {String? title, String? note}) async {
   final now = DateTime.now();
   final today = DateTime(now.year, now.month, now.day);
   final hour = now.add(const Duration(hours: 1));
@@ -371,7 +436,7 @@ Future<DateTime?> askWhen(BuildContext context) async {
           );
       return SafeArea(
         child: ListView(shrinkWrap: true, children: [
-          ListTile(title: Text(tr('Message kab bhejein?', 'Schedule message'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18))),
+          ListTile(title: Text(title ?? tr('Message kab bhejein?', 'Schedule message'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18))),
           row(Icons.timelapse_rounded, tr('Ek ghante baad', 'In one hour'), hour),
           if (evening.isAfter(hour)) row(Icons.nights_stay_outlined, tr('Aaj raat', 'Tonight'), evening),
           row(Icons.wb_sunny_outlined, tr('Kal subah', 'Tomorrow morning'), morning),
@@ -379,7 +444,7 @@ Future<DateTime?> askWhen(BuildContext context) async {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
             child: Text(
-              tr('Us waqt Naaksu chal raha ho aur internet ho; warna app khulte hi chala jayega.', 'Naaksu must be running and online then; otherwise it goes out as soon as you open the app.'),
+              note ?? tr('Us waqt Naaksu chal raha ho aur internet ho; warna app khulte hi chala jayega.', 'Naaksu must be running and online then; otherwise it goes out as soon as you open the app.'),
               style: TextStyle(fontSize: 12.5, color: Theme.of(ctx).hintColor),
             ),
           ),
@@ -389,16 +454,7 @@ Future<DateTime?> askWhen(BuildContext context) async {
   );
   if (pick != today) return pick;
   if (!context.mounted) return null;
-  final day = await showDatePicker(context: context, firstDate: now, lastDate: now.add(const Duration(days: 365)), initialDate: now);
-  if (day == null || !context.mounted) return null;
-  final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(now.add(const Duration(minutes: 10))));
-  if (time == null) return null;
-  final at = DateTime(day.year, day.month, day.day, time.hour, time.minute);
-  if (at.isBefore(DateTime.now())) {
-    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Woh waqt guzar chuka hai', 'That time has already passed'))));
-    return null;
-  }
-  return at;
+  return pickDayAndTime(context, initial: now.add(const Duration(minutes: 10)));
 }
 
 class ScheduledSheet extends StatelessWidget {

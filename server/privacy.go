@@ -85,7 +85,8 @@ func (s *Server) putLastSeenRule(w http.ResponseWriter, r *http.Request, u *User
 	writeJSON(w, http.StatusOK, map[string]string{"peer": req.Peer, "mode": req.Mode})
 }
 
-// viewOf is u as viewer may see it: photo, about and last seen can be hidden.
+// viewOf is u as viewer may see it: photo, about, last seen, and the number
+// or email can be hidden.
 func viewOf(store DB, viewer string, u *User) *User {
 	if u == nil || u.ID == viewer {
 		return u
@@ -104,6 +105,10 @@ func viewOf(store DB, viewer string, u *User) *User {
 	}
 	if !lastSeenVisible(store, u.ID, viewer) {
 		v.LastSeen = 0
+	}
+	// With a username, the number and email stay private.
+	if n, err := store.Username(u.ID); err != nil || n.Name != "" {
+		v.Phone, v.Email, v.Username = "", "", n.Name
 	}
 	return &v
 }

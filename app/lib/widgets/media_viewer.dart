@@ -21,10 +21,11 @@ Future<void> openMediaViewer(
   List<(MediaRef, bool video, String title)> items,
   int start, {
   void Function(MediaAction action, int index)? onAction,
+  bool canSave = true,
 }) =>
     Navigator.of(context, rootNavigator: true).push(PageRouteBuilder<void>(
       transitionDuration: const Duration(milliseconds: 180),
-      pageBuilder: (_, _, _) => MediaViewer(items: items, start: start, onAction: onAction),
+      pageBuilder: (_, _, _) => MediaViewer(items: items, start: start, onAction: onAction, canSave: canSave),
       transitionsBuilder: (_, a, _, child) => FadeTransition(opacity: a, child: child),
     ));
 
@@ -37,7 +38,8 @@ class MediaViewer extends StatefulWidget {
   final List<(MediaRef, bool video, String title)> items; // title: "name · time"
   final int start;
   final void Function(MediaAction action, int index)? onAction;
-  const MediaViewer({super.key, required this.items, required this.start, this.onAction});
+  final bool canSave; // false with advanced chat privacy
+  const MediaViewer({super.key, required this.items, required this.start, this.onAction, this.canSave = true});
 
   @override
   State<MediaViewer> createState() => _MediaViewerState();
@@ -130,7 +132,7 @@ class _MediaViewerState extends State<MediaViewer> {
           if (can && wide) button(Icons.push_pin_outlined, tr('Pin karein', 'Pin'), () => _act(MediaAction.pin)),
           if (can && wide) button(Icons.emoji_emotions_outlined, tr('Reaction', 'React'), () => _act(MediaAction.react)),
           if (can) button(Icons.shortcut_rounded, 'Forward', () => _act(MediaAction.forward)),
-          button(Icons.download_rounded, tr('Save karein', 'Save'), _save),
+          if (widget.canSave) button(Icons.download_rounded, tr('Save karein', 'Save'), _save),
           if (can)
             PopupMenuButton<MediaAction>(
               icon: Icon(Icons.more_vert_rounded, color: ink),
@@ -366,6 +368,15 @@ class _PhotoPageState extends State<_PhotoPage> {
                     : const CircularProgressIndicator(color: Colors.white),
               ),
       );
+}
+
+/// A view-once video.
+class OnceVideo extends StatelessWidget {
+  final MediaRef media;
+  const OnceVideo({super.key, required this.media});
+
+  @override
+  Widget build(BuildContext context) => _VideoPage(media: media, onFull: () {});
 }
 
 class _VideoPage extends StatefulWidget {

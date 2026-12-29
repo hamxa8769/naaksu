@@ -32,6 +32,9 @@ class MainActivity : FlutterFragmentActivity() {
                 when (call.method) {
                     "overLockScreen" -> overLockScreen(call.arguments as Boolean)
                     "nearEar" -> nearEar(call.arguments as Boolean)
+                    // View-once messages: no screenshots or recordings.
+                    "secure" -> if (call.arguments as Boolean) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                        else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                     else -> return@setMethodCallHandler result.notImplemented()
                 }
                 result.success(null)

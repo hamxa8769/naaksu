@@ -76,6 +76,11 @@ class MediaRef {
   static const stickerName = 'sticker.png';
 
   bool get uploaded => blob != null && key != null;
+
+  /// A view-once photo, video or voice note after it was seen: only its kind
+  /// is left.
+  bool get gone => blob == null && local == null;
+  MediaRef get seen => MediaRef(mime: mime, size: 0);
   String get cacheKey => blob ?? local!;
 
   // Read again and again while scrolling: the last ones are kept.
@@ -196,6 +201,16 @@ class MediaStore {
     final plain = await _decrypt(await server.downloadBlob(ref.blob!), base64Decode(ref.key!));
     await db.cacheMedia(ref.blob!, ref.mime, plain);
     return plain;
+  }
+
+  /// Leaves nothing of it on this device (view once).
+  Future<void> forget(MediaRef ref) async {
+    final keys = [?ref.blob, ?ref.local];
+    for (final k in keys) {
+      final b = _mem.remove(k);
+      if (b != null) _memSize -= b.length;
+    }
+    if (keys.isNotEmpty) await (db.delete(db.mediaCache)..where((c) => c.key.isIn(keys))).go();
   }
 
   /// Keeps freshly made media (a recording, a picked photo) on this device.

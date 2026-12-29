@@ -700,6 +700,21 @@ class $ChatsTable extends Chats with TableInfo<$ChatsTable, Chat> {
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _guardedMeta = const VerificationMeta(
+    'guarded',
+  );
+  @override
+  late final GeneratedColumn<bool> guarded = GeneratedColumn<bool>(
+    'guarded',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("guarded" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     peerId,
@@ -726,6 +741,7 @@ class $ChatsTable extends Chats with TableInfo<$ChatsTable, Chat> {
     lastSeenRule,
     keepMine,
     keepTheirs,
+    guarded,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -912,6 +928,12 @@ class $ChatsTable extends Chats with TableInfo<$ChatsTable, Chat> {
         keepTheirs.isAcceptableOrUnknown(data['keep_theirs']!, _keepTheirsMeta),
       );
     }
+    if (data.containsKey('guarded')) {
+      context.handle(
+        _guardedMeta,
+        guarded.isAcceptableOrUnknown(data['guarded']!, _guardedMeta),
+      );
+    }
     return context;
   }
 
@@ -1017,6 +1039,10 @@ class $ChatsTable extends Chats with TableInfo<$ChatsTable, Chat> {
         DriftSqlType.bool,
         data['${effectivePrefix}keep_theirs'],
       )!,
+      guarded: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}guarded'],
+      )!,
     );
   }
 
@@ -1051,6 +1077,7 @@ class Chat extends DataClass implements Insertable<Chat> {
   final int lastSeenRule;
   final bool keepMine;
   final bool keepTheirs;
+  final bool guarded;
   const Chat({
     required this.peerId,
     required this.lastText,
@@ -1076,6 +1103,7 @@ class Chat extends DataClass implements Insertable<Chat> {
     required this.lastSeenRule,
     required this.keepMine,
     required this.keepTheirs,
+    required this.guarded,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1108,6 +1136,7 @@ class Chat extends DataClass implements Insertable<Chat> {
     map['last_seen_rule'] = Variable<int>(lastSeenRule);
     map['keep_mine'] = Variable<bool>(keepMine);
     map['keep_theirs'] = Variable<bool>(keepTheirs);
+    map['guarded'] = Variable<bool>(guarded);
     return map;
   }
 
@@ -1141,6 +1170,7 @@ class Chat extends DataClass implements Insertable<Chat> {
       lastSeenRule: Value(lastSeenRule),
       keepMine: Value(keepMine),
       keepTheirs: Value(keepTheirs),
+      guarded: Value(guarded),
     );
   }
 
@@ -1174,6 +1204,7 @@ class Chat extends DataClass implements Insertable<Chat> {
       lastSeenRule: serializer.fromJson<int>(json['lastSeenRule']),
       keepMine: serializer.fromJson<bool>(json['keepMine']),
       keepTheirs: serializer.fromJson<bool>(json['keepTheirs']),
+      guarded: serializer.fromJson<bool>(json['guarded']),
     );
   }
   @override
@@ -1204,6 +1235,7 @@ class Chat extends DataClass implements Insertable<Chat> {
       'lastSeenRule': serializer.toJson<int>(lastSeenRule),
       'keepMine': serializer.toJson<bool>(keepMine),
       'keepTheirs': serializer.toJson<bool>(keepTheirs),
+      'guarded': serializer.toJson<bool>(guarded),
     };
   }
 
@@ -1232,6 +1264,7 @@ class Chat extends DataClass implements Insertable<Chat> {
     int? lastSeenRule,
     bool? keepMine,
     bool? keepTheirs,
+    bool? guarded,
   }) => Chat(
     peerId: peerId ?? this.peerId,
     lastText: lastText ?? this.lastText,
@@ -1261,6 +1294,7 @@ class Chat extends DataClass implements Insertable<Chat> {
     lastSeenRule: lastSeenRule ?? this.lastSeenRule,
     keepMine: keepMine ?? this.keepMine,
     keepTheirs: keepTheirs ?? this.keepTheirs,
+    guarded: guarded ?? this.guarded,
   );
   Chat copyWithCompanion(ChatsCompanion data) {
     return Chat(
@@ -1310,6 +1344,7 @@ class Chat extends DataClass implements Insertable<Chat> {
       keepTheirs: data.keepTheirs.present
           ? data.keepTheirs.value
           : this.keepTheirs,
+      guarded: data.guarded.present ? data.guarded.value : this.guarded,
     );
   }
 
@@ -1339,7 +1374,8 @@ class Chat extends DataClass implements Insertable<Chat> {
           ..write('deliveryReceipts: $deliveryReceipts, ')
           ..write('lastSeenRule: $lastSeenRule, ')
           ..write('keepMine: $keepMine, ')
-          ..write('keepTheirs: $keepTheirs')
+          ..write('keepTheirs: $keepTheirs, ')
+          ..write('guarded: $guarded')
           ..write(')'))
         .toString();
   }
@@ -1370,6 +1406,7 @@ class Chat extends DataClass implements Insertable<Chat> {
     lastSeenRule,
     keepMine,
     keepTheirs,
+    guarded,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -1398,7 +1435,8 @@ class Chat extends DataClass implements Insertable<Chat> {
           other.deliveryReceipts == this.deliveryReceipts &&
           other.lastSeenRule == this.lastSeenRule &&
           other.keepMine == this.keepMine &&
-          other.keepTheirs == this.keepTheirs);
+          other.keepTheirs == this.keepTheirs &&
+          other.guarded == this.guarded);
 }
 
 class ChatsCompanion extends UpdateCompanion<Chat> {
@@ -1426,6 +1464,7 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
   final Value<int> lastSeenRule;
   final Value<bool> keepMine;
   final Value<bool> keepTheirs;
+  final Value<bool> guarded;
   final Value<int> rowid;
   const ChatsCompanion({
     this.peerId = const Value.absent(),
@@ -1452,6 +1491,7 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
     this.lastSeenRule = const Value.absent(),
     this.keepMine = const Value.absent(),
     this.keepTheirs = const Value.absent(),
+    this.guarded = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ChatsCompanion.insert({
@@ -1479,6 +1519,7 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
     this.lastSeenRule = const Value.absent(),
     this.keepMine = const Value.absent(),
     this.keepTheirs = const Value.absent(),
+    this.guarded = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : peerId = Value(peerId);
   static Insertable<Chat> custom({
@@ -1506,6 +1547,7 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
     Expression<int>? lastSeenRule,
     Expression<bool>? keepMine,
     Expression<bool>? keepTheirs,
+    Expression<bool>? guarded,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1533,6 +1575,7 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
       if (lastSeenRule != null) 'last_seen_rule': lastSeenRule,
       if (keepMine != null) 'keep_mine': keepMine,
       if (keepTheirs != null) 'keep_theirs': keepTheirs,
+      if (guarded != null) 'guarded': guarded,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1562,6 +1605,7 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
     Value<int>? lastSeenRule,
     Value<bool>? keepMine,
     Value<bool>? keepTheirs,
+    Value<bool>? guarded,
     Value<int>? rowid,
   }) {
     return ChatsCompanion(
@@ -1589,6 +1633,7 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
       lastSeenRule: lastSeenRule ?? this.lastSeenRule,
       keepMine: keepMine ?? this.keepMine,
       keepTheirs: keepTheirs ?? this.keepTheirs,
+      guarded: guarded ?? this.guarded,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1668,6 +1713,9 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
     if (keepTheirs.present) {
       map['keep_theirs'] = Variable<bool>(keepTheirs.value);
     }
+    if (guarded.present) {
+      map['guarded'] = Variable<bool>(guarded.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1701,6 +1749,7 @@ class ChatsCompanion extends UpdateCompanion<Chat> {
           ..write('lastSeenRule: $lastSeenRule, ')
           ..write('keepMine: $keepMine, ')
           ..write('keepTheirs: $keepTheirs, ')
+          ..write('guarded: $guarded, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -8107,6 +8156,268 @@ class AgentJobsCompanion extends UpdateCompanion<AgentJob> {
   }
 }
 
+class $MemberTagsTable extends MemberTags
+    with TableInfo<$MemberTagsTable, MemberTag> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $MemberTagsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _groupIdMeta = const VerificationMeta(
+    'groupId',
+  );
+  @override
+  late final GeneratedColumn<String> groupId = GeneratedColumn<String>(
+    'group_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
+  @override
+  late final GeneratedColumn<String> userId = GeneratedColumn<String>(
+    'user_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _tagMeta = const VerificationMeta('tag');
+  @override
+  late final GeneratedColumn<String> tag = GeneratedColumn<String>(
+    'tag',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [groupId, userId, tag];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'member_tags';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<MemberTag> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('group_id')) {
+      context.handle(
+        _groupIdMeta,
+        groupId.isAcceptableOrUnknown(data['group_id']!, _groupIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_groupIdMeta);
+    }
+    if (data.containsKey('user_id')) {
+      context.handle(
+        _userIdMeta,
+        userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_userIdMeta);
+    }
+    if (data.containsKey('tag')) {
+      context.handle(
+        _tagMeta,
+        tag.isAcceptableOrUnknown(data['tag']!, _tagMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_tagMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {groupId, userId};
+  @override
+  MemberTag map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return MemberTag(
+      groupId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}group_id'],
+      )!,
+      userId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}user_id'],
+      )!,
+      tag: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}tag'],
+      )!,
+    );
+  }
+
+  @override
+  $MemberTagsTable createAlias(String alias) {
+    return $MemberTagsTable(attachedDatabase, alias);
+  }
+}
+
+class MemberTag extends DataClass implements Insertable<MemberTag> {
+  final String groupId;
+  final String userId;
+  final String tag;
+  const MemberTag({
+    required this.groupId,
+    required this.userId,
+    required this.tag,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['group_id'] = Variable<String>(groupId);
+    map['user_id'] = Variable<String>(userId);
+    map['tag'] = Variable<String>(tag);
+    return map;
+  }
+
+  MemberTagsCompanion toCompanion(bool nullToAbsent) {
+    return MemberTagsCompanion(
+      groupId: Value(groupId),
+      userId: Value(userId),
+      tag: Value(tag),
+    );
+  }
+
+  factory MemberTag.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return MemberTag(
+      groupId: serializer.fromJson<String>(json['groupId']),
+      userId: serializer.fromJson<String>(json['userId']),
+      tag: serializer.fromJson<String>(json['tag']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'groupId': serializer.toJson<String>(groupId),
+      'userId': serializer.toJson<String>(userId),
+      'tag': serializer.toJson<String>(tag),
+    };
+  }
+
+  MemberTag copyWith({String? groupId, String? userId, String? tag}) =>
+      MemberTag(
+        groupId: groupId ?? this.groupId,
+        userId: userId ?? this.userId,
+        tag: tag ?? this.tag,
+      );
+  MemberTag copyWithCompanion(MemberTagsCompanion data) {
+    return MemberTag(
+      groupId: data.groupId.present ? data.groupId.value : this.groupId,
+      userId: data.userId.present ? data.userId.value : this.userId,
+      tag: data.tag.present ? data.tag.value : this.tag,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MemberTag(')
+          ..write('groupId: $groupId, ')
+          ..write('userId: $userId, ')
+          ..write('tag: $tag')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(groupId, userId, tag);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is MemberTag &&
+          other.groupId == this.groupId &&
+          other.userId == this.userId &&
+          other.tag == this.tag);
+}
+
+class MemberTagsCompanion extends UpdateCompanion<MemberTag> {
+  final Value<String> groupId;
+  final Value<String> userId;
+  final Value<String> tag;
+  final Value<int> rowid;
+  const MemberTagsCompanion({
+    this.groupId = const Value.absent(),
+    this.userId = const Value.absent(),
+    this.tag = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  MemberTagsCompanion.insert({
+    required String groupId,
+    required String userId,
+    required String tag,
+    this.rowid = const Value.absent(),
+  }) : groupId = Value(groupId),
+       userId = Value(userId),
+       tag = Value(tag);
+  static Insertable<MemberTag> custom({
+    Expression<String>? groupId,
+    Expression<String>? userId,
+    Expression<String>? tag,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (groupId != null) 'group_id': groupId,
+      if (userId != null) 'user_id': userId,
+      if (tag != null) 'tag': tag,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  MemberTagsCompanion copyWith({
+    Value<String>? groupId,
+    Value<String>? userId,
+    Value<String>? tag,
+    Value<int>? rowid,
+  }) {
+    return MemberTagsCompanion(
+      groupId: groupId ?? this.groupId,
+      userId: userId ?? this.userId,
+      tag: tag ?? this.tag,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (groupId.present) {
+      map['group_id'] = Variable<String>(groupId.value);
+    }
+    if (userId.present) {
+      map['user_id'] = Variable<String>(userId.value);
+    }
+    if (tag.present) {
+      map['tag'] = Variable<String>(tag.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MemberTagsCompanion(')
+          ..write('groupId: $groupId, ')
+          ..write('userId: $userId, ')
+          ..write('tag: $tag, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDb extends GeneratedDatabase {
   _$AppDb(QueryExecutor e) : super(e);
   $AppDbManager get managers => $AppDbManager(this);
@@ -8133,6 +8444,7 @@ abstract class _$AppDb extends GeneratedDatabase {
   late final $ScheduledTable scheduled = $ScheduledTable(this);
   late final $StatusViewsTable statusViews = $StatusViewsTable(this);
   late final $AgentJobsTable agentJobs = $AgentJobsTable(this);
+  late final $MemberTagsTable memberTags = $MemberTagsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -8158,6 +8470,7 @@ abstract class _$AppDb extends GeneratedDatabase {
     scheduled,
     statusViews,
     agentJobs,
+    memberTags,
   ];
 }
 
@@ -8405,6 +8718,7 @@ typedef $$ChatsTableCreateCompanionBuilder = ChatsCompanion Function({
   Value<int> lastSeenRule,
   Value<bool> keepMine,
   Value<bool> keepTheirs,
+  Value<bool> guarded,
   Value<int> rowid,
 });
 typedef $$ChatsTableUpdateCompanionBuilder = ChatsCompanion Function({
@@ -8432,6 +8746,7 @@ typedef $$ChatsTableUpdateCompanionBuilder = ChatsCompanion Function({
   Value<int> lastSeenRule,
   Value<bool> keepMine,
   Value<bool> keepTheirs,
+  Value<bool> guarded,
   Value<int> rowid,
 });
 
@@ -8560,6 +8875,11 @@ class $$ChatsTableFilterComposer extends Composer<_$AppDb, $ChatsTable> {
 
   ColumnFilters<bool> get keepTheirs => $composableBuilder(
     column: $table.keepTheirs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get guarded => $composableBuilder(
+    column: $table.guarded,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -8691,6 +9011,11 @@ class $$ChatsTableOrderingComposer extends Composer<_$AppDb, $ChatsTable> {
     column: $table.keepTheirs,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<bool> get guarded => $composableBuilder(
+    column: $table.guarded,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$ChatsTableAnnotationComposer extends Composer<_$AppDb, $ChatsTable> {
@@ -8794,6 +9119,9 @@ class $$ChatsTableAnnotationComposer extends Composer<_$AppDb, $ChatsTable> {
     column: $table.keepTheirs,
     builder: (column) => column,
   );
+
+  GeneratedColumn<bool> get guarded =>
+      $composableBuilder(column: $table.guarded, builder: (column) => column);
 }
 
 class $$ChatsTableTableManager
@@ -8848,6 +9176,7 @@ class $$ChatsTableTableManager
                 Value<int> lastSeenRule = const Value.absent(),
                 Value<bool> keepMine = const Value.absent(),
                 Value<bool> keepTheirs = const Value.absent(),
+                Value<bool> guarded = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ChatsCompanion(
                 peerId: peerId,
@@ -8874,6 +9203,7 @@ class $$ChatsTableTableManager
                 lastSeenRule: lastSeenRule,
                 keepMine: keepMine,
                 keepTheirs: keepTheirs,
+                guarded: guarded,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -8902,6 +9232,7 @@ class $$ChatsTableTableManager
                 Value<int> lastSeenRule = const Value.absent(),
                 Value<bool> keepMine = const Value.absent(),
                 Value<bool> keepTheirs = const Value.absent(),
+                Value<bool> guarded = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ChatsCompanion.insert(
                 peerId: peerId,
@@ -8928,6 +9259,7 @@ class $$ChatsTableTableManager
                 lastSeenRule: lastSeenRule,
                 keepMine: keepMine,
                 keepTheirs: keepTheirs,
+                guarded: guarded,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -12626,6 +12958,169 @@ typedef $$AgentJobsTableProcessedTableManager =
       AgentJob,
       PrefetchHooks Function()
     >;
+typedef $$MemberTagsTableCreateCompanionBuilder = MemberTagsCompanion Function({
+  required String groupId,
+  required String userId,
+  required String tag,
+  Value<int> rowid,
+});
+typedef $$MemberTagsTableUpdateCompanionBuilder = MemberTagsCompanion Function({
+  Value<String> groupId,
+  Value<String> userId,
+  Value<String> tag,
+  Value<int> rowid,
+});
+
+class $$MemberTagsTableFilterComposer
+    extends Composer<_$AppDb, $MemberTagsTable> {
+  $$MemberTagsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get groupId => $composableBuilder(
+    column: $table.groupId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get tag => $composableBuilder(
+    column: $table.tag,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$MemberTagsTableOrderingComposer
+    extends Composer<_$AppDb, $MemberTagsTable> {
+  $$MemberTagsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get groupId => $composableBuilder(
+    column: $table.groupId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get tag => $composableBuilder(
+    column: $table.tag,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$MemberTagsTableAnnotationComposer
+    extends Composer<_$AppDb, $MemberTagsTable> {
+  $$MemberTagsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get groupId =>
+      $composableBuilder(column: $table.groupId, builder: (column) => column);
+
+  GeneratedColumn<String> get userId =>
+      $composableBuilder(column: $table.userId, builder: (column) => column);
+
+  GeneratedColumn<String> get tag =>
+      $composableBuilder(column: $table.tag, builder: (column) => column);
+}
+
+class $$MemberTagsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDb,
+          $MemberTagsTable,
+          MemberTag,
+          $$MemberTagsTableFilterComposer,
+          $$MemberTagsTableOrderingComposer,
+          $$MemberTagsTableAnnotationComposer,
+          $$MemberTagsTableCreateCompanionBuilder,
+          $$MemberTagsTableUpdateCompanionBuilder,
+          (MemberTag, BaseReferences<_$AppDb, $MemberTagsTable, MemberTag>),
+          MemberTag,
+          PrefetchHooks Function()
+        > {
+  $$MemberTagsTableTableManager(_$AppDb db, $MemberTagsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$MemberTagsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$MemberTagsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$MemberTagsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> groupId = const Value.absent(),
+                Value<String> userId = const Value.absent(),
+                Value<String> tag = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => MemberTagsCompanion(
+                groupId: groupId,
+                userId: userId,
+                tag: tag,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String groupId,
+                required String userId,
+                required String tag,
+                Value<int> rowid = const Value.absent(),
+              }) => MemberTagsCompanion.insert(
+                groupId: groupId,
+                userId: userId,
+                tag: tag,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$MemberTagsTable, MemberTag>(table),
+                  BaseReferences<_$AppDb, $MemberTagsTable, MemberTag>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$MemberTagsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDb,
+      $MemberTagsTable,
+      MemberTag,
+      $$MemberTagsTableFilterComposer,
+      $$MemberTagsTableOrderingComposer,
+      $$MemberTagsTableAnnotationComposer,
+      $$MemberTagsTableCreateCompanionBuilder,
+      $$MemberTagsTableUpdateCompanionBuilder,
+      (MemberTag, BaseReferences<_$AppDb, $MemberTagsTable, MemberTag>),
+      MemberTag,
+      PrefetchHooks Function()
+    >;
 
 class $AppDbManager {
   final _$AppDb _db;
@@ -12670,4 +13165,6 @@ class $AppDbManager {
       $$StatusViewsTableTableManager(_db, _db.statusViews);
   $$AgentJobsTableTableManager get agentJobs =>
       $$AgentJobsTableTableManager(_db, _db.agentJobs);
+  $$MemberTagsTableTableManager get memberTags =>
+      $$MemberTagsTableTableManager(_db, _db.memberTags);
 }

@@ -73,9 +73,9 @@ class PrivacySettings {
 }
 
 class RemoteUser {
-  final String id, phone, email, name, about, photo;
+  final String id, phone, email, name, about, photo, username;
   final int lastSeen;
-  RemoteUser(this.id, this.phone, this.name, this.lastSeen, {this.email = '', this.about = '', this.photo = ''});
+  RemoteUser(this.id, this.phone, this.name, this.lastSeen, {this.email = '', this.about = '', this.photo = '', this.username = ''});
   factory RemoteUser.fromJson(Map<String, dynamic> j) => RemoteUser(
         j['id'] as String,
         (j['phone'] ?? '') as String,
@@ -84,10 +84,12 @@ class RemoteUser {
         email: (j['email'] ?? '') as String,
         about: (j['about'] ?? '') as String,
         photo: (j['photo'] ?? '') as String,
+        username: (j['username'] ?? '') as String,
       );
 
-  /// How to show who this is when there is no name: phone, else email.
-  String get handle => phone.isNotEmpty ? phone : email;
+  /// How to show who this is when there is no name: phone, else email, else
+  /// the username (someone who has one keeps the others private).
+  String get handle => phone.isNotEmpty ? phone : (email.isNotEmpty || username.isEmpty ? email : '@$username');
 }
 
 /// A phone number or an email address (whatever the user signs in with).
@@ -95,6 +97,9 @@ class Handle {
   final String value;
   const Handle(this.value);
   bool get isEmail => value.contains('@');
+
+  /// "@ali.khan", or "ali.khan": not an email, and has letters.
+  bool get isUsername => value.trim().startsWith('@') || (!isEmail && value.contains(RegExp('[a-zA-Z]')));
   Map<String, String> get json => {isEmail ? 'email' : 'phone': value.trim()};
 }
 
@@ -268,8 +273,19 @@ class Api implements KeyServer, BlobServer {
 
   Future<RemoteUser> me() async => RemoteUser.fromJson(await _send(_http.get(Config.api('/v1/me'), headers: _headers)));
 
-  Future<RemoteUser> lookup(String handle) async =>
-      RemoteUser.fromJson(await _send(_http.get(Config.api('/v1/users/lookup', Handle(handle).json), headers: _headers)));
+  Future<RemoteUser> lookup(String handle, {String key = ''}) async => RemoteUser.fromJson(await _send(_http.get(
+      Config.api('/v1/users/lookup', Handle(handle).isUsername ? {'username': handle.trim(), if (key.isNotEmpty) 'key': key.trim()} : Handle(handle).json),
+      headers: _headers)));
+
+  /// My username and its key; both '' without one.
+  Future<(String, String)> username() async {
+    final j = await _send(_http.get(Config.api('/v1/username'), headers: _headers));
+    return ((j['username'] ?? '') as String, (j['key'] ?? '') as String);
+  }
+
+  Future<void> setUsername(String name, {String key = ''}) async {
+    await _send(_http.put(Config.api('/v1/username'), headers: _headers, body: jsonEncode({'username': name.trim(), 'key': key.trim()})));
+  }
 
   Future<RemoteUser> user(String id) async =>
       RemoteUser.fromJson(await _send(_http.get(Config.api('/v1/users/$id'), headers: _headers)));

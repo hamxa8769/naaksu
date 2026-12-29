@@ -78,8 +78,8 @@ class AgentTools {
         'voice' => '[voice note]',
         'image' => '[photo]',
         'deleted' => '[deleted]',
-        'call' => '[${AppDb.previewOf(m)}]',
-        _ => m.body,
+        'system' => m.body,
+        _ => '[${AppDb.previewOf(m)}]', // never the raw body: it holds a file's key
       };
 
   static String _when(int ts) => DateTime.fromMillisecondsSinceEpoch(ts).toIso8601String().substring(0, 16).replaceFirst('T', ' ');
@@ -93,7 +93,7 @@ class AgentTools {
           'name': r.title,
           'group': r.chat.isGroup,
           'unread': r.chat.unread,
-          'last_message': r.chat.lastText,
+          'last_message': r.chat.guarded ? _guardedNote : r.chat.lastText,
           'last_from_me': r.chat.lastFromMe,
           'time': _when(r.chat.lastTs),
         },
@@ -115,7 +115,10 @@ class AgentTools {
     return all.isEmpty ? {'result': 'No contact or group matches "$query".'} : all;
   }
 
+  static const _guardedNote = '[hidden: advanced chat privacy is on in this chat]';
+
   Future<Object> _read(String chatId, int limit) async {
+    if (await db.isGuarded(chatId)) return {'chat': await nameOf(chatId), 'messages': _guardedNote};
     final msgs = (await db.watchMessages(chatId, limit).first).reversed;
     return {
       'chat': await nameOf(chatId),
@@ -137,8 +140,10 @@ class AgentTools {
           ..orderBy([(m) => OrderingTerm.desc(m.ts)])
           ..limit(30))
         .get();
+    final hidden = {for (final c in await (db.select(db.chats)..where((c) => c.guarded.equals(true))).get()) c.peerId};
     return [
       for (final m in rows)
+        if (!hidden.contains(m.chatId))
         {
           'chat_id': m.chatId,
           'chat': await nameOf(m.chatId),

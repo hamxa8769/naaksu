@@ -49,7 +49,7 @@ class BackupFile {
     final tables = <String, Object>{};
     await db.transaction(() async {
       for (final name in _tables) {
-        final where = name == 'messages' ? ' WHERE NOT (from_me = 1 AND status = ${MsgStatus.pending})' : '';
+        final where = name == 'messages' ? ' WHERE kind <> \'once\' AND NOT (from_me = 1 AND status = ${MsgStatus.pending})' : '';
         final rows = await db.customSelect('SELECT * FROM "$name"$where').get();
         if (rows.isEmpty) continue;
         final cols = rows.first.data.keys.where((c) => c != 'wire' && c != 'wire_kind').toList();

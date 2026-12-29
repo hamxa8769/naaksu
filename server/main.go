@@ -225,6 +225,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("PUT /v1/blocks/{id}", s.authed(s.putBlock))
 	mux.HandleFunc("DELETE /v1/blocks/{id}", s.authed(s.deleteBlock))
 	mux.HandleFunc("GET /v1/users/lookup", s.authed(s.lookup))
+	mux.HandleFunc("GET /v1/username", s.authed(s.getUsername))
+	mux.HandleFunc("PUT /v1/username", s.authed(s.putUsername))
 	mux.HandleFunc("GET /v1/users/{id}", s.authed(s.userByID))
 	mux.HandleFunc("PUT /v1/keys", s.authed(s.putKeys))
 	mux.HandleFunc("GET /v1/keys", s.authed(s.keyStatus))

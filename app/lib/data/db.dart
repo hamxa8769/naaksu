@@ -54,6 +54,9 @@ class Chats extends Table {
   // one is enough: then nobody can take back what was said here.
   BoolColumn get keepMine => boolean().withDefault(const Constant(false))();
   BoolColumn get keepTheirs => boolean().withDefault(const Constant(false))();
+  // Advanced chat privacy, for everyone in the chat: no export, no saving of
+  // media, and the AI agent stays out.
+  BoolColumn get guarded => boolean().withDefault(const Constant(false))();
 
   @override
   Set<Column> get primaryKey => {peerId};
@@ -116,6 +119,16 @@ class Groups extends Table {
 class GroupMembers extends Table {
   TextColumn get groupId => text()();
   TextColumn get userId => text()();
+
+  @override
+  Set<Column> get primaryKey => {groupId, userId};
+}
+
+/// A member's own label in one group ("Coach", "Sara ki ammi").
+class MemberTags extends Table {
+  TextColumn get groupId => text()();
+  TextColumn get userId => text()();
+  TextColumn get tag => text()();
 
   @override
   Set<Column> get primaryKey => {groupId, userId};
@@ -299,13 +312,13 @@ class ChatRow {
   }
 }
 
-@DriftDatabase(tables: [Contacts, Chats, Messages, SignalKv, SignalPreKeys, SignalSignedPreKeys, SignalSessions, SignalIdentities, MediaCache, Groups, GroupMembers, GroupReceipts, Statuses, CallLog, Reactions, ControlOutbox, PollVotes, Scheduled, StatusViews, AgentJobs])
+@DriftDatabase(tables: [Contacts, Chats, Messages, SignalKv, SignalPreKeys, SignalSignedPreKeys, SignalSessions, SignalIdentities, MediaCache, Groups, GroupMembers, GroupReceipts, Statuses, CallLog, Reactions, ControlOutbox, PollVotes, Scheduled, StatusViews, AgentJobs, MemberTags])
 class AppDb extends _$AppDb {
   AppDb(String name) : super(openConnection(name));
   AppDb.forTesting(super.e);
 
   @override
-  int get schemaVersion => 10;
+  int get schemaVersion => 11;
 
   /// The newest [n] messages of a chat, oldest first.
   Future<List<Message>> lastMessages(String chatId, int n) async {
@@ -359,6 +372,10 @@ class AppDb extends _$AppDb {
             await m.addColumn(messages, messages.forwarded);
             await m.addColumn(chats, chats.pinnedMessage);
             await m.addColumn(chats, chats.pinnedUntil);
+          }
+          if (from < 11) {
+            await m.addColumn(chats, chats.guarded);
+            await m.createTable(memberTags);
           }
           if (from < 10) {
             await m.addColumn(chats, chats.keepMine);
@@ -492,6 +509,13 @@ class AppDb extends _$AppDb {
         'location' => '📍 ${Place.tryParse(m.body)?.name.isNotEmpty ?? false ? Place.tryParse(m.body)!.name : 'Location'}',
         'contact' => '👤 ${SharedContact.tryParse(m.body)?.name ?? 'Contact'}',
         'poll' => '📊 ${Poll.tryParse(m.body)?.question ?? 'Poll'}',
+        'event' => '📅 ${ChatEvent.tryParse(m.body)?.name ?? 'Event'}',
+        'once' => switch (MediaRef.tryParse(m.body)?.mime.split('/').first) {
+            'video' => '① Video',
+            'audio' => '① Voice message',
+            _ => '① Photo',
+          },
+        'sticker' when Sticker.tryParse(m.body)?.text != null => '💬 ${Sticker.tryParse(m.body)!.text}',
         'sticker' => '${Sticker.tryParse(m.body)?.emoji ?? '🖼️'} Sticker',
         _ => m.body,
       };

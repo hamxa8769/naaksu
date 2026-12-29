@@ -8,6 +8,7 @@ import '../widgets/wide_frame.dart';
 import '../widgets/companion.dart';
 
 import '../data/db.dart';
+import '../data/db_chats.dart';
 import '../data/db_social.dart';
 import '../data/group_rules.dart';
 import '../data/media.dart';
@@ -219,6 +220,7 @@ class GroupInfoScreen extends StatelessWidget {
                 ],
                 for (final id in sorted)
                   _MemberTile(
+                    groupId: groupId,
                     userId: id,
                     admin: g.isAdmin(id),
                     onMenu: admin && id != s.myId && inGroup ? () => _memberMenu(context, g, id) : null,
@@ -437,16 +439,27 @@ class _GroupSettingsPage extends StatelessWidget {
 }
 
 class _MemberTile extends StatelessWidget {
-  final String userId;
+  final String groupId, userId;
   final bool admin;
   final VoidCallback? onMenu;
-  const _MemberTile({required this.userId, required this.admin, this.onMenu});
+  const _MemberTile({required this.groupId, required this.userId, required this.admin, this.onMenu});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => StreamBuilder<Map<String, String>>(
+        stream: Services.of(context).db.watchTags(groupId),
+        builder: (context, tags) => _tile(context, tags.data?[userId] ?? ''),
+      );
+
+  Widget _tile(BuildContext context, String tag) {
     final s = Services.of(context);
+    final label = tag.isEmpty ? null : Text(tag, style: const TextStyle(color: Brand.mint, fontWeight: FontWeight.w600));
     if (userId == s.myId) {
       return ListTile(
+        subtitle: label ?? Text(tr('Is group mein apna tag lagayein, jaise "Coach"', 'Add your tag in this group, like "Coach"')),
+        onTap: () async {
+          final t = await askText(context, title: tr('Mera tag (sab ko dikhega)', 'My tag (everyone sees it)'), hint: tr('Jaise: Coach, Sara ki ammi', 'Like: Coach, Sara\'s mum'), initial: tag);
+          if (t != null) await s.sync.setMyTag(groupId, t);
+        },
         leading: Avatar(name: s.myName, seed: userId, size: 44),
         title: Text(tr('Aap', 'You')),
         trailing: admin ? const _AdminChip() : null,
@@ -459,7 +472,7 @@ class _MemberTile extends StatelessWidget {
         return ListTile(
           leading: Avatar(name: name, seed: userId, size: 44, photo: c.data?.photo ?? ''),
           title: Text(name),
-          subtitle: Text(c.data?.about.isNotEmpty ?? false ? c.data!.about : (c.data?.phone ?? '')),
+          subtitle: label ?? Text(c.data?.about.isNotEmpty ?? false ? c.data!.about : (c.data?.phone ?? '')),
           trailing: admin ? const _AdminChip() : null,
           onTap: onMenu ?? () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatScreen(peerId: userId))),
           onLongPress: onMenu,

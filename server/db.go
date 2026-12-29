@@ -71,7 +71,12 @@ type DB interface {
 	SetPrivacy(userID string, p Privacy) error
 	SetContacts(owner string, ids []string) error
 	HasContact(owner, contact string) bool
-	LastSeenRule(owner, viewer string) string // "show", "hide" or ""
+
+	// usernames (username.go)
+	Username(userID string) (Username, error) // empty if none
+	UserByUsername(name string) (id, key string, err error)
+	SetUsername(userID string, n Username) error // empty name removes it; ErrTaken if in use
+	LastSeenRule(owner, viewer string) string    // "show", "hide" or ""
 
 	// Paying for the AI agent (credits.go)
 	Setting(key string) (string, error) // ErrNotFound if unset

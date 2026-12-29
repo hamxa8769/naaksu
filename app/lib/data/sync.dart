@@ -37,7 +37,7 @@ class CallSignal {
 }
 
 /// Kinds that are shown as chat messages. Everything else is control traffic.
-const _chatKinds = {'text', 'voice', 'image', 'video', 'file', 'location', 'contact', 'poll', 'sticker'};
+const _chatKinds = {'text', 'voice', 'image', 'video', 'file', 'location', 'contact', 'poll', 'sticker', 'event', 'once'};
 
 /// Opens the WebSocket, keeps it alive with backoff, and keeps the local
 /// database and the server in step. The app always writes to the local
@@ -279,6 +279,8 @@ class SyncEngine {
   Future<void> sendPoll(String chatId, Poll poll) => _addAndSend(chatId, 'poll', poll.encode());
   Future<void> sendSticker(String chatId, Sticker s) => _addAndSend(chatId, 'sticker', s.encode());
 
+  Future<void> sendEvent(String chatId, ChatEvent e) => _addAndSend(chatId, 'event', e.encode());
+
   /// My vote in a poll (option numbers; empty takes it back). Everyone in
   /// the chat is told, encrypted.
   Future<void> vote(String chatId, String pollId, List<int> options) async {
@@ -298,13 +300,51 @@ class SyncEngine {
     }
   }
 
+  /// I have seen a view-once message: it is gone from this phone, and the
+  /// sender is told.
+  Future<void> onceOpened(Message m) async {
+    final ref = MediaRef.tryParse(m.body);
+    if (m.kind != 'once' || m.fromMe || ref == null || ref.gone) return;
+    await db.updateBody(m.id, ref.seen.encode());
+    await _control(m.senderId ?? m.chatId, 'once_open', {'m': m.id});
+  }
+
+  /// My label in a group, for everyone in it; '' takes it away.
+  static const maxTag = 30;
+  Future<void> setMyTag(String groupId, String tag) async {
+    final t = tag.trim();
+    final clipped = t.length > maxTag ? t.substring(0, maxTag) : t;
+    await db.setTag(groupId, myId, clipped);
+    await _controlToChat(groupId, 'tag', {'t': clipped});
+  }
+
+  /// New members have not seen my tag yet.
+  Future<void> _tellTag(String groupId, Iterable<String> to) async {
+    final tag = await db.tagOf(groupId, myId);
+    if (tag.isEmpty) return;
+    for (final u in to) {
+      if (u != myId) await _control(u, 'tag', {'t': tag}, {'g': groupId});
+    }
+  }
+
+  static String guardNotice(String who, bool on) => on ? '$who ne advanced chat privacy on ki' : '$who ne advanced chat privacy band ki';
+
+  /// Advanced chat privacy, on or off for everyone in the chat.
+  Future<void> setGuarded(String chatId, bool on) async {
+    if (isGroup(chatId) && !((await db.group(chatId))?.canEdit(myId) ?? false)) return;
+    await db.ensureChat(chatId);
+    await db.setGuarded(chatId, on);
+    await db.addSystem(chatId, guardNotice('Aap', on));
+    await _controlToChat(chatId, 'guard', {'on': on});
+  }
+
   /// Voice note or photo. The bytes stay on this phone until the upload.
   Future<void> sendMedia(String chatId, String kind, Uint8List bytes, String mime,
-      {int durationMs = 0, String caption = '', String name = '', String thumb = '', String wave = '', String? replyTo}) async {
+      {int durationMs = 0, String caption = '', String name = '', String thumb = '', String wave = '', String? replyTo, bool once = false}) async {
     final local = await media.keepLocal(bytes, mime);
     final ref = MediaRef(
         local: local, mime: mime, size: bytes.length, durationMs: durationMs, caption: caption, name: name, thumb: thumb, wave: wave);
-    await _addAndSend(chatId, kind, ref.encode(), replyTo: replyTo);
+    await _addAndSend(chatId, once ? 'once' : kind, ref.encode(), replyTo: replyTo);
   }
 
   Future<void> _addAndSend(String chatId, String kind, String body, {String? replyTo, String preview = ''}) async {
@@ -318,6 +358,7 @@ class SyncEngine {
       groupMembers: isGroup(chatId) ? await _othersIn(chatId) : const [],
     );
     _queueMessage(m.id);
+    if (!isGroup(chatId)) unawaited(Prefs.addKnown(chatId));
     onSent?.call();
   }
 
@@ -370,15 +411,16 @@ class SyncEngine {
 
   /// Photos, videos, voice notes, files, and stickers made from a photo.
   static bool _hasFile(Message m) =>
-      const {'voice', 'image', 'video', 'file'}.contains(m.kind) || (m.kind == 'sticker' && Sticker.tryParse(m.body)?.photo != null);
+      const {'voice', 'image', 'video', 'file', 'once'}.contains(m.kind) || (m.kind == 'sticker' && Sticker.tryParse(m.body)?.photo != null);
 
   /// Media must be uploaded before the message can be encrypted.
   Future<Message> _ensureUploaded(Message m) async {
     if (!_hasFile(m)) return m;
     final ref = MediaRef.tryParse(m.body);
-    if (ref == null || ref.uploaded) return m;
+    if (ref == null || ref.uploaded || ref.gone) return m;
     final up = await media.upload(ref);
     await db.updateBody(m.id, up.encode());
+    if (m.kind == 'once') await media.forget(up); // I cannot open it again either
     return m.copyWith(body: up.encode());
   }
 
@@ -478,6 +520,7 @@ class SyncEngine {
     final added = [for (final u in userIds) if (!before.contains(u)) u];
     if (added.isNotEmpty) await db.addSystem(groupId, 'Aap ne ${await _names(added)} ko add kiya');
     await _announceGroup(groupId);
+    await _tellTag(groupId, added);
   }
 
   /// An admin removes someone. They are told, and stop getting messages.
@@ -733,7 +776,7 @@ class SyncEngine {
   Future<void> forward(List<Message> msgs, List<String> chatIds) async {
     for (final chatId in chatIds) {
       for (final m in msgs) {
-        if (!_chatKinds.contains(m.kind)) continue;
+        if (!_chatKinds.contains(m.kind) || m.kind == 'once') continue;
         final saved = await db.addOutgoing(
           id: _uuid.v4(),
           chatId: chatId,
@@ -938,8 +981,15 @@ class SyncEngine {
   Future<void> refreshContact(String id) async {
     try {
       final u = await api.user(id);
-      await db.upsertContact(u.id, u.handle, u.name, about: u.about, photo: u.photo);
+      await db.upsertContact(u.id, await _handleOf(u), u.name, about: u.about, photo: u.photo);
     } catch (_) {}
+  }
+
+  /// The number or email I know someone by stays, even after they took a
+  /// username and the server no longer shows it.
+  Future<String> _handleOf(RemoteUser u) async {
+    final had = (await db.contact(u.id))?.phone ?? '';
+    return (u.handle.isEmpty || u.handle.startsWith('@')) && had.isNotEmpty && !had.startsWith('@') ? had : u.handle;
   }
 
   String _contactsSent = '';
@@ -948,6 +998,7 @@ class SyncEngine {
   /// contacts" in the privacy settings means them. Only when it changed.
   Future<void> _uploadContacts() async {
     try {
+      await Prefs.setKnown(await db.knownIds());
       final ids = await db.contactIds();
       final key = ids.join(',');
       if (key == _contactsSent) return;
@@ -1334,6 +1385,7 @@ class SyncEngine {
           final added = [for (final u in members) if (!before.contains(u)) u];
           final gone = [for (final u in before) if (!members.contains(u) && u != from) u];
           if (added.isNotEmpty) await db.addSystem(id, '$who ne ${await _names(added)} ko add kiya', ts: serverTs);
+          await _tellTag(id, added);
           if (gone.isNotEmpty) await db.addSystem(id, '$who ne ${await _names(gone)} ko nikal diya', ts: serverTs);
           if (admins != null) {
             if (admins.contains(myId) && !known.isAdmin(myId)) await db.addSystem(id, '$who ne aap ko admin banaya', ts: serverTs);
@@ -1358,6 +1410,7 @@ class SyncEngine {
         await db.saveGroup(gid, g.name, g.createdBy, g.createdAt, [...members, from]);
         await db.addSystem(gid, '${await _names([from])} link se group mein aaye', ts: serverTs);
         await _announceGroup(gid);
+        await _tellTag(gid, [from]);
       case 'group_leave':
         final id = j()['id'] as String;
         final g = await db.group(id);
@@ -1407,9 +1460,10 @@ class SyncEngine {
         final pollId = v['m'] as String;
         final chatId = (p.extra['g'] as String?) ?? from;
         final poll = await db.messageById(pollId);
-        if (poll == null || poll.kind != 'poll' || poll.chatId != chatId) return;
+        final count = poll == null ? null : answersOf(poll.kind, poll.body);
+        if (count == null || poll!.chatId != chatId) return;
+        if (poll.kind == 'poll' && Poll.tryParse(poll.body)!.over(serverTs)) return; // too late
         if (isGroup(chatId) && !(await db.groupMemberIds(chatId)).contains(from)) return;
-        final count = Poll.tryParse(poll.body)?.options.length ?? 0;
         final opts = {for (final o in (v['o'] as List? ?? const [])) if (o is int && o >= 0 && o < count) o}.toList();
         await db.saveVote(pollId, from, opts, serverTs);
       case 'live':
@@ -1429,6 +1483,27 @@ class SyncEngine {
           // On for me too: make sure they have my key. "r": no answer needed.
           await _control(from, 'live', {'on': true, 'k': had!.liveKey, 'r': true});
         }
+      case 'once_open':
+        // They have seen my view-once message.
+        final m = await db.messageById(j()['m'] as String);
+        final ref = m == null ? null : MediaRef.tryParse(m.body);
+        if (m == null || ref == null || m.kind != 'once' || !m.fromMe || m.chatId != from) return; // in a group others may not have yet
+        await db.updateBody(m.id, ref.seen.encode());
+      case 'tag':
+        final gid = p.extra['g'] as String?;
+        if (gid == null || !isGroup(gid)) return;
+        // A group I am only now being added to may not be here yet.
+        if (await db.group(gid) != null && !(await db.groupMemberIds(gid)).contains(from)) return;
+        final t = ((j()['t'] ?? '') as String).trim();
+        await db.setTag(gid, from, t.length > maxTag ? t.substring(0, maxTag) : t);
+      case 'guard':
+        final chatId = (p.extra['g'] as String?) ?? from;
+        if (isGroup(chatId) && (!(await db.groupMemberIds(chatId)).contains(from) || !((await db.group(chatId))?.canEdit(from) ?? false))) return;
+        final on = j()['on'] == true;
+        await db.ensureChat(chatId);
+        if (await db.isGuarded(chatId) == on) return;
+        await db.setGuarded(chatId, on);
+        await db.addSystem(chatId, guardNotice((await db.contact(from))?.name ?? 'Kisi', on), ts: serverTs);
       case 'edit':
         final e = j();
         await db.editMessage(e['m'] as String, (e['t'] ?? '') as String, by: from, myId: myId);
@@ -1475,10 +1550,11 @@ class SyncEngine {
   }
 
   /// Finds a user by phone number or email and adds them as a contact.
-  Future<String> startChatWithPhone(String handle) async {
-    final u = await api.lookup(handle);
+  /// Or by username, with its [key] if it has one.
+  Future<String> startChatWithPhone(String handle, {String key = ''}) async {
+    final u = await api.lookup(handle, key: key);
     if (u.id == myId) throw ApiException(400, tr('Ye aap ka apna account hai', 'That is your own account'));
-    await db.upsertContact(u.id, u.handle, u.name, lastSeen: u.lastSeen, about: u.about, photo: u.photo);
+    await db.upsertContact(u.id, await _handleOf(u), u.name, lastSeen: u.lastSeen, about: u.about, photo: u.photo);
     await db.ensureChat(u.id);
     _write({'type': 'presence_sub', 'users': [u.id]});
     return u.id;

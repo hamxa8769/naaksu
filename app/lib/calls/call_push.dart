@@ -5,6 +5,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../config.dart';
 import '../data/api.dart';
+import '../data/prefs.dart';
 import '../data/notify.dart';
 import '../data/session.dart';
 import '../l10n.dart';
@@ -69,6 +70,8 @@ class CallPush {
       return;
     }
     if (type == 'call') {
+      await Prefs.load();
+      if (Prefs.silenceUnknown.value && !Prefs.knows(now.call.peerId)) return; // stays in the call list
       _actions ??= r.actions.listen((e) {
         if (e.$1 == RingAction.decline) _decline(e.$2.id);
       });

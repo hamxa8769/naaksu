@@ -24,7 +24,12 @@ import '../data/session.dart';
 import '../data/sync.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../data/scam.dart';
+import '../widgets/confetti.dart';
 import '../widgets/emoji_panel.dart';
+import '../widgets/event_card.dart';
+import '../widgets/text_format.dart';
+import '../widgets/view_once.dart';
 import '../widgets/media_picker.dart';
 import '../widgets/reaction_bar.dart';
 import '../widgets/chat_pane.dart';
@@ -98,6 +103,10 @@ class _ChatScreenState extends State<ChatScreen> {
     _messages = _s.db.watchMessages(widget.peerId, _limit);
     _chat = _s.db.watchChat(widget.peerId);
     _reactions = _s.db.watchReactions(widget.peerId);
+    _partySub = _s.db.watchReactions(widget.peerId).listen(_sawReactions);
+    if (_group) {
+      _tagSub = _s.db.watchTags(widget.peerId).listen((t) => mounted ? setState(() => _tags = t) : null);
+    }
     _contacts = _s.db.select(_s.db.contacts).watch().map((l) => {for (final c in l) c.id: c});
   }
 
@@ -255,12 +264,35 @@ class _ChatScreenState extends State<ChatScreen> {
     if (_editing == null) Prefs.setDraft(widget.peerId, _input.text); // keep what was being written
     _recTick?.cancel();
     _ampSub?.cancel();
+    _tagSub?.cancel();
+    _partySub?.cancel();
     _recorder.dispose();
     _input.dispose();
     _scroll.dispose();
     _focus.dispose();
     _searchFocus.dispose();
     super.dispose();
+  }
+
+  // Confetti, once for each 🎉 that has just come in or gone out.
+  String? _partied;
+  void _party(Message? m) {
+    if (m == null || m.kind != 'text' || m.id == _partied || !m.body.contains('🎉')) return;
+    _partied = m.id;
+    if (!emojiOnly(m.body) || DateTime.now().millisecondsSinceEpoch - m.ts > 15000) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) throwConfetti(context);
+    });
+  }
+
+  StreamSubscription<Object?>? _tagSub, _partySub;
+  Map<String, String> _tags = const {};
+  Set<String>? _parties; // 🎉 reactions of others, so a new one shows
+  void _sawReactions(Map<String, List<Reaction>> all) {
+    final now = {for (final rs in all.values) for (final r in rs) if (r.emoji == '🎉' && r.userId != _s.myId) '${r.messageId} ${r.userId}'};
+    final fresh = _parties != null && now.difference(_parties!).isNotEmpty;
+    _parties = now;
+    if (fresh && mounted) throwConfetti(context);
   }
 
   void _toBottom() {
@@ -329,6 +361,7 @@ class _ChatScreenState extends State<ChatScreen> {
               ('location', Icons.location_on_rounded, const Color(0xFF2BB673), tr('Location', 'Location')),
               ('contact', Icons.person_rounded, const Color(0xFF009DE2), tr('Contact', 'Contact')),
               ('poll', Icons.poll_rounded, const Color(0xFFFFB300), tr('Poll', 'Poll')),
+              ('event', Icons.event_rounded, const Color(0xFFE64980), tr('Event', 'Event')),
               ('sticker', Icons.emoji_emotions_rounded, const Color(0xFFFF7043), tr('Sticker', 'Sticker')),
               ('schedule', Icons.schedule_send_rounded, const Color(0xFF5C6BC0), tr('Baad mein bhejein', 'Schedule')),
             ])
@@ -367,6 +400,10 @@ class _ChatScreenState extends State<ChatScreen> {
         if (!mounted) return;
         final p = await createPoll(context);
         if (p != null) await _s.sync.sendPoll(widget.peerId, p);
+      case 'event':
+        if (!mounted) return;
+        final e = await createEvent(context);
+        if (e != null) await _s.sync.sendEvent(widget.peerId, e);
       case 'sticker':
         if (!_panel) _togglePanel();
       case 'schedule':
@@ -376,6 +413,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   // Emoji and stickers, shown where the keyboard was.
   bool _panel = false;
+  bool _recOnce = false; // this voice note is to be heard once
 
   void _togglePanel() {
     if (_panel) {
@@ -456,9 +494,9 @@ class _ChatScreenState extends State<ChatScreen> {
     if (send == null || !mounted) return;
     var replyTo = _replyTo?.id;
     setState(() => _replyTo = null);
-    for (final (p, caption) in send) {
+    for (final (p, caption) in send.items) {
       await _s.sync.sendMedia(widget.peerId, p.video ? 'video' : 'image', p.bytes, p.mime,
-          durationMs: p.durationMs, thumb: p.thumb == null ? '' : base64Encode(p.thumb!), caption: caption, replyTo: replyTo);
+          durationMs: p.durationMs, thumb: p.thumb == null ? '' : base64Encode(p.thumb!), caption: caption, replyTo: replyTo, once: send.once);
       replyTo = null;
     }
     _toBottom();
@@ -513,7 +551,7 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  void _openMedia(Message m, Map<String, Contact> contacts) {
+  Future<void> _openMedia(Message m, Map<String, Contact> contacts) async {
     if (m.kind == 'sticker') {
       _openSticker(m);
       return;
@@ -530,7 +568,9 @@ class _ChatScreenState extends State<ChatScreen> {
       items.add((ref, x.kind == 'video', '${_authorName(x, contacts)} · ${chatListTime(x.ts)}'));
     }
     if (items.isEmpty) return;
-    openMediaViewer(context, items, start, onAction: (a, i) {
+    final guarded = await _s.db.isGuarded(widget.peerId);
+    if (!mounted) return;
+    openMediaViewer(context, items, start, canSave: !guarded, onAction: (a, i) {
       if (!mounted) return;
       final x = shown[i];
       switch (a) {
@@ -642,12 +682,13 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _stopRecording({required bool send}) async {
     final started = _recStart;
     final ms = _recElapsed.inMilliseconds;
+    final once = _recOnce;
     _recTick?.cancel();
     await _ampSub?.cancel();
     _ampSub = null;
     setState(() {
       _recStart = _recResumed = null;
-      _recLocked = false;
+      _recLocked = _recOnce = false;
       _recDrag = Offset.zero;
     });
     if (started == null) return;
@@ -668,6 +709,7 @@ class _ChatScreenState extends State<ChatScreen> {
       durationMs: ms,
       wave: _waveOf(_levels),
       replyTo: _replyTo?.id,
+      once: once,
     );
     setState(() => _replyTo = null);
     _toBottom();
@@ -720,6 +762,7 @@ class _ChatScreenState extends State<ChatScreen> {
           builder: (context, contactsSnap) {
             final contacts = contactsSnap.data ?? const {};
             return Column(children: [
+              if (!_group) _StrangerBanner(peerId: widget.peerId),
               _PinnedBanner(chatId: widget.peerId, author: (m) => _authorName(m, contacts), onUnpin: () => _s.sync.pin(widget.peerId, null)),
               Expanded(
                 child: Stack(key: _listArea, children: [
@@ -730,6 +773,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       _loadedCount = msgs.length;
                       if (snap.hasData && msgs.isEmpty) return const _EmptyChat();
                       final byId = _byId = {for (final m in msgs) m.id: m};
+                      _party(msgs.isEmpty ? null : msgs.first);
                       // Count what arrived below while scrolled up (for the jump button).
                       if (msgs.isNotEmpty) {
                         if (!_showJump.value || _newestSeen == null) {
@@ -841,6 +885,8 @@ class _ChatScreenState extends State<ChatScreen> {
                           drag: _recDrag.dx,
                           onCancel: () => _stopRecording(send: false),
                           onPause: _pauseRecording,
+                          once: _recOnce,
+                          onOnce: () => setState(() => _recOnce = !_recOnce),
                         ),
                   onMicHold: () {
                     _holding = true;
@@ -927,6 +973,7 @@ class _ChatScreenState extends State<ChatScreen> {
           tail: firstInRun,
           group: _group,
           sender: _group && !m.fromMe && firstInRun ? _authorName(m, contacts) : null,
+          senderTag: _tags[m.senderId] ?? '',
           quoted: quoted,
           quotedAuthor: quoted == null ? null : _authorName(quoted, contacts),
           reactions: reactions[m.id] ?? const [],
@@ -983,6 +1030,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   void _react(Message m, String emoji) {
     _s.sync.react(widget.peerId, m.id, emoji);
+    if (emoji == '🎉') throwConfetti(context);
     setState(_selected.clear);
   }
 
@@ -1056,7 +1104,7 @@ class _ChatScreenState extends State<ChatScreen> {
               _focus.requestFocus();
             },
           ),
-        if (live.isNotEmpty)
+        if (live.isNotEmpty && live.every((m) => m.kind != 'once'))
           IconButton(
             tooltip: allStarred ? tr('Star hatayein', 'Unstar') : tr('Star karein', 'Star'),
             icon: Icon(allStarred ? Icons.star_border_rounded : Icons.star_rounded),
@@ -1075,7 +1123,7 @@ class _ChatScreenState extends State<ChatScreen> {
               _toast(tr('Copy ho gaya', 'Copied'));
             },
           ),
-        if (live.isNotEmpty)
+        if (live.isNotEmpty && live.every((m) => m.kind != 'once'))
           IconButton(
             tooltip: 'Forward',
             icon: const Icon(Icons.shortcut_rounded),
@@ -1088,6 +1136,7 @@ class _ChatScreenState extends State<ChatScreen> {
             itemBuilder: (_) => [
               if (_editable(one)) PopupMenuItem(value: 'edit', child: Text(tr('Edit karein', 'Edit'))),
               PopupMenuItem(value: 'pin', child: Text(tr('Pin karein', 'Pin'))),
+              PopupMenuItem(value: 'remind', child: Text(tr('Yaad dilayein', 'Remind me'))),
               if (one.fromMe) const PopupMenuItem(value: 'info', child: Text('Info')),
               if (_group && !one.fromMe && one.senderId != null)
                 PopupMenuItem(value: 'dm', child: Text(tr('Bhejne wale ko message', 'Message the sender'))),
@@ -1176,6 +1225,15 @@ class _ChatScreenState extends State<ChatScreen> {
         if (lasts == null) return;
         await _s.sync.pin(widget.peerId, m.id, lasts: lasts);
         if (mounted) setState(_selected.clear);
+      case 'remind':
+        final at = await askWhen(context,
+            title: tr('Kab yaad dilaun?', 'When should I remind you?'), note: tr('Yaad-dihani sirf aap ko aayegi.', 'Only you get the reminder.'));
+        if (at == null) return;
+        final who = m.fromMe ? tr('Aap', 'You') : ((await _s.db.contact(m.senderId ?? m.chatId))?.name ?? '');
+        await _s.tasks.add('$who: ${AppDb.previewOf(m)}', at, 'none', true);
+        if (!mounted) return;
+        setState(_selected.clear);
+        _toast(tr('Yaad dila dunga: ${fullTime(at.millisecondsSinceEpoch)}', 'I will remind you: ${fullTime(at.millisecondsSinceEpoch)}'));
       case 'dm':
         setState(_selected.clear);
         await openChat(context, m.senderId!);
@@ -1472,7 +1530,7 @@ class _SwipeToReplyState extends State<_SwipeToReply> with TickerProviderStateMi
 
 /// [text] with every match of [q] marked, as in a search.
 List<InlineSpan> _marked(String text, String? q, bool current) {
-  if (q == null || q.isEmpty) return _mentions(text);
+  if (q == null || q.isEmpty) return formatted(text, _mentions);
   final low = text.toLowerCase(), lq = q.toLowerCase();
   final out = <InlineSpan>[];
   var at = 0;
@@ -1517,6 +1575,7 @@ class _Bubble extends StatelessWidget {
   final bool tail;
   final bool group;
   final String? sender;
+  final String senderTag;
   final Message? quoted;
   final String? quotedAuthor;
   final List<Reaction> reactions;
@@ -1532,6 +1591,7 @@ class _Bubble extends StatelessWidget {
     super.key,
     this.highlight,
     this.current = false,
+    this.senderTag = '',
     required this.m,
     required this.tail,
     required this.group,
@@ -1595,7 +1655,7 @@ class _Bubble extends StatelessWidget {
           Positioned(right: 0, bottom: 0, child: meta),
         ]);
 
-    final media = const {'voice', 'image', 'video', 'file'}.contains(m.kind) ? MediaRef.tryParse(m.body) : null;
+    final media = const {'voice', 'image', 'video', 'file', 'once'}.contains(m.kind) ? MediaRef.tryParse(m.body) : null;
     Widget content;
     var bare = false; // a sticker: no bubble around it
     var pad = const EdgeInsets.fromLTRB(12, 7, 10, 6);
@@ -1607,6 +1667,16 @@ class _Bubble extends StatelessWidget {
           Icon(Icons.block_rounded, size: 16, color: c.meta),
           const SizedBox(width: 6),
           Flexible(child: textWithMeta(me ? tr('Aap ne ye message delete kar diya', 'You deleted this message') : tr('Ye message delete kar diya gaya', 'This message was deleted'), style: FontStyle.italic, color: c.meta)),
+        ]);
+      case 'once' when media != null:
+        content = Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
+          onTap == null ? OnceTile(m: m, media: media, color: fg, meta: c.meta) : IgnorePointer(child: OnceTile(m: m, media: media, color: fg, meta: c.meta)),
+          meta,
+        ]);
+      case 'event' when ChatEvent.tryParse(m.body) != null:
+        content = Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
+          EventCard(m: m, event: ChatEvent.tryParse(m.body)!, meta: c.meta),
+          meta,
         ]);
       case 'voice' when media != null:
         if (!me) MediaPrefetch.maybe(context, media, 'voice');
@@ -1729,8 +1799,12 @@ class _Bubble extends StatelessWidget {
           if (sender != null)
             Padding(
               padding: EdgeInsets.only(bottom: 2, left: pad.left < 8 ? 8 : 0, top: pad.top < 6 ? 4 : 0),
-              child: Text(sender!,
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: senderColor(m.senderId ?? ''))),
+              child: Text.rich(
+                TextSpan(text: sender!, children: [
+                  if (senderTag.isNotEmpty) TextSpan(text: '  $senderTag', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500, color: c.meta)),
+                ]),
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: senderColor(m.senderId ?? '')),
+              ),
             ),
           if (m.forwarded && m.kind != 'deleted')
             Padding(
@@ -1869,7 +1943,77 @@ class _ReactionChips extends StatelessWidget {
   }
 }
 
-/// A full set of emoji to react with.
+/// Someone I never answered has written: block or report them in one tap, and
+/// a warning if it reads like a scam. Decided on this phone.
+class _StrangerBanner extends StatefulWidget {
+  final String peerId;
+  const _StrangerBanner({required this.peerId});
+
+  @override
+  State<_StrangerBanner> createState() => _StrangerBannerState();
+}
+
+class _StrangerBannerState extends State<_StrangerBanner> {
+  Stream<List<Message>>? _last;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Services.of(context);
+    final c = Theme.of(context).extension<ChatColors>()!;
+    return ValueListenableBuilder<Set<String>>(
+      valueListenable: Prefs.trusted,
+      builder: (context, trusted, _) => trusted.contains(widget.peerId) || Prefs.knows(widget.peerId)
+          ? const SizedBox.shrink()
+          : StreamBuilder<List<Message>>(
+              stream: _last ??= s.db.watchMessages(widget.peerId, 50),
+              builder: (context, snap) {
+                final msgs = snap.data ?? const <Message>[];
+                final theirs = [for (final m in msgs) if (!m.fromMe && !const {'system', 'undecryptable', 'deleted'}.contains(m.kind)) m];
+                if (theirs.isEmpty || msgs.any((m) => m.fromMe)) return const SizedBox.shrink();
+                final scam = looksLikeScam(scamSigns([for (final m in theirs) if (m.kind == 'text') m.body]));
+                return Container(
+                  width: double.infinity,
+                  color: scam ? Brand.crimson.withValues(alpha: 0.12) : c.inputBar,
+                  padding: const EdgeInsets.fromLTRB(16, 10, 8, 4),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      Icon(scam ? Icons.gpp_maybe_rounded : Icons.person_outline_rounded, color: scam ? Brand.crimson : c.meta),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          scam
+                              ? tr('Yeh dhoka ho sakta hai. Code, PIN ya paise kabhi na bhejein, aur link na kholein.', 'This may be a scam. Never send codes, PINs or money, and do not open links.')
+                              : tr('Is shakhs se aap ki pehle baat nahi hui.', 'You have not talked to this person before.'),
+                          style: TextStyle(fontWeight: scam ? FontWeight.w700 : FontWeight.w500),
+                        ),
+                      ),
+                    ]),
+                    Wrap(alignment: WrapAlignment.end, children: [
+                      TextButton(
+                        style: TextButton.styleFrom(foregroundColor: Brand.crimson),
+                        onPressed: () async {
+                          final toast = ScaffoldMessenger.of(context);
+                          try {
+                            await s.api.setBlocked(widget.peerId, true);
+                            await Prefs.setTrusted(widget.peerId); // decided: no more asking
+                            toast.showSnackBar(SnackBar(content: Text(tr('Block kar diya', 'Blocked'))));
+                          } catch (e) {
+                            toast.showSnackBar(SnackBar(content: Text('$e')));
+                          }
+                        },
+                        child: Text(tr('Block karein', 'Block')),
+                      ),
+                      TextButton(onPressed: () => openSecurity(context, widget.peerId), child: Text(tr('Report karein', 'Report'))),
+                      TextButton(onPressed: () => Prefs.setTrusted(widget.peerId), child: Text(tr('Theek hai', 'It\'s fine'))),
+                    ]),
+                  ]),
+                );
+              },
+            ),
+    );
+  }
+}
+
 /// The message pinned in this chat, above the conversation.
 class _PinnedBanner extends StatelessWidget {
   final String chatId;
@@ -2099,6 +2243,8 @@ class _RecordingPanel extends StatelessWidget {
   final double drag;
   final VoidCallback onCancel;
   final VoidCallback onPause;
+  final bool once;
+  final VoidCallback onOnce;
   const _RecordingPanel({
     required this.elapsed,
     required this.levels,
@@ -2107,6 +2253,8 @@ class _RecordingPanel extends StatelessWidget {
     required this.drag,
     required this.onCancel,
     required this.onPause,
+    required this.once,
+    required this.onOnce,
   });
 
   @override
@@ -2156,6 +2304,7 @@ class _RecordingPanel extends StatelessWidget {
             icon: Icon(paused ? Icons.mic_rounded : Icons.pause_circle_outline_rounded, color: Brand.crimson),
             onPressed: onPause,
           ),
+        if (locked) OnceButton(on: once, color: c.meta, onTap: onOnce),
       ]),
     );
   }

@@ -17,7 +17,7 @@ import '../widgets/chat_pane.dart';
 import '../widgets/update_ui.dart';
 import '../widgets/common.dart';
 import 'chat.dart';
-import 'group.dart' show GroupAvatar, GroupInfoScreen;
+import 'group.dart' show GroupAvatar, GroupInfoScreen, askText;
 import '../data/media.dart';
 import '../widgets/photo_view.dart';
 import '../widgets/profile_photo.dart';
@@ -56,6 +56,7 @@ class ChatList extends StatefulWidget {
 
 class _ChatListState extends State<ChatList> {
   ChatFilter _filter = ChatFilter.all;
+  String? _list; // one of my own lists, in place of a filter
   Future<List<Message>>? _found;
   String _foundFor = '';
 
@@ -68,7 +69,7 @@ class _ChatListState extends State<ChatList> {
     };
   }
 
-  bool _passes(ChatRow r) => switch (_filter) {
+  bool _passes(ChatRow r) => _list != null ? (Prefs.chatLists.value[_list]?.contains(r.chat.peerId) ?? false) : switch (_filter) {
         ChatFilter.all => true,
         ChatFilter.unread => r.chat.unread > 0 || r.chat.markedUnread,
         ChatFilter.favorites => r.chat.favorite,
@@ -115,6 +116,34 @@ class _ChatListState extends State<ChatList> {
       return;
     }
     openChat(context, r.chat.peerId, unlocked: widget.shelf == ChatShelf.locked);
+  }
+
+  Future<void> _editList(String name) async {
+    final v = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(leading: const Icon(Icons.edit_outlined), title: Text(tr('Naam badlein', 'Rename')), onTap: () => Navigator.pop(ctx, 'name')),
+          ListTile(
+            leading: const Icon(Icons.delete_outline_rounded, color: Brand.crimson),
+            title: Text(tr('List hatayein (chats rahengi)', 'Remove list (chats stay)')),
+            onTap: () => Navigator.pop(ctx, 'remove'),
+          ),
+        ]),
+      ),
+    );
+    if (v == null || !mounted) return;
+    final lists = {...Prefs.chatLists.value};
+    if (v == 'remove') {
+      lists.remove(name);
+    } else {
+      final to = (await askText(context, title: tr('List ka naam', 'List name'), initial: name))?.trim() ?? '';
+      if (to.isEmpty || lists.containsKey(to)) return;
+      lists[to] = lists.remove(name)!;
+    }
+    await Prefs.setChatLists(lists);
+    if (mounted) setState(() => _list = null);
   }
 
   void _hold(ChatRow r) => widget.selection.value = {...widget.selection.value, r.chat.peerId};
@@ -166,16 +195,45 @@ class _ChatListState extends State<ChatList> {
                             padding: const EdgeInsets.only(right: 8),
                             child: ChoiceChip(
                               label: Text(label),
-                              selected: _filter == f,
+                              selected: _list == null && _filter == f,
                               showCheckmark: false,
                               selectedColor: Brand.crimson.withValues(alpha: 0.16),
-                              onSelected: (_) => setState(() => _filter = f),
+                              onSelected: (_) => setState(() {
+                                _filter = f;
+                                _list = null;
+                              }),
                             ),
                           ),
+                        for (final name in Prefs.chatLists.value.keys)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: GestureDetector(
+                              onLongPress: () => _editList(name),
+                              onSecondaryTap: () => _editList(name),
+                              child: ChoiceChip(
+                                label: Text(name),
+                                selected: _list == name,
+                                showCheckmark: false,
+                                selectedColor: Brand.crimson.withValues(alpha: 0.16),
+                                onSelected: (_) => setState(() {
+                                  _filter = ChatFilter.all;
+                                  _list = _list == name ? null : name;
+                                }),
+                              ),
+                            ),
+                          ),
+                        ActionChip(
+                          tooltip: tr('Apni list banayein', 'Make your own list'),
+                          label: const Icon(Icons.add_rounded, size: 18),
+                          onPressed: () async {
+                            final name = await newChatList(context);
+                            if (name != null && mounted) setState(() => _list = name);
+                          },
+                        ),
                       ]),
                     )),
                   ),
-                if (main && q.isEmpty && _filter == ChatFilter.all && MascotHub.shown.value)
+                if (main && q.isEmpty && _filter == ChatFilter.all && _list == null && MascotHub.shown.value)
                   SliverToBoxAdapter(
                     child: ListTile(
                       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
@@ -185,7 +243,7 @@ class _ChatListState extends State<ChatList> {
                       onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NaaksuChatScreen())),
                     ),
                   ),
-                if (main && q.isEmpty && _filter == ChatFilter.all && locked > 0)
+                if (main && q.isEmpty && _filter == ChatFilter.all && _list == null && locked > 0)
                   SliverToBoxAdapter(
                     child: _ShelfRow(
                       icon: Icons.lock_rounded,
@@ -196,7 +254,7 @@ class _ChatListState extends State<ChatList> {
                       },
                     ),
                   ),
-                if (main && q.isEmpty && _filter == ChatFilter.all && archived > 0)
+                if (main && q.isEmpty && _filter == ChatFilter.all && _list == null && archived > 0)
                   SliverToBoxAdapter(
                     child: _ShelfRow(
                       icon: Icons.archive_outlined,
@@ -205,13 +263,15 @@ class _ChatListState extends State<ChatList> {
                       onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ShelfScreen(shelf: ChatShelf.archived))),
                     ),
                   ),
-                if (snap.hasData && rows.isEmpty && (q.isEmpty || _found == null) && !(main && q.isEmpty && _filter == ChatFilter.all && archived + locked > 0))
+                if (snap.hasData && rows.isEmpty && (q.isEmpty || _found == null) && !(main && q.isEmpty && _filter == ChatFilter.all && _list == null && archived + locked > 0))
                   SliverFillRemaining(
                     hasScrollBody: false,
                     child: EmptyState(
                       icon: Icons.forum_outlined,
-                      title: q.isNotEmpty || _filter != ChatFilter.all ? tr('Kuch nahi mila', 'Nothing found') : tr('Abhi koi chat nahi', 'No chats yet'),
-                      text: q.isEmpty && _filter == ChatFilter.all && main
+                      title: _list != null ? tr('Yeh list khali hai', 'This list is empty') : q.isNotEmpty || _filter != ChatFilter.all ? tr('Kuch nahi mila', 'Nothing found') : tr('Abhi koi chat nahi', 'No chats yet'),
+                      text: _list != null
+                          ? tr('Kisi chat ko daba kar rakhein, phir ⋮ se "List mein dalein".', 'Hold a chat, then choose "Add to a list" from ⋮.')
+                          : q.isEmpty && _filter == ChatFilter.all && main
                           ? tr('Neeche + dabayein aur kisi ka number ya email likh kar baat shuru karein.', 'Tap + below and enter someone\'s number or email to start.')
                           : '',
                     ),
@@ -552,6 +612,8 @@ PreferredSizeWidget chatSelectionBar(BuildContext context, ValueNotifier<Set<Str
                     await s.db.setMarkedUnread(ids, true);
                   case 'fav':
                     await s.db.setFavorite(ids, !allFav);
+                  case 'list':
+                    if (!await addToChatLists(context, ids)) return;
                   case 'lock':
                     if (!await ChatLock.available()) {
                       if (context.mounted) {
@@ -568,6 +630,7 @@ PreferredSizeWidget chatSelectionBar(BuildContext context, ValueNotifier<Set<Str
               itemBuilder: (_) => [
                 PopupMenuItem(value: anyUnread ? 'read' : 'unread', child: Text(anyUnread ? tr('Parha hua mark karein', 'Mark as read') : tr('Unread mark karein', 'Mark as unread'))),
                 PopupMenuItem(value: 'fav', child: Text(allFav ? tr('Favourites se hatayein', 'Remove from favourites') : tr('Favourites mein dalein', 'Add to favourites'))),
+                PopupMenuItem(value: 'list', child: Text(tr('List mein dalein', 'Add to a list'))),
                 PopupMenuItem(value: 'lock', child: Text(shelf == ChatShelf.locked ? tr('Lock hatayein', 'Unlock chat') : tr('Chat lock karein', 'Lock chat'))),
               ],
             ),
@@ -576,6 +639,39 @@ PreferredSizeWidget chatSelectionBar(BuildContext context, ValueNotifier<Set<Str
       ),
     ],
   );
+}
+
+/// Asks for a name and makes an empty list; its name, or null.
+Future<String?> newChatList(BuildContext context) async {
+  final name = (await askText(context, title: tr('Nayi list', 'New list'), hint: tr('Jaise: Family, Kaam', 'Like: Family, Work')))?.trim() ?? '';
+  if (name.isEmpty) return null;
+  if (!Prefs.chatLists.value.containsKey(name)) await Prefs.setChatLists({...Prefs.chatLists.value, name: const []});
+  return name;
+}
+
+/// Puts [ids] in one of my lists, or takes them out if they are all there.
+Future<bool> addToChatLists(BuildContext context, Iterable<String> ids) async {
+  var name = await showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    builder: (ctx) => SafeArea(
+      child: ListView(shrinkWrap: true, children: [
+        for (final e in Prefs.chatLists.value.entries)
+          ListTile(
+            leading: Icon(ids.every(e.value.contains) ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded),
+            title: Text(e.key),
+            onTap: () => Navigator.pop(ctx, e.key),
+          ),
+        ListTile(leading: const Icon(Icons.add_rounded), title: Text(tr('Nayi list', 'New list')), onTap: () => Navigator.pop(ctx, '')),
+      ]),
+    ),
+  );
+  if (name == '' && context.mounted) name = await newChatList(context);
+  if (name == null || name.isEmpty) return false;
+  final now = Prefs.chatLists.value[name] ?? const <String>[];
+  final all = ids.every(now.contains);
+  await Prefs.setChatLists({...Prefs.chatLists.value, name: all ? [for (final i in now) if (!ids.contains(i)) i] : {...now, ...ids}.toList()});
+  return true;
 }
 
 /// For how long to mute: 8 hours, a week, always. Returns the end in ms.

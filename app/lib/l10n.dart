@@ -54,6 +54,15 @@ class L10n {
   /// Fixed texts that are saved (in Roman Urdu) in the database or come from the server, as
   /// (Roman Urdu, English). Shown in the language of today, not of then.
   static const _pairs = [
+    ('Username 3 se 35 huroof ka ho: a-z, 0-9, _ aur .', 'Use 3 to 35 characters: a-z, 0-9, _ and .'),
+    ('Username mein kam az kam ek harf ho', 'A username needs at least one letter'),
+    ('Username mein . sirf darmiyan mein aa sakta hai', 'A . can only be inside a username'),
+    ('Ye username nahi liya ja sakta', 'This username cannot be used'),
+    ('Key 4 se 12 huroof ya hindson ki ho', 'The key must be 4 to 12 letters or digits'),
+    ('Ye username kisi aur ka hai', 'Someone else has this username'),
+    ('Ye username naaksu par nahi hai', 'Nobody on Naaksu has this username'),
+    ('Is username ke liye key bhi chahiye', 'This username also needs its key'),
+    ('Key ghalat hai', 'Wrong key'),
     ('🎤 Voice message', '🎤 Voice message'),
     ('⏳ Message ka intezar hai', '⏳ Waiting for this message'),
     ('🚫 Ye message delete kar diya gaya', '🚫 This message was deleted'),
@@ -126,6 +135,8 @@ class L10n {
     (RegExp(r'^(.*) ne group ki photo hata di$'), (List<String> a) => '${_who(a[0])} removed the group photo'),
     (RegExp(r'^(.*) link se group mein aaye$'), (List<String> a) => '${a[0]} joined using the invite link'),
     (RegExp(r'^(.*) ne live typing on ki$'), (List<String> a) => '${_who(a[0])} turned on live typing'),
+    (RegExp(r'^(.*) ne advanced chat privacy on ki$'), (List<String> a) => '${_who(a[0])} turned on advanced chat privacy'),
+    (RegExp(r'^(.*) ne advanced chat privacy band ki$'), (List<String> a) => '${_who(a[0])} turned off advanced chat privacy'),
     (RegExp(r'^(.*) ne live typing band ki$'), (List<String> a) => '${_who(a[0])} turned off live typing'),
     (RegExp(r'^(.*) ne disappearing messages band kar diye$'), (List<String> a) => '${_who(a[0])} turned off disappearing messages'),
     (RegExp(r'^(.*) ne disappearing messages (.*) ke liye on kiye$'), (List<String> a) => '${_who(a[0])} turned on disappearing messages for ${_span(a[1])}'),

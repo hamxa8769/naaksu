@@ -27,6 +27,8 @@ void main() {
     expect(L10n.known(joined), 'Ali added you to the group "Dost"');
     expect(L10n.known('wrong or expired code'), 'Wrong or expired code');
     expect(L10n.known('ye email Naaksu par nahi hai'), 'This email is not on Naaksu');
+    expect(L10n.known('ye username kisi aur ka hai'), 'Someone else has this username');
+    expect(L10n.known('Ali ne advanced chat privacy on ki'), 'Ali turned on advanced chat privacy');
     expect(L10n.known('🚫 Ye message delete kar diya gaya'), '🚫 This message was deleted');
     expect(L10n.known('kal milte hain'), 'kal milte hain');
     expect(L10n.known('Aap ne disappearing messages 7 din ke liye on kiye'), 'You turned on disappearing messages for 7 days');

@@ -29,6 +29,7 @@ type User struct {
 	About    string `json:"about"`
 	Photo    string `json:"photo"` // blob id of the profile photo, or ""
 	LastSeen int64  `json:"lastSeen"`
+	Username string `json:"username,omitempty"` // only set when shown to others (viewOf)
 }
 
 var ErrNotFound = errors.New("not found")
@@ -59,6 +60,9 @@ func OpenStore(path string) (*Store, error) {
 	}
 	if err == nil {
 		err = s.migratePrivacy()
+	}
+	if err == nil {
+		err = s.migrateUsernames()
 	}
 	if err == nil {
 		err = s.migrateBackups()

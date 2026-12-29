@@ -15,6 +15,35 @@ class Prefs {
   static final keepDeleted = ValueNotifier(false); // what others delete for everyone stays here
   static final deliveryReceipts = ValueNotifier(true); // double ticks
 
+  /// Calls from people I never wrote to do not ring; they stay in the call list.
+  static final silenceUnknown = ValueNotifier(false);
+
+  /// Whom I know, for a call that comes while the app is closed.
+  static Set<String> _known = {};
+  static bool knows(String userId) => _known.contains(userId);
+  static Future<void> setKnown(Iterable<String> ids) async {
+    final next = ids.toSet();
+    if (setEquals(next, _known)) return;
+    _known = next;
+    await _write('known', next.join(','));
+  }
+
+  static Future<void> addKnown(String id) => _known.contains(id) ? Future.value() : setKnown({..._known, id});
+
+  /// Strangers whose chat I said is fine: no more warnings there.
+  static final trusted = ValueNotifier<Set<String>>({});
+  static Future<void> setTrusted(String id) async {
+    trusted.value = {...trusted.value, id};
+    await _write('trusted', trusted.value.join(','));
+  }
+
+  /// My own chat lists (name -> chat ids), next to "Unread" and "Groups".
+  static final chatLists = ValueNotifier<Map<String, List<String>>>({});
+  static Future<void> setChatLists(Map<String, List<String>> lists) async {
+    chatLists.value = lists;
+    await _write('chatLists', jsonEncode(lists));
+  }
+
   /// Who may add me to groups: "all" or "contacts".
   static final groupAdd = ValueNotifier('all');
 
@@ -106,6 +135,15 @@ class Prefs {
     myStickers.value = (await _read('myStickers') ?? '').split(' ').where((e) => e.isNotEmpty).toList();
     keepDeleted.value = await _read('keepDeleted') == 'on';
     groupAdd.value = await _read('groupAdd') ?? 'all';
+    silenceUnknown.value = await _read('silenceUnknown') == 'on';
+    _known = {...(await _read('known') ?? '').split(',').where((e) => e.isNotEmpty)};
+    trusted.value = {...(await _read('trusted') ?? '').split(',').where((e) => e.isNotEmpty)};
+    try {
+      final raw = await _read('chatLists');
+      chatLists.value = raw == null ? {} : (jsonDecode(raw) as Map).map((k, v) => MapEntry(k as String, (v as List).cast<String>()));
+    } catch (_) {
+      chatLists.value = {};
+    }
     appLock.value = int.tryParse(await _read('appLock') ?? '') ?? -1;
     autoImage.value = await _read('autoImage') ?? 'always';
     autoAudio.value = await _read('autoAudio') ?? 'always';
@@ -159,6 +197,7 @@ class Prefs {
   }
 
   static Future<void> setKeepDeleted(bool v) => setBool(keepDeleted, 'keepDeleted', v);
+  static Future<void> setSilenceUnknown(bool v) => setBool(silenceUnknown, 'silenceUnknown', v);
   static Future<void> setGroupAdd(String v) => setString(groupAdd, 'groupAdd', v);
   static Future<void> setEnterSends(bool v) => setBool(enterSends, 'enterSends', v);
 

@@ -237,6 +237,10 @@ func (s *Server) lookup(w http.ResponseWriter, r *http.Request, me *User) {
 		return
 	}
 	q := r.URL.Query()
+	if q.Has("username") {
+		s.lookupUsername(w, me, q.Get("username"), q.Get("key"))
+		return
+	}
 	id, msg := identityFrom(q.Get("phone"), q.Get("email"))
 	if msg != "" {
 		writeErr(w, http.StatusBadRequest, msg)
@@ -247,7 +251,12 @@ func (s *Server) lookup(w http.ResponseWriter, r *http.Request, me *User) {
 		writeErr(w, http.StatusNotFound, "ye "+map[bool]string{true: "email", false: "number"}[id.Email]+" Naaksu par nahi hai")
 		return
 	}
-	writeJSON(w, http.StatusOK, viewOf(s.store, me.ID, u))
+	v := *viewOf(s.store, me.ID, u)
+	v.Phone, v.Email = u.Phone, "" // what they looked up by, they already know
+	if id.Email {
+		v.Phone, v.Email = "", u.Email
+	}
+	writeJSON(w, http.StatusOK, &v)
 }
 
 func clip(s string, n int) string {

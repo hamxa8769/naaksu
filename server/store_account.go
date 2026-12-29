@@ -38,6 +38,7 @@ func (s *Store) DeleteUser(id string) (string, error) {
 		`DELETE FROM privacy WHERE user_id=?1`,
 		`DELETE FROM contacts WHERE owner=?1 OR contact=?1`,
 		`DELETE FROM last_seen_rules WHERE owner=?1 OR viewer=?1`,
+		`DELETE FROM usernames WHERE user_id=?1`,
 		`DELETE FROM support WHERE user_id=?1`,
 		`DELETE FROM credits WHERE user_id=?1`,
 		`DELETE FROM credit_ledger WHERE user_id=?1`,

@@ -79,33 +79,78 @@ class Poll {
   final String question;
   final List<String> options;
   final bool multi; // several answers allowed
-  const Poll(this.question, this.options, {this.multi = false});
+  final int endsAt; // ms; 0 = open for good
+  final bool secret; // only how many voted for what, not who
+  const Poll(this.question, this.options, {this.multi = false, this.endsAt = 0, this.secret = false});
 
-  String encode() => jsonEncode({'q': question, 'options': options, 'multi': multi});
+  bool over([int? now]) => endsAt > 0 && (now ?? DateTime.now().millisecondsSinceEpoch) >= endsAt;
+
+  String encode() => jsonEncode({'q': question, 'options': options, 'multi': multi, if (endsAt > 0) 'end': endsAt, if (secret) 'secret': true});
 
   static Poll? tryParse(String body) {
     try {
       final j = (jsonDecode(body) as Map).cast<String, dynamic>();
       final opts = [for (final o in (j['options'] as List).take(12)) (o as String).characters200];
       if (opts.length < 2) return null;
-      return Poll(((j['q'] ?? '') as String).characters200, opts, multi: j['multi'] == true);
+      return Poll(((j['q'] ?? '') as String).characters200, opts,
+          multi: j['multi'] == true, endsAt: j['end'] is int ? j['end'] as int : 0, secret: j['secret'] == true);
     } catch (_) {
       return null;
     }
   }
 }
 
+/// An event: {n, d, p, at}. Answers travel as votes: [going], [maybe], [no],
+/// and [plusOne] next to going.
+class ChatEvent {
+  static const going = 0, maybe = 1, no = 2, plusOne = 3, answers = 4;
+  final String name, details, place;
+  final int at; // ms
+  const ChatEvent(this.name, this.at, {this.details = '', this.place = ''});
+
+  String encode() => jsonEncode({'n': name, 'at': at, if (details.isNotEmpty) 'd': details, if (place.isNotEmpty) 'p': place});
+
+  static ChatEvent? tryParse(String body) {
+    try {
+      final j = (jsonDecode(body) as Map).cast<String, dynamic>();
+      final name = (j['n'] as String).characters200;
+      return name.isEmpty ? null : ChatEvent(name, j['at'] as int, details: ((j['d'] ?? '') as String).characters200, place: ((j['p'] ?? '') as String).characters200);
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+/// How many answers a poll or event has, null for any other message.
+int? answersOf(String kind, String body) => switch (kind) {
+      'poll' => Poll.tryParse(body)?.options.length,
+      'event' => ChatEvent.tryParse(body) == null ? null : ChatEvent.answers,
+      _ => null,
+    };
+
 /// A sticker: a big emoji {e}, or an image (a MediaRef body with "sticker": true).
 class Sticker {
   final String emoji;
   final MediaRef? photo; // made from a photo; [emoji] is what older apps show
   final String? naaksu; // one of Naaksu's own ("love"); [emoji] is what older apps show
-  const Sticker(this.emoji, [this.naaksu]) : photo = null;
+  final String? text; // words as a sticker, in colour number [color]
+  final int color;
+  const Sticker(this.emoji, [this.naaksu])
+      : photo = null,
+        text = null,
+        color = 0;
   const Sticker.ofPhoto(MediaRef this.photo)
       : emoji = '🖼️',
-        naaksu = null;
+        naaksu = null,
+        text = null,
+        color = 0;
+  const Sticker.ofText(String this.text, this.color)
+      : emoji = '💬',
+        naaksu = null,
+        photo = null;
+  static const maxText = 60;
   Sticker.ofNaaksu(String id) : this(naaksuPack[id]!, id);
-  String encode() => photo?.encode() ?? jsonEncode({'e': emoji, 'n': ?naaksu});
+  String encode() => photo?.encode() ?? jsonEncode({'e': emoji, 'n': ?naaksu, 't': ?text, if (text != null) 'c': color});
 
   /// Naaksu's stickers and emoji, each with the plain emoji it stands for.
   static const naaksuPack = {
@@ -122,6 +167,7 @@ class Sticker {
         final p = MediaRef.tryParse(body);
         return p == null ? null : Sticker.ofPhoto(p);
       }
+      if (j['t'] case final String t when t.trim().isNotEmpty && t.length <= maxText) return Sticker.ofText(t, j['c'] is int ? j['c'] as int : 0);
       final e = j['e'];
       final n = j['n'];
       return e is String && e.isNotEmpty && e.length <= 16 ? Sticker(e, naaksuPack.containsKey(n) ? n as String : null) : null;

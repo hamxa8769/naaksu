@@ -12,7 +12,7 @@ Chats aur message history kabhi server par nahi jati (end-to-end encryption). Su
 ## 1. Supabase project
 
 1. supabase.com par naya project banayein. Region apne users ke qareeb chunein (Pakistan ke liye Mumbai ya Singapore).
-2. **SQL Editor** kholein, `supabase/migrations/20261214000000_naaksu_server.sql` poori paste karein aur **Run** dabayein.
+2. **SQL Editor** kholein, `supabase/migrations/20261214000000_naaksu_server.sql` poori paste karein aur **Run** dabayein. Phir `supabase/migrations/` ki baqi saari files bhi isi tarah, naam (tareekh) ki tarteeb se. Koi reh jaye to server shuru nahi hota aur bata deta hai.
 3. Server ke role ka password set karein (SQL Editor mein, lamba random password):
    ```sql
    alter role naaksu_server with password 'yahan-lamba-random-password';

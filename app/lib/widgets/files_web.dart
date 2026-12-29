@@ -7,6 +7,8 @@ import 'package:video_player/video_player.dart';
 
 Future<String> tempFileFor(Uint8List bytes, String key, String name) async => '';
 
+Future<void> dropTempFile(String key) async {}
+
 Future<bool> openWithSystem(String path) async => false;
 
 Future<bool> saveCopy(Uint8List bytes, String name) async =>

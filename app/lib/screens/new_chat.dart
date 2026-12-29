@@ -6,6 +6,7 @@ import '../data/api.dart';
 import '../data/session.dart';
 import '../theme.dart';
 import '../l10n.dart';
+import 'group.dart' show askText;
 
 /// Start a chat by phone number. Pops with the other user's id.
 class NewChatScreen extends StatefulWidget {
@@ -16,7 +17,7 @@ class NewChatScreen extends StatefulWidget {
 }
 
 class _NewChatScreenState extends State<NewChatScreen> {
-  final _phone = TextEditingController(); // phone number or email
+  final _phone = TextEditingController(); // phone number, email or username
   bool _busy = false;
   String? _error;
 
@@ -40,7 +41,17 @@ class _NewChatScreenState extends State<NewChatScreen> {
         Navigator.of(context).pop();
         return;
       }
-      final id = await Services.of(context).sync.startChatWithPhone(_phone.text);
+      final sync = Services.of(context).sync;
+      String id;
+      try {
+        id = await sync.startChatWithPhone(_phone.text);
+      } on ApiException catch (e) {
+        if (e.status != 403 || !Handle(_phone.text).isUsername || !mounted) rethrow;
+        // This username has a key.
+        final key = await askText(context, title: tr('Is username ki key', 'The key for this username'), hint: tr('Yeh un se poochein', 'Ask them for it'));
+        if (key == null || key.trim().isEmpty) return;
+        id = await sync.startChatWithPhone(_phone.text, key: key);
+      }
       if (mounted) Navigator.of(context).pop(id);
     } on ApiException catch (e) {
       setState(() => _error = e.message);
@@ -57,7 +68,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
     return WideFrame(child: Scaffold(
       appBar: AppBar(title: Text(tr('Nayi chat', 'New chat'))),
       body: ListView(padding: const EdgeInsets.all(20), children: [
-        Text(tr('Jis se baat karni hai us ka number ya email likhein. Woh bhi Naaksu par hona chahiye. Group ka invite link bhi yahan paste kar sakte hain.', 'Enter the number or email of the person you want to talk to. They need to be on Naaksu too. You can also paste a group invite link here.'),
+        Text(tr('Jis se baat karni hai us ka number, email ya @username likhein. Woh bhi Naaksu par hona chahiye. Group ka invite link bhi yahan paste kar sakte hain.', 'Enter the number, email or @username of the person you want to talk to. They need to be on Naaksu too. You can also paste a group invite link here.'),
             style: TextStyle(color: Theme.of(context).hintColor)),
         const SizedBox(height: 16),
         TextField(
@@ -65,7 +76,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
           autofocus: true,
           keyboardType: TextInputType.emailAddress,
           decoration: InputDecoration(
-            hintText: tr('+92 300 1234567  ya  naam@example.com', '+92 300 1234567  or  name@example.com'),
+            hintText: tr('Number, email ya @username', 'Number, email or @username'),
             prefixIcon: Icon(Icons.person_search_rounded),
           ),
           onSubmitted: (_) => _start(),

@@ -29,6 +29,8 @@ extension ChatsDb on AppDb {
   Future<void> setTimer(String id, int seconds) => _set([id], ChatsCompanion(timer: Value(seconds)));
   Future<void> setReadReceipts(String id, int v) => _set([id], ChatsCompanion(readReceipts: Value(v)));
   Future<void> setDeliveryReceipts(String id, int v) => _set([id], ChatsCompanion(deliveryReceipts: Value(v)));
+  Future<void> setGuarded(String id, bool on) => _set([id], ChatsCompanion(guarded: Value(on)));
+  Future<bool> isGuarded(String id) async => (await chat(id))?.guarded ?? false;
   Future<void> setKeep(String id, bool keep) => _set([id], ChatsCompanion(keepMine: Value(keep)));
 
   /// May [userId] delete a message for everyone here? In a group its rules
@@ -135,12 +137,31 @@ extension ChatsDb on AppDb {
               m.chatId.equals(chatId) &
               m.fromMe.equals(false) &
               m.readByMe.equals(false) &
-              m.kind.isIn(const ['text', 'image', 'video', 'voice', 'file', 'location', 'contact', 'poll', 'sticker']))
+              m.kind.isIn(const ['text', 'image', 'video', 'voice', 'file', 'location', 'contact', 'poll', 'sticker', 'event', 'once']))
           ..orderBy([(m) => OrderingTerm.desc(m.ts)])
           ..limit(max))
         .get();
     return rows.reversed.toList();
   }
+
+  /// Everyone I have written to or called: the others are "unknown" to me.
+  Future<List<String>> knownIds() async => [
+        for (final id in await (selectOnly(messages, distinct: true)..addColumns([messages.chatId])..where(messages.fromMe.equals(true))).map((r) => r.read(messages.chatId)!).get())
+          if (!id.startsWith('g_')) id,
+      ];
+
+  // ---------------- member tags ----------------
+
+  Future<void> setTag(String groupId, String userId, String tag) => tag.isEmpty
+      ? (delete(memberTags)..where((t) => t.groupId.equals(groupId) & t.userId.equals(userId))).go()
+      : into(memberTags).insertOnConflictUpdate(MemberTagsCompanion.insert(groupId: groupId, userId: userId, tag: tag));
+
+  Future<String> tagOf(String groupId, String userId) async =>
+      (await (select(memberTags)..where((t) => t.groupId.equals(groupId) & t.userId.equals(userId))).getSingleOrNull())?.tag ?? '';
+
+  /// userId -> tag, for one group.
+  Stream<Map<String, String>> watchTags(String groupId) =>
+      (select(memberTags)..where((t) => t.groupId.equals(groupId))).watch().map((rows) => {for (final r in rows) r.userId: r.tag});
 
   /// Someone I have chatted with one-to-one (a "contact" for privacy).
   Future<bool> isContact(String userId) async {

@@ -10,6 +10,7 @@ import 'package:uuid/uuid.dart';
 import '../data/db.dart';
 import '../data/sync.dart';
 import '../l10n.dart';
+import '../data/db_chats.dart';
 import '../data/prefs.dart';
 import 'voice_fx.dart';
 import 'call_audio.dart';
@@ -951,6 +952,11 @@ class CallManager {
       }
       if (await CallPush.wasDeclined(callId!)) {
         await _log(callId, s.from, d['video'] == true, outgoing: false, result: 'declined');
+        return;
+      }
+      if (Prefs.silenceUnknown.value && !(await db.knownIds()).contains(s.from)) {
+        // Their phone rings until it gives up, as if nobody was there.
+        await _log(callId, s.from, d['video'] == true, outgoing: false, result: 'missed');
         return;
       }
       if (busy) {

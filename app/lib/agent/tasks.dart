@@ -48,6 +48,14 @@ class AgentTasks {
     await Notify.scheduleTask(j.id, _title(j), _body(j), at, repeat: repeat);
   }
 
+  /// A reminder that belongs to something (an event), so it can be moved or
+  /// removed by that [id].
+  Future<void> remind(String id, String what, DateTime at) async {
+    final j = AgentJob(id: id, what: what, at: at.millisecondsSinceEpoch, repeat: 'none', reminder: true);
+    await db.saveJob(j);
+    await Notify.scheduleTask(id, _title(j), _body(j), at);
+  }
+
   Future<void> remove(String id) async {
     await db.removeJob(id);
     await Notify.cancelTask(id);

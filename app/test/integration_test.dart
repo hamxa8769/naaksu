@@ -860,4 +860,75 @@ void main() {
     final acc = await alice.sync.api.aiAccount();
     expect((acc.credits, acc.freeLeft), (0.0, acc.freePerDay));
   }, timeout: const Timeout(Duration(minutes: 2)));
+
+  test('view once, events, tags, advanced privacy and usernames between phones', () async {
+    if (!reachable) {
+      markTestSkipped('no server at ${Config.server}');
+      return;
+    }
+    final n = Random().nextInt(9000000) + 1000000;
+    final alice = await signUp('Alice', '+92328$n');
+    final bob = await signUp('Bob', '+92329$n');
+    final carol = await signUp('Carol', '+92330$n');
+    final all = [alice, bob, carol];
+    addTearDown(() async {
+      for (final p in all) {
+        await p.sync.stop();
+        await p.db.close();
+      }
+    });
+    for (final p in all) {
+      await waitFor(() async => p.sync.isOnline, what: '${p.name} online');
+    }
+
+    // Found by username, which needs its key; the number stays hidden.
+    final name = 'bob_$n';
+    await bob.sync.api.setUsername('@$name', key: 'chai1');
+    expect(await bob.sync.api.username(), (name, 'chai1'));
+    await expectLater(alice.sync.startChatWithPhone('@$name'), throwsA(isA<ApiException>().having((e) => e.status, 'status', 403)));
+    expect(await alice.sync.startChatWithPhone(name, key: 'chai1'), bob.id);
+    expect((await alice.db.contact(bob.id))!.phone, '@$name');
+    await carol.sync.startChatWithPhone('+92329$n');
+    expect((await carol.db.contact(bob.id))!.phone, '+92329$n');
+
+    // View once: Bob opens it, and it is gone on both phones.
+    final photo = Uint8List.fromList(List.generate(4000, (i) => i % 251));
+    await alice.sync.sendMedia(bob.id, 'image', photo, 'image/jpeg', once: true);
+    final once = await waitFor(() async => (await msgs(bob, alice.id)).where((m) => m.kind == 'once').firstOrNull, what: 'view once');
+    final ref = MediaRef.tryParse(once.body)!;
+    expect(await bob.sync.media.bytes(ref), photo);
+    final mine = MediaRef.tryParse((await alice.db.messageById(once.id))!.body)!;
+    expect(alice.sync.media.peek(mine), null, reason: 'the sender keeps no copy');
+    await bob.sync.forward([once], [carol.id]);
+    await bob.sync.onceOpened(once);
+    await bob.sync.media.forget(ref);
+    expect(bob.sync.media.peek(ref), null);
+    expect(MediaRef.tryParse((await bob.db.messageById(once.id))!.body)!.gone, true);
+    await waitFor(() async => MediaRef.tryParse((await alice.db.messageById(once.id))!.body)!.gone ? true : null, what: 'Alice sees Opened');
+    expect((await msgs(bob, carol.id)).where((m) => m.kind == 'once'), isEmpty, reason: 'never forwarded');
+
+    // Advanced chat privacy, for both.
+    await alice.sync.setGuarded(bob.id, true);
+    await waitFor(() async => await bob.db.isGuarded(alice.id) ? true : null, what: 'guarded for Bob');
+
+    // A tag, also for someone added later; an event with a +1.
+    final gid = await alice.sync.createGroup('Team', [bob.id]);
+    await waitFor(() => bob.db.group(gid), what: 'Bob joins');
+    await bob.sync.setMyTag(gid, 'Coach');
+    await waitFor(() async => await alice.db.tagOf(gid, bob.id) == 'Coach' ? true : null, what: 'tag');
+    await alice.sync.addGroupMembers(gid, [carol.id]);
+    await waitFor(() async => await carol.db.tagOf(gid, bob.id) == 'Coach' ? true : null, what: 'tag for the new member');
+    await alice.sync.sendEvent(gid, ChatEvent('Match', DateTime.now().add(const Duration(days: 1)).millisecondsSinceEpoch));
+    final ev = await waitFor(() async => (await msgs(bob, gid)).where((m) => m.kind == 'event').firstOrNull, what: 'event');
+    await bob.sync.vote(gid, ev.id, [ChatEvent.going, ChatEvent.plusOne]);
+    await waitFor(() async => (await alice.db.watchVotes(ev.id).first)[bob.id]?.length == 2 ? true : null, what: 'going +1');
+
+    // A closed poll takes no more votes.
+    await alice.sync.sendPoll(gid, const Poll('Kab?', ['Aaj', 'Kal'], endsAt: 1000));
+    final poll = await waitFor(() async => (await msgs(bob, gid)).where((m) => m.kind == 'poll').firstOrNull, what: 'poll');
+    await bob.sync.vote(gid, poll.id, [0]);
+    await bob.sync.sendText(gid, 'vote ke baad');
+    await waitFor(() async => (await msgs(alice, gid)).where((m) => m.body == 'vote ke baad').firstOrNull, what: 'after the vote');
+    expect(await alice.db.watchVotes(poll.id).first, isEmpty);
+  }, timeout: const Timeout(Duration(minutes: 2)));
 }
